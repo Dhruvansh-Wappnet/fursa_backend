@@ -139,12 +139,15 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-STATIC_URL = "static/"
+FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
-STATIC_ROOT = os.path.join(BASE_DIR, "static")
-# STATICFILES_DIRS = [
-#     BASE_DIR / "static",  # Path to your static folder
-# ]
+
+STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
+# STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
+STATICFILES_DIRS = [
+    BASE_DIR / "static",
+    os.getenv("STATIC_ROOT"),
+]
 
 CORS_ORIGIN_ALLOW_ALL = True
 
@@ -206,55 +209,73 @@ SWAGGER_SETTINGS = {
     },
 }
 
+DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+
+AWS_ACCESS_KEY_ID = env("MINIO_AWS_ACCESS_KEY_ID")
+AWS_SECRET_ACCESS_KEY = env("MINIO_AWS_SECRET_ACCESS_KEY")
+AWS_STORAGE_BUCKET_NAME = env("MINIO_AWS_STORAGE_BUCKET_NAME")
+AWS_S3_ENDPOINT_URL = env("MINIO_AWS_S3_ENDPOINT_URL")
+AWS_S3_REGION_NAME = env("MINIO_AWS_S3_REGION_NAME")
+AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
+AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
 
+MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/{AWS_STORAGE_BUCKET_NAME}/"
+
 JAZZMIN_SETTINGS = {
-    "site_title": "My Admin",  # Title shown in the browser tab
-    "site_header": "My Site Admin",  # Header in the admin interface
-    "site_brand": "My Brand",  # Brand name in the top left corner
+    "site_title": "Fursa Admin",  # Title shown in the browser tab
+    "site_header": "Fursa Admin",  # Header in the admin interface
+    "site_brand": "Fursa Admin",  # Brand name in the top left corner
     "site_logo": "images/logo.png",  # Path to logo image (optional)
     "site_icon": "fa fa-cogs",  # Font Awesome icon for the admin site (optional)
-    "welcome_sign": "Welcome to the Admin Panel",  # Welcome message on the dashboard
-    "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
+    "welcome_sign": "Welcome to the Fursa Admin",  # Welcome message on the dashboard
+    "show_ui_builder": True,  # Option to display the UI builder tool (default: False)
     "hide_apps": [],  # List of apps to hide in the sidebar
     "hide_models": [],  # List of models to hide in the sidebar
-    "changeform_format": "horizontal",  # Form layout, can be 'vertical' or 'horizontal'
+    "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
     "search_model": False,  # Disable the search bar (default: False)
     "custom_css": "css/custom.css",  # Path to custom CSS (optional)
     "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+    "copyright": "fursa",
+    # Whether to display the side menu
+    "show_sidebar": True,
+    # Whether to aut expand the menu
+    "navigation_expanded": True,
+    "changeform_format_overrides": {
+        "auth.user": "collapsible",
+        "auth.group": "vertical_tabs",
+    },
 }
+
 JAZZMIN_UI_TWEAKS = {
-    # Whether to show the "About" button in the footer (default: True)
-    "show_about": True,
-    # Whether to show the "UI Builder" button for layout customization (default: False)
-    "show_ui_builder": False,
-    # Whether to include a "Dark Mode" toggle button (default: True)
-    "dark_mode": True,
-    # Enable or disable the sidebar sticky feature (default: True)
-    "sidebar_sticky": True,
-    # Controls the default active menu item (default: True)
-    "default_active_menu_item": True,
-    # Whether to show the "Search" field in the sidebar (default: True)
-    "show_search_field": True,
-    # Whether to enable the "Favorites" feature in the sidebar (default: True)
-    "show_favorites": True,
-    # Whether to show a "Dashboard" button in the sidebar (default: True)
-    "show_dashboard": True,
-    # Custom icon for the sidebar header
-    "sidebar_header_logo": "images/logo.png",  # Use a custom logo for the sidebar header (optional)
-    # Whether to collapse the sidebar by default (default: False)
-    "sidebar_collapse": False,
-    # Define the size of the dashboard cards (default: 'large', options: 'small', 'large', 'medium')
-    "dashboard_cards_size": "large",
-    # Whether to use a full screen layout for the admin panel (default: False)
-    "fullscreen": False,
-    # Whether to hide the user icon in the top right corner of the header (default: False)
-    "hide_user_icon": False,
-    # The text to display in the footer (default: "Django Admin")
-    "footer_text": "My Custom Footer Text",  # Customize the footer text
-    # Display the user's email next to the user icon in the top right corner
-    "show_user_email": True,
-    # Specify custom CSS and JavaScript files
-    "custom_css": "css/custom.css",  # Path to your custom CSS file
-    "custom_js": "js/custom.js",  # Path to your custom JavaScript file
+    "navbar_small_text": False,
+    "footer_small_text": False,
+    "body_small_text": False,
+    "brand_small_text": False,
+    "brand_colour": False,
+    "accent": "accent-warning",
+    "navbar": "navbar-dark bg-purple",
+    "no_navbar_border": False,
+    "navbar_fixed": False,
+    "layout_boxed": False,
+    "footer_fixed": False,
+    "sidebar_fixed": False,
+    "sidebar": "sidebar-dark-warning",
+    "sidebar_nav_small_text": False,
+    "sidebar_disable_expand": False,
+    "sidebar_nav_child_indent": True,
+    "sidebar_nav_compact_style": True,
+    "sidebar_nav_legacy_style": True,
+    "sidebar_nav_flat_style": True,
+    "theme": "pulse",
+    "dark_mode_theme": None,
+    "button_classes": {
+        "primary": "btn-outline-primary",
+        "secondary": "btn-outline-secondary",
+        "info": "btn-info",
+        "warning": "btn-warning",
+        "danger": "btn-danger",
+        "success": "btn-success",
+    },
+    "actions_sticky_top": False,
 }

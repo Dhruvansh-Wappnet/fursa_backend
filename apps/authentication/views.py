@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import MultiPartParser
+
 
 from django.conf import settings
 from django.shortcuts import redirect
@@ -14,6 +16,7 @@ from apps.authentication.models import (
     TokenVerification,
 )
 from apps.authentication.serializers import (
+    UserProfileSerializer,
     UserSerializer,
     VerifyAccountOTPSerializer,
     LoginSerializer,
@@ -254,3 +257,20 @@ class LoginViewSet(viewsets.ViewSet):
         return Response(
             {"message": "Password updated successfully."}, status=status.HTTP_200_OK
         )
+
+
+class UserProfileViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing user profiles for the authenticated user.
+    """
+
+    serializer_class = UserProfileSerializer
+    parser_classes = (MultiPartParser,)
+    http_method_names = ["get", "put", "patch"]
+    lookup_field = "id"
+
+    def get_queryset(self):
+        """
+        Return the authenticated user's instance as a queryset.
+        """
+        return User.objects.filter(id=self.request.user.id)

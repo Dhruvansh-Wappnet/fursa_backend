@@ -12,6 +12,7 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
+from apps.authentication.serializers import UserProfileSerializer
 from apps.collaboration.models import Organization
 from apps.volunteerprofile.models import Volunteer
 
@@ -611,4 +612,59 @@ class AuthenticationTests(TestCase):
                 verification_type=vt.FORGOT_PASSWORD,
                 is_used=False,
             ).exists()
+        )
+
+    def test_get_user_profile(self):
+        """
+        Test retrieving the authenticated user's profile.
+        """
+        self.profile_url = reverse("user-profile-detail", kwargs={"id": self.user.id})
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.profile_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        expected_data = UserProfileSerializer(self.user).data
+        self.assertEqual(response.data, expected_data)
+
+    def test_update_user_profile(self):
+        """
+        Test updating the authenticated user's profile.
+        """
+        self.profile_url = reverse("user-profile-detail", kwargs={"id": self.user.id})
+        self.client.force_authenticate(user=self.user)
+
+        update_data = {
+            "dob": "1990-01-01",
+            "phone_number": "1234567890",
+            "bio": "Updated bio",
+        }
+        response = self.client.patch(self.profile_url, update_data)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.dob.strftime("%Y-%m-%d"), update_data["dob"])
+        self.assertEqual(self.user.phone_number, update_data["phone_number"])
+        self.assertEqual(self.user.bio, update_data["bio"])
+
+    def test_update_read_only_fields(self):
+        """
+        Test that read-only fields cannot be updated.
+        """
+        self.profile_url = reverse("user-profile-detail", kwargs={"id": self.user.id})
+        self.client.force_authenticate(user=self.user)
+
+        update_data = {
+            "email": "newemail@example.com",
+            "identity_verified": True,
+        }
+        response = self.client.patch(self.profile_url, update_data)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.user.refresh_from_db()
+        self.assertNotEqual(self.user.email, update_data["email"])
+        self.assertNotEqual(
+            self.user.identity_verified, update_data["identity_verified"]
         )

@@ -346,3 +346,20 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         otp_db.save()
 
         return attrs
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "dob",
+            "phone_number",
+            "user_type",
+            "identity_verified",
+            "profile_picture",
+            "bio",
+        ]
+        read_only_fields = ["email", "identity_verified"]
