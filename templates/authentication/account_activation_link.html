@@ -1,0 +1,15 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hi {{ user.first_name }},</p>
+{% if method == 'OTP' %}
+<p>Thank you for registering with Django Auth.</p>
+<p> Use the below OTP code to complete your verification process:</p>
+<div class="otp">{{ otp_code }}</div>
+{% else %}
+<p>Thank you for registering with Django Auth. Please activate your account by clicking the button below:</p>
+<a href="{{ activation_link }}">Activate Account</a>
+{% endif %}
+<p>This {{method|lower}} is valid for {{ expiry_time }} minutes.</p>
+<p>If you did not register, please ignore this email.</p>
+{% endblock content %}

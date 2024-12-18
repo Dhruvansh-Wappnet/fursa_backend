@@ -1,0 +1,8 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hi {{ user.first_name }},</p>
+<p>Click the button below to log in to your account:</p>
+<a href="{{ login_link }}" class="btn">Log In</a>
+<p>This link is valid for {{ expiry_time }} minutes.</p>
+{% endblock content %}
