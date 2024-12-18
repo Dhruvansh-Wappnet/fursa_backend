@@ -12,6 +12,31 @@ class CustomUserAdmin(admin.ModelAdmin):
     list_display = ("email", "username", "user_type", "identity_verified")
     list_filter = ("user_type", "identity_verified")
     search_fields = ("email", "username")
+    readonly_fields = (
+        "email",
+        "username",
+        "user_type",
+        "identity_verified",
+        "password",
+    )
+
+    def has_add_permission(self, request):
+        """
+        Disable add permission for CustomUser.
+        """
+        return True
+
+    def has_change_permission(self, request, obj=None):
+        """
+        Disable change permission for CustomUser.
+        """
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        """
+        Disable delete permission for CustomUser.
+        """
+        return False
 
     def save_model(self, request, obj, form, change):
         """
