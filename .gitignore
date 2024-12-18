@@ -38,7 +38,7 @@ db.sqlite3-journal
 # Media and static files
 media/
 staticfiles/
-static/
+# static/
 
 # Security and sensitive files
 *.pem
@@ -74,3 +74,7 @@ coverage.xml
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+
+# others
+celerybeat-schedule
+celerybeat-schedule.db
