@@ -1,30 +1,30 @@
-from rest_framework import viewsets, status, mixins
-from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.authtoken.models import Token
-from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
-from rest_framework.parsers import MultiPartParser
-
+from __future__ import annotations
 
 from django.conf import settings
 from django.shortcuts import redirect
 from drf_yasg import openapi
-
-from apps.authentication.models import (
-    CustomUser as User,
-    TokenVerification,
-)
-from apps.authentication.serializers import (
-    UserProfileSerializer,
-    UserSerializer,
-    VerifyAccountOTPSerializer,
-    LoginSerializer,
-    ForgotPasswordSerializer,
-    ChangePasswordSerializer,
-)
-from apps.authentication.utils import send_account_activate_mail
 from drf_yasg.utils import swagger_auto_schema
+from rest_framework import mixins
+from rest_framework import status
+from rest_framework import viewsets
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.authentication.models import CustomUser as User
+from apps.authentication.models import TokenVerification
+from apps.authentication.serializers import ChangePasswordSerializer
+from apps.authentication.serializers import ForgotPasswordSerializer
+from apps.authentication.serializers import LoginSerializer
+from apps.authentication.serializers import ProfilePictureSerializer
+from apps.authentication.serializers import UserProfileSerializer
+from apps.authentication.serializers import UserSerializer
+from apps.authentication.serializers import VerifyAccountOTPSerializer
+from apps.authentication.utils import send_account_activate_mail
 from apps.base.constants import VerificationType as vt
 
 
@@ -43,7 +43,8 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
     )
     def create(self, request, *args, **kwargs):
         """
-        Handle user registration and send an OTP or account activation link based on the configured method.
+        Handle user registration and send an OTP
+        or account activation link based on the configured method.
         """
         response = super().create(request, *args, **kwargs)
 
@@ -74,15 +75,14 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
     )
     def resend_otp_or_token(self, request, *args, **kwargs):
         """
-        Resend OTP or account activation link to the user's email based on the configured method.
+        Resend OTP or account activation link to the
+        user's email based on the configured method.
         """
         email = self.request.data.get("email")
         user = User.objects.filter(email=email).first()
 
         if not user:
-            raise ValidationError(
-                {"message": f"User with email '{email}' does not exist"}
-            )
+            raise ValidationError({"message": f"User with email '{email}' does not exist"})
 
         if user.is_active:
             raise ValidationError({"message": "User is already active."})
@@ -98,15 +98,14 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
         request_body=VerifyAccountOTPSerializer,
         tags=["Register"],
     )
-    @action(
-        methods=["POST"], detail=False, url_name="verify_otp", url_path="verify_otp"
-    )
+    @action(methods=["POST"], detail=False, url_name="verify_otp", url_path="verify_otp")
     def verify_otp(self, request, *args, **kwargs):
         """
         Verify the OTP provided by the user and activate their account.
 
         Returns:
-            Response: Returns the user's data and authentication token upon successful verification.
+            Response: Returns the user's data and authentication token
+            upon successful verification.
         """
         if settings.AUTHENTICATION_METHOD != "OTP":
             raise ValidationError("Invalid Request.")
@@ -148,7 +147,8 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
             token (str): The token for account activation.
 
         Returns:
-            Response: Redirects to the login page if successful, or returns an error if the token is invalid or expired.
+            Response: Redirects to the login page if successful,
+            or returns an error if the token is invalid or expired.
         """
         instance = TokenVerification.objects.filter(
             token=token,
@@ -218,7 +218,8 @@ class LoginViewSet(viewsets.ViewSet):
     )
     def forgot_password(self, request, *args, **kwargs):
         """
-        Handle forgot password requests by sending a password reset link or OTP to the user's email.
+        Handle forgot password requests by sending a password reset link
+        or OTP to the user's email.
         """
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -239,7 +240,8 @@ class LoginViewSet(viewsets.ViewSet):
     )
     def change_password(self, request, *args, **kwargs):
         """
-        Handle password change requests by validating the token and updating the user's password.
+        Handle password change requests by validating the token and
+        updating the user's password.
 
         Returns:
             Response: A success message indicating the password was updated successfully.
@@ -257,6 +259,23 @@ class LoginViewSet(viewsets.ViewSet):
         return Response(
             {"message": "Password updated successfully."}, status=status.HTTP_200_OK
         )
+
+
+class ProfilePictureUpdateViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for updating the profile picture of the authenticated user.
+    """
+
+    serializer_class = ProfilePictureSerializer
+    parser_classes = (MultiPartParser,)
+    http_method_names = ["get", "patch"]
+    lookup_field = "id"
+
+    def get_queryset(self):
+        """
+        Return the authenticated user's instance as a queryset.
+        """
+        return User.objects.filter(id=self.request.user.id)
 
 
 class UserProfileViewSet(viewsets.ModelViewSet):

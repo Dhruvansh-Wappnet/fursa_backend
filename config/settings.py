@@ -9,9 +9,11 @@ https://docs.djangoproject.com/en/5.1/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
+from __future__ import annotations
 
-from pathlib import Path
 import os
+from pathlib import Path
+
 import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -50,7 +52,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "apps.base",
     "apps.authentication",
-    "apps.volunteerprofile",
+    "apps.profile",
+    "apps.notification",
     "apps.collaboration",
     "rest_framework",
     "drf_yasg",
@@ -58,11 +61,13 @@ INSTALLED_APPS = [
     "django_celery_beat",
     "django_celery_results",
     "django_extensions",
+    "corsheaders",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -188,9 +193,7 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 # ============ CELERY CONFIGURATION ============
 
 CELERY_BROKER_URL = env("CELERY_BROKER_URL")
-CELERY_RESULT_BACKEND = env(
-    "CELERY_RESULT_BACKEND"
-)  # Stores task results in the database
+CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")  # Stores task results in the database
 CELERY_CACHE_BACKEND = env(
     "CELERY_CACHE_BACKEND"
 )  # Uses Django cache framework for task state
@@ -220,7 +223,7 @@ AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
 AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
 
-MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/{AWS_STORAGE_BUCKET_NAME}/"
+MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
 
 JAZZMIN_SETTINGS = {
     "site_title": "Fursa Admin",  # Title shown in the browser tab
