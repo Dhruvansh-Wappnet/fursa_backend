@@ -1,13 +1,15 @@
-import secrets
+from __future__ import annotations
+
 import random
+import secrets
 
-from django.db import models
 from django.contrib.auth.models import AbstractUser
-from apps.authentication.constants import UserType as ut
-from apps.base.models import BaseModel, VerificationModel
-
+from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from apps.authentication.constants import UserType as ut
+from apps.base.models import BaseModel
+from apps.base.models import VerificationModel
 from apps.base.utils import get_profile_path
 
 
@@ -17,7 +19,6 @@ def generate_otp():
 
 
 def generate_token():
-
     # Gnerate a new Token of 64 bytes
     token = secrets.token_urlsafe(64)
     return token
@@ -38,11 +39,9 @@ class CustomUser(BaseModel, AbstractUser):
         default=ut.PUBLIC_USERS,
     )
 
-    identity_verified = models.BooleanField(default=False)
+    identity_verified = models.BooleanField(default=False)  # KYC verified
 
-    profile_picture = models.ImageField(
-        upload_to=get_profile_path, blank=True, null=True
-    )
+    profile_picture = models.ImageField(upload_to=get_profile_path, blank=True, null=True)
     bio = models.TextField(blank=True, null=True)
 
     USERNAME_FIELD = "email"

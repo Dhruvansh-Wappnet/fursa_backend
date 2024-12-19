@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 from django.contrib import admin
 from django.contrib.auth.hashers import make_password
+
 from .models import CustomUser
 
 
@@ -16,7 +19,6 @@ class CustomUserAdmin(admin.ModelAdmin):
         "email",
         "username",
         "user_type",
-        "identity_verified",
         "password",
     )
 
@@ -30,13 +32,13 @@ class CustomUserAdmin(admin.ModelAdmin):
         """
         Disable change permission for CustomUser.
         """
-        return False
+        return True
 
     def has_delete_permission(self, request, obj=None):
         """
         Disable delete permission for CustomUser.
         """
-        return False
+        return True
 
     def save_model(self, request, obj, form, change):
         """

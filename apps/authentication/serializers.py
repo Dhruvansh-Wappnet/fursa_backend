@@ -1,22 +1,22 @@
+from __future__ import annotations
+
 import random
+
 from django.conf import settings
 from django.contrib.auth import authenticate
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+
 from apps.authentication.constants import UserType as ut
-from apps.authentication.models import (
-    CustomUser as User,
-    OTPVerification,
-    TokenVerification,
-)
-from apps.authentication.utils import (
-    send_account_activate_mail,
-    send_forgot_password_mail,
-)
+from apps.authentication.models import CustomUser as User
+from apps.authentication.models import OTPVerification
+from apps.authentication.models import TokenVerification
+from apps.authentication.utils import send_account_activate_mail
+from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
-from apps.collaboration.models import Organization
-from apps.volunteerprofile.models import Volunteer
 from apps.collaboration.constants import OrgType as ot
+from apps.collaboration.models import Organization
+from apps.profile.models import Volunteer
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -34,18 +34,12 @@ class UserSerializer(serializers.ModelSerializer):
     org_description = serializers.CharField(required=False, allow_blank=True)
     org_website = serializers.URLField(required=False, allow_blank=True)
     org_email = serializers.EmailField(required=False, allow_blank=True)
-    org_phone_number = serializers.CharField(
-        max_length=15, required=False, allow_blank=True
-    )
+    org_phone_number = serializers.CharField(max_length=15, required=False, allow_blank=True)
     org_address = serializers.CharField(required=False, allow_blank=True)
-    org_country = serializers.CharField(
-        max_length=100, required=False, allow_blank=True
-    )
+    org_country = serializers.CharField(max_length=100, required=False, allow_blank=True)
     org_state = serializers.CharField(max_length=100, required=False, allow_blank=True)
     org_city = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    org_postal_code = serializers.CharField(
-        max_length=20, required=False, allow_blank=True
-    )
+    org_postal_code = serializers.CharField(max_length=20, required=False, allow_blank=True)
     org_type = serializers.ChoiceField(choices=ot.choices, required=False)
 
     class Meta:
@@ -80,9 +74,7 @@ class UserSerializer(serializers.ModelSerializer):
         """
         email = attrs.get("email")
         if User.objects.filter(email=email).exists():
-            raise serializers.ValidationError(
-                f"User already exists with the email '{email}'"
-            )
+            raise serializers.ValidationError(f"User already exists with the email '{email}'")
 
         user_type = attrs.get("user_type")
 
@@ -141,7 +133,6 @@ class UserSerializer(serializers.ModelSerializer):
             "org_type": validated_data.get("org_type"),
         }
 
-        # Remove the organization fields from validated_data to avoid passing them to CustomUser
         for key in org_data:
             if key in validated_data:
                 validated_data.pop(key)
@@ -221,6 +212,12 @@ class LoginSerializer(BaseEmailSerializer):
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
         password = attrs.get("password")
+
+        # Check if the user's identity is verified
+        if not user.identity_verified:
+            raise ValidationError(
+                "Your identity is not verified. Please verify your identity."
+            )
 
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
@@ -348,18 +345,21 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         return attrs
 
 
-class UserProfileSerializer(serializers.ModelSerializer):
+class ProfilePictureSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["profile_picture"]
 
+
+class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
             "id",
             "email",
-            "dob",
             "phone_number",
             "user_type",
             "identity_verified",
             "profile_picture",
-            "bio",
         ]
-        read_only_fields = ["email", "identity_verified"]
+        read_only_fields = ["user_type", "identity_verified"]
