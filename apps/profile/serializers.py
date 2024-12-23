@@ -6,6 +6,7 @@ from .models import Achievement
 from .models import Interest
 from .models import Skill
 from .models import Volunteer
+from apps.profile.constants import Gender
 
 
 class AchievementSerializer(serializers.ModelSerializer):
@@ -38,6 +39,17 @@ class VolunteerSerializer(serializers.ModelSerializer):
     )
     profile_picture = serializers.ImageField(source="user.profile_picture", required=False)
     bio = serializers.CharField(source="user.bio", required=False)
+    nickname = serializers.CharField(required=False)
+    fursa_badge = serializers.CharField(required=False)
+    gender = serializers.ChoiceField(choices=Gender.choices, required=False)
+    occupation = serializers.CharField(required=False)
+    experience_field = serializers.CharField(required=False)
+    causes = serializers.CharField(required=False)
+    health_concerns = serializers.CharField(required=False)
+    total_volunteer_hours = serializers.FloatField(required=False)
+    attended_workshops = serializers.IntegerField(required=False)
+    total_opportunities_participated = serializers.IntegerField(required=False)
+    total_offered_services = serializers.IntegerField(required=False)
 
     def to_representation(self, instance):
         """
@@ -61,11 +73,20 @@ class VolunteerSerializer(serializers.ModelSerializer):
             "user",
             "volunteer_role",
             "total_volunteer_hours",
-            "completed_workshops",
+            "attended_workshops",
+            "total_opportunities_participated",
+            "total_offered_services",
             "achievements",
             "skills",
             "interests",
             "profile_picture",
             "bio",
+            "nickname",
+            "fursa_badge",
+            "gender",
+            "occupation",
+            "experience_field",
+            "causes",
+            "health_concerns",
         ]
         read_only_fields = ["profile_picture", "user", "volunteer_role"]

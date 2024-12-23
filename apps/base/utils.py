@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 
 from django.conf import settings
@@ -6,3 +8,18 @@ from django.conf import settings
 def get_profile_path(instance, filename):
     # Construct the dynamic file path for profile pictures
     return os.path.join(settings.STORAGE_PATH, "profile_pics", filename)
+
+
+def get_event_qr_code_path(instance, filename):
+    # Construct the dynamic file path for event QR codes
+    return os.path.join(settings.STORAGE_PATH, "event_qr_codes", filename)
+
+
+def get_volunteer_qr_code_path(instance, filename):
+    # Construct the dynamic file path for volunteer QR codes
+    return os.path.join(settings.STORAGE_PATH, "volunteer_qr_codes", filename)
+
+
+def get_event_image_path(instance, filename):
+    # Construct the dynamic file path for event images
+    return os.path.join(settings.STORAGE_PATH, "event_images", filename)

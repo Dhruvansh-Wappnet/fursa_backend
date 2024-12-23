@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.profile",
     "apps.notification",
     "apps.collaboration",
+    "apps.event",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -62,6 +63,7 @@ INSTALLED_APPS = [
     "django_celery_results",
     "django_extensions",
     "corsheaders",
+    "django_filters",
 ]
 
 MIDDLEWARE = [
@@ -168,6 +170,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    # "DEFAULT_FILTER_BACKENDS": [
+    #     "django_filters.rest_framework.DjangoFilterBackend",
+    #     "rest_framework.filters.SearchFilter",
+    # ],
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

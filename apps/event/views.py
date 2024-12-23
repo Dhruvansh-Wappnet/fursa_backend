@@ -1,0 +1,242 @@
+# views.py
+from __future__ import annotations
+
+from datetime import datetime
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.filters import SearchFilter
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.viewsets import ModelViewSet
+
+from .constants import EventStatus as es
+from .models import Application
+from .models import Event
+from .models import Image
+from .models import Opportunity
+from .serializers import ApplicationSerializer
+from .serializers import EventSerializer
+from .serializers import OpportunitySerializer
+from apps.base.paginator import CustomPageNumberPagination
+from apps.collaboration.models import Organization
+from apps.event.filters import OpportunityFilter
+
+
+class EventViewSet(ModelViewSet):
+    queryset = Event.objects.all()
+    serializer_class = EventSerializer
+    pagination_class = CustomPageNumberPagination
+
+    # Define the query parameters for Swagger documentation on the list method
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date filter",
+                type=openapi.TYPE_STRING,
+                format=openapi.FORMAT_DATETIME,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date filter",
+                type=openapi.TYPE_STRING,
+                format=openapi.FORMAT_DATETIME,
+            ),
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        # Call the parent class's list method to get the queryset
+        return super().list(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        # Handle date filters (start_date, end_date)
+        start_date = self.request.query_params.get("start_date", None)
+        end_date = self.request.query_params.get("end_date", None)
+
+        if start_date:
+            try:
+                start_date = datetime.strptime(start_date, "%Y-%m-%d")
+                queryset = queryset.filter(start_datetime__date__gte=start_date)
+            except ValueError:
+                raise ValidationError("Invalid start_date format. Use YYYY-MM-DD.")
+
+        if end_date:
+            try:
+                end_date = datetime.strptime(end_date, "%Y-%m-%d")
+                queryset = queryset.filter(end_datetime__date__lte=end_date)
+            except ValueError:
+                raise ValidationError("Invalid end_date format. Use YYYY-MM-DD.")
+
+        return queryset
+
+
+class OpportunityViewSet(ModelViewSet):
+    queryset = Opportunity.objects.all().order_by("-created_at")
+    serializer_class = OpportunitySerializer
+    pagination_class = CustomPageNumberPagination
+    filterset_class = OpportunityFilter
+    filter_backends = [SearchFilter, DjangoFilterBackend]
+    search_fields = ["event__title", "organizer__name"]
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "expertise",
+                openapi.IN_QUERY,
+                description=(
+                    "Filter opportunities matching volunteer skills " "(set 'true' to enable)."
+                ),
+                type=openapi.TYPE_BOOLEAN,
+            ),
+            openapi.Parameter(
+                "matching_interest",
+                openapi.IN_QUERY,
+                description=(
+                    "Filter opportunities matching volunteer interests "
+                    "(set 'true' to enable)."
+                ),
+                type=openapi.TYPE_BOOLEAN,
+            ),
+            openapi.Parameter(
+                "event_status",
+                openapi.IN_QUERY,
+                description="Filter opportunities by event status.",
+                type=openapi.TYPE_STRING,
+                enum=es.values,
+            ),
+        ],
+        operation_description=(
+            "List opportunities, with optional filters for 'view' and 'event_status'."
+        ),
+    )
+    def list(self, request, *args, **kwargs):
+        """
+        Volunteers can browse opportunities based on their
+        skills, interests, and event date range.
+        """
+        queryset = self.filter_queryset(self.get_queryset())
+
+        # Handle event status filtering
+        event_status = request.query_params.get("event_status", None)
+        if event_status:
+            if event_status not in es.values:
+                raise ValidationError(
+                    f"Invalid event status. Choose from {', '.join(es.values)}."
+                )
+            queryset = queryset.filter(event__event_status=event_status)
+
+        # Filter by volunteer skills and interests
+        try:
+            volunteer_profile = request.user.volunteer_profile
+        except ObjectDoesNotExist:
+            return Response(
+                {"detail": "Volunteer profile not found"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        expertise = request.query_params.get("expertise", None)
+        if expertise == "true":
+            volunteer_skills = volunteer_profile.skills.all()
+            if volunteer_skills:
+                queryset = queryset.filter(skills_required__in=volunteer_skills)
+
+        matching_interest = request.query_params.get("matching_interest", None)
+        if matching_interest == "true":
+            volunteer_interests = volunteer_profile.interests.all()
+
+            if volunteer_interests:
+                queryset = queryset.filter(interests_required__in=volunteer_interests)
+
+        # Handle date filters (start_date, end_date)
+        start_date = request.query_params.get("start_date", None)
+        end_date = request.query_params.get("end_date", None)
+
+        if start_date:
+            try:
+                start_date = datetime.strptime(start_date, "%Y-%m-%d")
+                queryset = queryset.filter(event__start_datetime__date__gte=start_date)
+            except ValueError:
+                raise ValidationError("Invalid start_date format. Use YYYY-MM-DD.")
+
+        if end_date:
+            try:
+                end_date = datetime.strptime(end_date, "%Y-%m-%d")
+                queryset = queryset.filter(event__end_datetime__date__lte=end_date)
+            except ValueError:
+                raise ValidationError("Invalid end_date format. Use YYYY-MM-DD.")
+
+        # Apply pagination to the queryset
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # If no pagination, return the serialized data directly
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+
+    def create(self, request, *args, **kwargs):
+        # Check if the event and organizer exist
+        event_id = request.data.get("event")
+        organizer_id = request.data.get("organizer")
+
+        try:
+            event = Event.objects.get(id=event_id)  # noqa
+            organizer = Organization.objects.get(id=organizer_id)  # noqa
+        except Event.DoesNotExist or Organization.DoesNotExist:
+            return Response(
+                {"detail": "Event or Organizer not found"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Proceed to create the opportunity
+        return super().create(request, *args, **kwargs)
+
+
+class ApplicationViewSet(ModelViewSet):
+    queryset = Application.objects.all()
+    serializer_class = ApplicationSerializer
+
+    def create(self, request, *args, **kwargs):
+        """
+        Allows a volunteer to apply for an opportunity.
+        """
+        # Ensure that the volunteer hasn't already applied for the same event
+        volunteer = request.user.volunteer_profile
+        event = request.data.get("event")
+        if Application.objects.filter(volunteer=volunteer, event=event).exists():
+            return Response({"detail": "You have already applied for this event."}, status=400)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        """
+        Updates the application status, such as confirming or canceling attendance.
+        """
+        application = self.get_object()
+        application.attendance_confirmed = request.data.get(
+            "attendance_confirmed", application.attendance_confirmed
+        )
+        application.save()
+        return super().update(request, *args, **kwargs)
+
+
+class EventImageDeleteAPIView(APIView):
+    def delete(self, request, pk):
+        """
+        Delete an image for a given event.
+        """
+        image = get_object_or_404(Image, id=pk)
+        image.delete()
+        return Response(
+            {"detail": "Image deleted successfully."}, status=status.HTTP_204_NO_CONTENT
+        )
