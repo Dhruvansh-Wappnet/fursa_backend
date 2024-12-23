@@ -14,7 +14,7 @@ class VolunteerAdmin(admin.ModelAdmin):
         "user_email",
         "volunteer_role",
         "total_volunteer_hours",
-        "completed_workshops",
+        "attended_workshops",
     )
     search_fields = (
         "user__email",
