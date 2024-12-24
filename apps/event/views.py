@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from datetime import timedelta
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -12,13 +12,11 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
-from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
 from .constants import EventStatus as es
 from .models import Application
 from .models import Event
-from .models import Image
 from .models import Opportunity
 from .serializers import ApplicationSerializer
 from .serializers import EventSerializer
@@ -79,9 +77,15 @@ class EventViewSet(ModelViewSet):
 
         return queryset
 
+    def perform_create(self, serializer):
+        # Optionally, you can set the `created_by` field to the logged-in user
+        serializer.save(created_by=self.request.user)
+
 
 class OpportunityViewSet(ModelViewSet):
-    queryset = Opportunity.objects.all().order_by("-created_at")
+    queryset = (
+        Opportunity.objects.all().select_related("event", "organizer").order_by("-created_at")
+    )
     serializer_class = OpportunitySerializer
     pagination_class = CustomPageNumberPagination
     filterset_class = OpportunityFilter
@@ -115,6 +119,36 @@ class OpportunityViewSet(ModelViewSet):
                 type=openapi.TYPE_STRING,
                 enum=es.values,
             ),
+            openapi.Parameter(
+                "location",
+                openapi.IN_QUERY,
+                description="Filter opportunities by location.",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "cause",
+                openapi.IN_QUERY,
+                description="Filter opportunities by cause (text field).",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "tags",
+                openapi.IN_QUERY,
+                description="Filter opportunities by tag name.",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "min_volunteering_time",
+                openapi.IN_QUERY,
+                description="Filter opportunities by minimum volunteering time (hours).",
+                type=openapi.TYPE_INTEGER,
+            ),
+            openapi.Parameter(
+                "max_volunteering_time",
+                openapi.IN_QUERY,
+                description="Filter opportunities by maximum volunteering time (hours).",
+                type=openapi.TYPE_INTEGER,
+            ),
         ],
         operation_description=(
             "List opportunities, with optional filters for 'view' and 'event_status'."
@@ -126,6 +160,11 @@ class OpportunityViewSet(ModelViewSet):
         skills, interests, and event date range.
         """
         queryset = self.filter_queryset(self.get_queryset())
+
+        # Filter by location
+        location = request.query_params.get("location", None)
+        if location:
+            queryset = queryset.filter(event__location__icontains=location)
 
         # Handle event status filtering
         event_status = request.query_params.get("event_status", None)
@@ -157,6 +196,40 @@ class OpportunityViewSet(ModelViewSet):
             if volunteer_interests:
                 queryset = queryset.filter(interests_required__in=volunteer_interests)
 
+        # Filter by causes (text field in Opportunity)
+        cause = request.query_params.get("cause", None)
+        if cause:
+            queryset = queryset.filter(causes__icontains=cause)
+
+        # Filter by tags (tags related to Event)
+        tags = request.query_params.get("tags", None)
+        if tags:
+            queryset = queryset.filter(opportunity_tags__name__icontains=tags)
+
+        # Filter by volunteering time (min_volunteering_time, max_volunteering_time)
+        min_volunteering_time = request.query_params.get("min_volunteering_time", None)
+        max_volunteering_time = request.query_params.get("max_volunteering_time", None)
+
+        if min_volunteering_time:
+            try:
+                min_volunteering_time = int(min_volunteering_time)  # hours
+                min_duration = timedelta(hours=min_volunteering_time)
+                queryset = queryset.filter(volunteering_time__gte=min_duration)
+            except ValueError:
+                raise ValidationError(
+                    "Invalid min_volunteering_time format. Use an integer for hours."
+                )
+
+        if max_volunteering_time:
+            try:
+                max_volunteering_time = int(max_volunteering_time)  # hours
+                max_duration = timedelta(hours=max_volunteering_time)
+                queryset = queryset.filter(volunteering_time__lte=max_duration)
+            except ValueError:
+                raise ValidationError(
+                    "Invalid max_volunteering_time format. Use an integer for hours."
+                )
+
         # Handle date filters (start_date, end_date)
         start_date = request.query_params.get("start_date", None)
         end_date = request.query_params.get("end_date", None)
@@ -185,58 +258,49 @@ class OpportunityViewSet(ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
 
-    def create(self, request, *args, **kwargs):
-        # Check if the event and organizer exist
-        event_id = request.data.get("event")
-        organizer_id = request.data.get("organizer")
 
-        try:
-            event = Event.objects.get(id=event_id)  # noqa
-            organizer = Organization.objects.get(id=organizer_id)  # noqa
-        except Event.DoesNotExist or Organization.DoesNotExist:
-            return Response(
-                {"detail": "Event or Organizer not found"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+# class ApplicationViewSet(ModelViewSet):
+#     queryset = Application.objects.all()
+#     serializer_class = ApplicationSerializer
 
-        # Proceed to create the opportunity
-        return super().create(request, *args, **kwargs)
+#     def create(self, request, *args, **kwargs):
+#         """
+#         Allows a volunteer to apply for an opportunity.
+#         """
+#         # Ensure that the volunteer hasn't already applied for the same event
+#         volunteer = request.user.volunteer_profile
+#         event = request.data.get("event")
+#         if Application.objects.filter(volunteer=volunteer, event=event).exists():
+#             return Response(
+#                 {"detail": "You have already applied for this event."}, status=400
+#             )
+#         return super().create(request, *args, **kwargs)
+
+#     def update(self, request, *args, **kwargs):
+#         """
+#         Updates the application status, such as confirming or canceling attendance.
+#         """
+#         application = self.get_object()
+#         application.attendance_confirmed = request.data.get(
+#             "attendance_confirmed", application.attendance_confirmed
+#         )
+#         application.save()
+#         return super().update(request, *args, **kwargs)
 
 
 class ApplicationViewSet(ModelViewSet):
+    """
+    A simple viewset for viewing and editing applications.
+    """
+
     queryset = Application.objects.all()
     serializer_class = ApplicationSerializer
 
-    def create(self, request, *args, **kwargs):
+    def perform_create(self, serializer):
         """
-        Allows a volunteer to apply for an opportunity.
+        Custom save method for creating application and handling validation.
         """
-        # Ensure that the volunteer hasn't already applied for the same event
-        volunteer = request.user.volunteer_profile
-        event = request.data.get("event")
-        if Application.objects.filter(volunteer=volunteer, event=event).exists():
-            return Response({"detail": "You have already applied for this event."}, status=400)
-        return super().create(request, *args, **kwargs)
+        application = serializer.save()
 
-    def update(self, request, *args, **kwargs):
-        """
-        Updates the application status, such as confirming or canceling attendance.
-        """
-        application = self.get_object()
-        application.attendance_confirmed = request.data.get(
-            "attendance_confirmed", application.attendance_confirmed
-        )
-        application.save()
-        return super().update(request, *args, **kwargs)
-
-
-class EventImageDeleteAPIView(APIView):
-    def delete(self, request, pk):
-        """
-        Delete an image for a given event.
-        """
-        image = get_object_or_404(Image, id=pk)
-        image.delete()
-        return Response(
-            {"detail": "Image deleted successfully."}, status=status.HTTP_204_NO_CONTENT
-        )
+        # Check if the event is full and update the event status
+        application.event.update_status_if_full()

@@ -1,7 +1,9 @@
+from __future__ import annotations
+
 from django.db import models
 
-from apps.base.models import BaseModel
 from apps.authentication.models import CustomUser as User
+from apps.base.models import BaseModel
 from apps.collaboration.constants import OrgType as ot
 
 
@@ -15,7 +17,6 @@ class Organization(BaseModel):
     creator = models.ForeignKey(
         User, on_delete=models.CASCADE, null=True, related_name="created_organizations"
     )
-
     about = models.TextField(blank=True, null=True)
     email = models.EmailField(unique=True, null=True, blank=True)
     website = models.URLField(blank=True, null=True)

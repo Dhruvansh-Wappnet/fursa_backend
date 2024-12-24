@@ -55,5 +55,7 @@ urlpatterns = [
     path("api/", include("apps.profile.urls")),
     path("api/", include("apps.notification.urls")),
     path("api/", include("apps.event.urls")),
+    path("api/", include("apps.marketing.urls")),
+    path("api/", include("apps.collaboration.urls")),
     path("admin/", admin.site.urls),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
