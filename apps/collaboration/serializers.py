@@ -19,7 +19,7 @@ class UserBasicSerializer(serializers.ModelSerializer):
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
-    creator = UserBasicSerializer()  # To include the creator details
+    creator = UserBasicSerializer(read_only=True)  # To include the creator details
 
     class Meta:
         model = Organization

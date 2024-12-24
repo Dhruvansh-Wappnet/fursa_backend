@@ -7,6 +7,9 @@ class EventStatus(models.TextChoices):
     UPCOMING = "upcoming", "Upcoming"
     ONGOING = "ongoing", "Ongoing"
     COMPLETED = "completed", "Completed"
+    CANCELLED = "cancelled", "Cancelled"
+    POSTPONED = "postponed", "Postponed"
+    FULL = "full", "Full"
 
 
 class EventType(models.TextChoices):
@@ -16,6 +19,7 @@ class EventType(models.TextChoices):
 
 class ApplicationStatus(models.TextChoices):
     PENDING = "pending", "Pending"
+    CANCELLED = "cancelled", "Cancelled"
     APPROVED = "approved", "Approved"
     REJECTED = "rejected", "Rejected"
 

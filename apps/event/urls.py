@@ -13,10 +13,5 @@ router.register(r"opportunities", views.OpportunityViewSet, basename="opportunit
 router.register(r"applications", views.ApplicationViewSet, basename="application")
 
 urlpatterns = [
-    path(
-        "events/images/<int:pk>/delete/",
-        views.EventImageDeleteAPIView.as_view(),
-        name="event-image-delete",
-    ),
     path("", include(router.urls)),
 ]

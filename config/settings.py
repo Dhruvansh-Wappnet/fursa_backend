@@ -12,9 +12,11 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -56,6 +58,7 @@ INSTALLED_APPS = [
     "apps.notification",
     "apps.collaboration",
     "apps.event",
+    "apps.marketing",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -156,7 +159,7 @@ STATICFILES_DIRS = [
     os.getenv("STATIC_ROOT"),
 ]
 
-CORS_ORIGIN_ALLOW_ALL = True
+CORS_ALLOW_ALL_ORIGINS = True
 
 CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
 
@@ -170,10 +173,6 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    # "DEFAULT_FILTER_BACKENDS": [
-    #     "django_filters.rest_framework.DjangoFilterBackend",
-    #     "rest_framework.filters.SearchFilter",
-    # ],
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -203,6 +202,22 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")  # Stores task results in t
 CELERY_CACHE_BACKEND = env(
     "CELERY_CACHE_BACKEND"
 )  # Uses Django cache framework for task state
+
+CELERY_BEAT_SCHEDULE = {
+    "check-and-send-reminders-every-day": {
+        "task": "apps.event.tasks.check_and_send_reminders",
+        "schedule": timedelta(days=1),  # Schedule to run once a day
+    },
+    "send-event-day-notifications-every-day": {
+        "task": "apps.event.tasks.send_event_day_notifications",
+        "schedule": crontab(minute=0, hour=0),
+    },
+    "update_event_status-every-5-minutes": {
+        "task": "apps.event.tasks.check_and_update_event_status",
+        "schedule": 300.0,  # Every 5 minutes
+    },
+}
+
 
 FRONTEND_HOST = env("FRONTEND_HOST")
 BACKEND_HOST = env("BACKEND_HOST")
