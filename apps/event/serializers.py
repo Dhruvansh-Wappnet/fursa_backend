@@ -17,7 +17,7 @@ from apps.marketing.models import Sponsor
 from apps.marketing.models import Tag
 from apps.marketing.serializers import SponsorSerializer
 from apps.marketing.serializers import TagSerializer
-from apps.profile.models import Volunteer
+from apps.profile.models import Volunteer  # noqa
 from apps.profile.serializers import InterestSerializer
 from apps.profile.serializers import SkillSerializer
 
@@ -195,6 +195,9 @@ class EventSerializer(serializers.ModelSerializer):
         tag_ids = validated_data.pop("tag_ids", [])
         sponsor_ids = validated_data.pop("sponsor_ids", [])
 
+        # Check if the title is being updated
+        title_changed = "title" in validated_data and validated_data["title"] != instance.title
+
         # Update the Event object
         event = super().update(instance, validated_data)
 
@@ -203,6 +206,10 @@ class EventSerializer(serializers.ModelSerializer):
             event.tags.set(tag_ids)
         if sponsor_ids:
             event.sponsors.set(sponsor_ids)
+
+        # If title has changed, regenerate the QR code
+        if title_changed:
+            event.generate_qr_code()
 
         return event
 
