@@ -3,6 +3,8 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from .models import Organization
+from .models import Team
+from .models import TeamMember
 from apps.authentication.models import CustomUser as User
 
 
@@ -19,7 +21,9 @@ class UserBasicSerializer(serializers.ModelSerializer):
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
-    creator = UserBasicSerializer(read_only=True)  # To include the creator details
+    creator = UserBasicSerializer(
+        read_only=True, required=False
+    )  # To include the creator details
 
     class Meta:
         model = Organization
@@ -38,3 +42,41 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "city",
             "postal_code",
         ]
+
+
+class TeamSerializer(serializers.ModelSerializer):
+    organization = OrganizationSerializer(read_only=True)
+    organization_id = serializers.PrimaryKeyRelatedField(
+        queryset=Organization.objects.all(), source="organization", write_only=True
+    )
+    leader = UserBasicSerializer(read_only=True)
+    leader_id = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(), source="leader", write_only=True
+    )
+
+    class Meta:
+        model = Team
+        fields = [
+            "id",
+            "name",
+            "organization",
+            "organization_id",
+            "leader",
+            "leader_id",
+            "description",
+        ]
+
+
+class TeamMemberSerializer(serializers.ModelSerializer):
+    user = UserBasicSerializer(read_only=True)
+    user_id = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(), source="user", write_only=True
+    )
+    team = TeamSerializer(read_only=True)
+    team_id = serializers.PrimaryKeyRelatedField(
+        queryset=Team.objects.all(), source="team", write_only=True
+    )
+
+    class Meta:
+        model = TeamMember
+        fields = ["id", "team", "team_id", "user", "user_id", "role"]

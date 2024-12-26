@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import timedelta  # noqa
+from io import BytesIO
 
+import qrcode
+from django.core.files.base import ContentFile
 from django.db import models
-from django.utils import timezone
+from django.utils import timezone  # noqa
 
 from .constants import ApplicationStatus as aps
-from .constants import EventStatus
 from .constants import EventStatus as es
 from .constants import EventType as et
 from apps.authentication.models import CustomUser as User
@@ -46,28 +48,44 @@ class Event(BaseModel):
     def __str__(self):
         return f"{self.title} ({self.get_event_type_display()}) - {self.event_status}"
 
-    # def update_status_based_on_time(self):
-    #     """
-    #     Update the event status to 'ongoing' if the current time is between start_datetime and end_datetime.
-    #     Update the event status to 'completed' if the event is past the end_datetime.
-    #     """
-    #     current_time = timezone.now()
+    def generate_qr_code_data(self):
+        """Generate the data for the QR code based on event id and title."""
+        return f"{self.id}-{self.title}"
 
-    #     # Check if event is ongoing
-    #     if self.start_datetime <= current_time <= self.end_datetime:
-    #         if self.event_status != es.ONGOING:
-    #             self.event_status = es.ONGOING
-    #             self.save()
+    def generate_qr_code(self):
+        """Generate and return the QR code image."""
+        qr_code_data = self.generate_qr_code_data()
 
-    #     # Check if event is completed
-    #     elif current_time > self.end_datetime:
-    #         if self.event_status != es.COMPLETED:
-    #             self.event_status = es.COMPLETED
-    #             self.save()
+        # Create the QR code image
+        img = qrcode.make(qr_code_data)
+
+        # Save the QR code image to a file-like object
+        buffer = BytesIO()
+        img.save(buffer)
+        buffer.seek(0)
+
+        # Define file name (using event ID)
+        file_name = f"event_{self.id}_qr.png"
+
+        # Save the QR code image to the model's `qr_code` field
+        self.qr_code.save(file_name, ContentFile(buffer.read()), save=False)
+
+    def save(self, *args, **kwargs):
+        """Override the save method to generate QR code on creation and updates."""
+        if self.pk is None:  # If the event is being created
+            super().save(*args, **kwargs)
+            self.generate_qr_code()
+        else:  # If the event is being updated
+            original = Event.objects.get(pk=self.pk)
+            if original.title != self.title:  # If title has changed
+                self.generate_qr_code()
+
+        super().save(*args, **kwargs)
 
     def update_status_if_full(self):
         """
-        Update the event status to 'full' if the number of active applications has reached max_attendees.
+        Update the event status to 'full' if the number of
+        active applications has reached max_attendees.
         """
         active_applications_count = self.applications.exclude(
             application_status=aps.CANCELLED
@@ -98,6 +116,7 @@ class Opportunity(BaseModel):
     volunteers_needed = models.PositiveIntegerField(default=0)
     causes = models.TextField(blank=True, null=True)
     opportunity_tags = models.ManyToManyField(Tag, related_name="opportunities", blank=True)
+    # is_published = models.BooleanField(default=False)
 
     class Meta:
         verbose_name_plural = "Opportunities"
@@ -141,20 +160,9 @@ class Application(BaseModel):
         return f"{self.volunteer} - {self.event.title} ({self.application_status})"
 
 
-#     def send_reminder(self):
-#         # Logic to send a reminder 2-3 days before the event
-#         if (
-#             not self.reminder_sent
-#             and self.event.start_datetime - timezone.now() <= timedelta(days=3)
-#         ):
-#             # Send reminder
-#             self.reminder_sent = True
-#             self.save()
-
-
 # class VolunteerInstructions(BaseModel):
-#     event = models.ForeignKey(
-#         Event, on_delete=models.CASCADE, related_name="instructions"
+#     opportunity = models.ForeignKey(
+#         Opportunity, on_delete=models.CASCADE, related_name="instructions"
 #     )
 #     volunteer = models.ForeignKey(
 #         Volunteer,
@@ -165,62 +173,9 @@ class Application(BaseModel):
 #     )
 #     role = models.CharField(max_length=100, null=True, blank=True)
 #     volunteer_instructions = models.TextField(null=True, blank=True)
+#     whatsapp_group_link = models.URLField(blank=True, null=True)
+#     whatsapp_number = models.CharField(max_length=15, null=True, blank=True)
 
 #     def __str__(self):
-#         return f"Instructions for {self.volunteer or 'General'} in {self.event.title}"
-
-
-# # Feedback Model (for both Opportunities and Workshops)
-# class Feedback(BaseModel):
-#     volunteer = models.ForeignKey(
-#         Volunteer, on_delete=models.CASCADE, related_name="feedbacks"
-#     )
-#     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="feedbacks")
-#     rating = models.PositiveIntegerField(default=0)
-#     comments = models.TextField(blank=True, null=True)
-#     feedback_date = models.DateTimeField(auto_now_add=True)
-
-#     def __str__(self):
-#         return f"Feedback for {self.event.title} by {self.volunteer}"
-
-
-# Workshop Model (inheriting from Event)
-# class Workshop(BaseModel):
-#     event = models.ForeignKey(
-#         Event,
-#         on_delete=models.CASCADE,
-#         related_name="workshops",
-#     )
-#     volunteer = models.ForeignKey(
-#         Volunteer,
-#         on_delete=models.CASCADE,
-#         related_name="workshops",
-#     )
-#     capacity = models.PositiveIntegerField(null=True, blank=True)
-
-#     class Meta:
-#         verbose_name_plural = "Workshops"
-
-# Certificate Model (for both Opportunities and Workshops)
-# class Certificate(BaseModel):
-#     volunteer = models.ForeignKey(
-#         Volunteer, on_delete=models.CASCADE, related_name="certificates"
-#     )
-#     event = models.ForeignKey(
-#         Event, on_delete=models.CASCADE, related_name="certificates"
-#     )
-#     issued_at = models.DateTimeField(default=now)
-#     certificate_url = models.URLField()
-
-#     def __str__(self):
-#         return f"Certificate for {self.event.title} issued to {self.volunteer}"
-
-
-# class Reminder(models.Model):
-#     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reminders")
-#     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="reminders")
-#     reminder_time = models.DateTimeField()
-#     sent = models.BooleanField(default=False)
-
-#     def __str__(self):
-#         return f"Reminder for {self.user.username} - {self.event.title}"
+#         return f"Instructions for {self.volunteer or 'General'} in
+# {self.opportunity.opportunity_title}"

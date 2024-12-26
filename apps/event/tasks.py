@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from .constants import ApplicationStatus as aps
 from .constants import EventStatus as es
+from .constants import EventType as et
 from .models import Application
 from .models import Event
 from apps.notification.models import Notification
@@ -53,10 +54,11 @@ def send_reminder_email(application_id):
 
         # If the reminder date is today, send an email
         if reminder_date.date() == timezone.now().date():
+            message = f"Hi {application.volunteer.user.first_name} {application.volunteer.user.last_name},\n\nThis is a reminder for your upcoming event '{event.title}' starting on {event.start_datetime}."
             # Send email reminder
             send_mail(
                 "Event Reminder",
-                f"Hi {application.volunteer.user.first_name} {application.volunteer.user.last_name},\n\nThis is a reminder for your upcoming event '{event.title}' starting on {event.start_datetime}.",
+                message,
                 settings.DEFAULT_FROM_EMAIL,
                 [application.volunteer.user.email],
             )
@@ -83,9 +85,7 @@ def send_event_day_notifications():
     for application in approved_applications:
         notification = Notification.objects.create(
             title=f"Reminder: Your event '{application.event.title}' is today!",
-            message=f"Hi {application.volunteer.user.first_name},
-            this is a reminder that your event '{application.event.title}'
-            starts today at {application.event.start_datetime}.",
+            message=f"Hi {application.volunteer.user.first_name}, this is a reminder that your event '{application.event.title}' starts today at {application.event.start_datetime}.",
         )
 
         # Add the volunteer to the notification
@@ -98,8 +98,7 @@ def send_event_day_notifications():
 @shared_task
 def check_and_update_event_status():
     """
-    Updates the status of events to ONGOING if the current time is between the event's
-    start_datetime and end_datetime, and COMPLETED if the event has ended.
+    Updates the status of events and handles volunteer stats for completed events.
     """
     now = timezone.now()
 
@@ -107,18 +106,62 @@ def check_and_update_event_status():
     ongoing_events = Event.objects.filter(
         event_status=es.UPCOMING, start_datetime__lte=now, end_datetime__gte=now
     )
-
     for event in ongoing_events:
         event.event_status = es.ONGOING
         event.save()
 
     # Find events that should be marked as COMPLETED
-    completed_events = Event.objects.filter(
-        event_status=es.ONGOING, end_datetime__lt=now
-    )
-
+    completed_events = Event.objects.filter(event_status=es.ONGOING, end_datetime__lt=now)
     for event in completed_events:
         event.event_status = es.COMPLETED
         event.save()
 
+        # Update volunteer stats and send post-event notifications
+        approved_applications = event.applications.filter(
+            application_status=aps.APPROVED, attendance_confirmed=True
+        )
+        for application in approved_applications:
+            volunteer = application.volunteer
+            update_volunteer_stats(volunteer, event)
+            create_post_event_notification(volunteer.user, event)
+
     return f"{len(ongoing_events)} events marked as ONGOING, {len(completed_events)} events marked as COMPLETED."
+
+
+def update_volunteer_stats(volunteer, event):
+    """
+    Updates the volunteer's stats based on the completed event.
+    """
+    # Increment total opportunities participated
+    if event.event_type == et.OPPORTUNITY:
+        volunteer.total_opportunities_participated += 1
+
+    # Calculate event duration in hours and add to total_volunteer_hours
+    if event.start_datetime and event.end_datetime:
+        event_duration = (event.end_datetime - event.start_datetime).total_seconds() / 3600
+        volunteer.total_volunteer_hours += event_duration
+
+    # Example: Increment attended workshops if the event is a workshop
+    if event.event_type == et.WORKSHOP:
+        volunteer.attended_workshops += 1
+
+    # Save the updated volunteer stats
+    volunteer.save()
+
+
+def create_post_event_notification(user, event):
+    """
+    Creates a post-event notification for the user.
+    """
+    notification_title = f"Thank you for participating in {event.title}!"
+    notification_message = (
+        f"The event '{event.title}' has successfully concluded. "
+        f"Thank you for your valuable contribution!"
+    )
+    notification = Notification.objects.create(
+        title=notification_title,
+        message=notification_message,
+    )
+    notification.users.add(user)
+    notification.save()
+    print(f"Notification created for {user.first_name} for event '{event.title}'.")
