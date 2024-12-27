@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from datetime import timedelta  # noqa
 from io import BytesIO
 
 import qrcode
 from django.core.files.base import ContentFile
 from django.db import models
-from django.utils import timezone  # noqa
 
 from .constants import ApplicationStatus as aps
 from .constants import EventStatus as es
@@ -160,22 +158,21 @@ class Application(BaseModel):
         return f"{self.volunteer} - {self.event.title} ({self.application_status})"
 
 
-# class VolunteerInstructions(BaseModel):
-#     opportunity = models.ForeignKey(
-#         Opportunity, on_delete=models.CASCADE, related_name="instructions"
-#     )
-#     volunteer = models.ForeignKey(
-#         Volunteer,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="instructions",
-#     )
-#     role = models.CharField(max_length=100, null=True, blank=True)
-#     volunteer_instructions = models.TextField(null=True, blank=True)
-#     whatsapp_group_link = models.URLField(blank=True, null=True)
-#     whatsapp_number = models.CharField(max_length=15, null=True, blank=True)
+class VolunteerInstructions(BaseModel):
+    opportunity = models.ForeignKey(
+        Opportunity, on_delete=models.CASCADE, related_name="volunteer_instructions"
+    )
+    volunteer = models.ForeignKey(
+        Volunteer,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="volunteer_instructions",
+    )
+    role = models.CharField(max_length=100, null=True, blank=True)
+    volunteer_instructions = models.TextField(null=True, blank=True)
+    whatsapp_group_link = models.URLField(blank=True, null=True)
+    whatsapp_number = models.CharField(max_length=15, null=True, blank=True)
 
-#     def __str__(self):
-#         return f"Instructions for {self.volunteer or 'General'} in
-# {self.opportunity.opportunity_title}"
+    def __str__(self):
+        return f"Instructions for {self.role} in {self.opportunity.opportunity_title}"

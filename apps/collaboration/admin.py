@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from apps.collaboration.models import Organization
+from apps.collaboration.models import Task
 from apps.collaboration.models import Team
 from apps.collaboration.models import TeamMember
 
@@ -160,3 +161,21 @@ class TeamMemberAdmin(admin.ModelAdmin):
         queryset = super().get_queryset(request)
         queryset = queryset.select_related("user", "team", "team__organization")
         return queryset
+
+
+@admin.register(Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = [
+        "title",
+        "status",
+        "priority",
+        "assignee",
+        "team",
+        "due_date",
+        "created_by",
+    ]
+    list_filter = ["status", "priority", "team", "created_at"]
+    search_fields = ["title", "description", "assignee__username", "team__name"]
+    raw_id_fields = ["assignee", "team", "created_by"]
+    date_hierarchy = "created_at"
+    readonly_fields = ["created_at", "updated_at"]

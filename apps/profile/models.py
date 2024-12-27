@@ -85,7 +85,7 @@ class Volunteer(BaseModel):
     skills = models.ManyToManyField(Skill, related_name="users", blank=True)
 
     def __str__(self):
-        return f"{self.user.email} - {self.volunteer_role}"
+        return f"{self.user.email}"
 
     # def generate_qr_code(self):
     #     # Data to be encoded into the QR code (you can change this to any string you want)
