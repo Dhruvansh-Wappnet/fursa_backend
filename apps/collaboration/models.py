@@ -5,6 +5,8 @@ from django.db import models
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
 from apps.collaboration.constants import OrgType as ot
+from apps.collaboration.constants import PriorityChoices
+from apps.collaboration.constants import StatusChoices
 
 
 class Organization(BaseModel):
@@ -56,3 +58,39 @@ class TeamMember(BaseModel):
 
     def __str__(self):
         return f"{self.user.username} - {self.team.name}"
+
+
+class Task(BaseModel):
+    title = models.CharField(max_length=255)
+    description = models.TextField(null=True, blank=True)
+    due_date = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=StatusChoices.choices,
+        default=StatusChoices.TODO,
+    )
+    priority = models.CharField(
+        max_length=20,
+        choices=PriorityChoices.choices,
+        default=PriorityChoices.MEDIUM,
+    )
+    assignee = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_tasks",
+    )
+    team = models.ForeignKey(
+        "collaboration.Team",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="team_tasks",
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="created_tasks"
+    )
+
+    def __str__(self):
+        return f"{self.title} - {self.status}"

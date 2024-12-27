@@ -11,13 +11,13 @@ from .models import Image
 from .models import Interest
 from .models import Opportunity
 from .models import Skill
+from .models import VolunteerInstructions
 from apps.authentication.serializers import UserSerializer
 from apps.collaboration.serializers import OrganizationSerializer
 from apps.marketing.models import Sponsor
 from apps.marketing.models import Tag
 from apps.marketing.serializers import SponsorSerializer
 from apps.marketing.serializers import TagSerializer
-from apps.profile.models import Volunteer  # noqa
 from apps.profile.serializers import InterestSerializer
 from apps.profile.serializers import SkillSerializer
 
@@ -253,26 +253,32 @@ class ApplicationSerializer(serializers.ModelSerializer):
         read_only_fields = ["applied_at"]
 
     def validate(self, data):
-        # Ensure the volunteer applies only once for the same event
+        print("data: ", data)
+        # Ensure the volunteer applies only once for the same event during creation
         if self.instance is None:  # Validation only for creation
-            if Application.objects.filter(
-                volunteer=data["volunteer"], event=data["event"]
-            ).exists():
-                raise serializers.ValidationError("You have already applied for this event.")
+            if "volunteer" in data and "event" in data:
+                if Application.objects.filter(
+                    volunteer=data["volunteer"], event=data["event"]
+                ).exists():
+                    raise serializers.ValidationError(
+                        "You have already applied for this event."
+                    )
 
-        event = data["event"]
+        # Validate event if present in the payload
+        if "event" in data:
+            event = data["event"]
 
-        # Ensure the event status is 'upcoming'
-        if event.event_status != "upcoming":
-            raise serializers.ValidationError(
-                "You can only apply for events with an 'upcoming' status."
-            )
+            # Ensure the event status is 'upcoming'
+            if event.event_status != "upcoming":
+                raise serializers.ValidationError(
+                    "You can only apply for events with an 'upcoming' status."
+                )
 
-        # Ensure the application is before the registration deadline (if present)
-        if event.registration_deadline and timezone.now() > event.registration_deadline:
-            raise serializers.ValidationError(
-                "The registration deadline for this event has passed."
-            )
+            # Ensure the application is before the registration deadline (if present)
+            if event.registration_deadline and timezone.now() > event.registration_deadline:
+                raise serializers.ValidationError(
+                    "The registration deadline for this event has passed."
+                )
 
         # Ensure the max attendees limit is not exceeded, excluding cancelled applications
         # active_applications_count = event.applications.exclude(
@@ -302,3 +308,21 @@ class ApplicationSerializer(serializers.ModelSerializer):
         instance.event.update_status_if_full()
 
         return instance
+
+
+class VolunteerInstructionsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VolunteerInstructions
+        fields = [
+            "id",
+            "opportunity",
+            "volunteer",
+            "role",
+            "volunteer_instructions",
+            "whatsapp_group_link",
+            "whatsapp_number",
+        ]
+        extra_kwargs = {
+            "opportunity": {"required": True},
+            "role": {"required": True},
+        }

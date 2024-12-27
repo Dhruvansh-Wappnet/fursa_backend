@@ -5,7 +5,9 @@ from datetime import datetime
 
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
+from rest_framework import filters as drf_filters
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,14 +22,16 @@ from .serializers import InterestSerializer
 from .serializers import SkillSerializer
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
+from apps.profile.filters import AchievementFilter
 
 
 class AchievementViewSet(ModelViewSet):
     queryset = Achievement.objects.all()
     serializer_class = AchievementSerializer
     pagination_class = CustomPageNumberPagination
-    filter_backends = [filters.SearchFilter]
+    filter_backends = [drf_filters.SearchFilter, DjangoFilterBackend]
     search_fields = ["title", "achieved_date"]
+    filterset_class = AchievementFilter
 
 
 class SkillViewSet(ModelViewSet):

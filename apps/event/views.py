@@ -18,11 +18,12 @@ from .constants import EventStatus as es
 from .models import Application
 from .models import Event
 from .models import Opportunity
+from .models import VolunteerInstructions
 from .serializers import ApplicationSerializer
 from .serializers import EventSerializer
 from .serializers import OpportunitySerializer
+from .serializers import VolunteerInstructionsSerializer
 from apps.base.paginator import CustomPageNumberPagination
-from apps.collaboration.models import Organization
 from apps.event.filters import OpportunityFilter
 
 
@@ -304,3 +305,8 @@ class ApplicationViewSet(ModelViewSet):
 
         # Check if the event is full and update the event status
         application.event.update_status_if_full()
+
+
+class VolunteerInstructionsViewSet(ModelViewSet):
+    queryset = VolunteerInstructions.objects.all()
+    serializer_class = VolunteerInstructionsSerializer
