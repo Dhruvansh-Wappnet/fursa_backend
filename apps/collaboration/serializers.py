@@ -3,9 +3,8 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from .models import Organization
+from .models import Role
 from .models import Task
-from .models import Team
-from .models import TeamMember
 from apps.authentication.models import CustomUser as User
 
 
@@ -22,9 +21,7 @@ class UserBasicSerializer(serializers.ModelSerializer):
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
-    creator = UserBasicSerializer(
-        read_only=True, required=False
-    )  # To include the creator details
+    creator = UserBasicSerializer(read_only=True, required=False)
 
     class Meta:
         model = Organization
@@ -32,7 +29,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "org_type",
-            "creator",  # Include the creator's full details
+            "creator",
             "about",
             "email",
             "website",
@@ -45,62 +42,29 @@ class OrganizationSerializer(serializers.ModelSerializer):
         ]
 
 
-class TeamSerializer(serializers.ModelSerializer):
-    organization = OrganizationSerializer(read_only=True)
-    organization_id = serializers.PrimaryKeyRelatedField(
-        queryset=Organization.objects.all(), source="organization", write_only=True
-    )
-    leader = UserBasicSerializer(read_only=True)
-    leader_id = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.all(), source="leader", write_only=True
-    )
-
+class RoleSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Team
+        model = Role
         fields = [
             "id",
             "name",
-            "organization",
-            "organization_id",
-            "leader",
-            "leader_id",
-            "description",
+            "instructions",
+            "whatsapp_number",
+            "whatsapp_group_link",
         ]
 
 
-class TeamMemberSerializer(serializers.ModelSerializer):
-    user = UserBasicSerializer(read_only=True)
-    user_id = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.all(), source="user", write_only=True
-    )
-    team = TeamSerializer(read_only=True)
-    team_id = serializers.PrimaryKeyRelatedField(
-        queryset=Team.objects.all(), source="team", write_only=True
-    )
-
-    class Meta:
-        model = TeamMember
-        fields = ["id", "team", "team_id", "user", "user_id", "role"]
-
-
 class TaskSerializer(serializers.ModelSerializer):
+    roles = serializers.StringRelatedField(many=True, required=False)
+
     class Meta:
         model = Task
         fields = [
             "id",
             "title",
             "description",
-            "due_date",
-            "status",
-            "priority",
-            "assignee",
-            "team",
-            "created_by",
-            "created_at",
-            "updated_at",
+            "deadline",
+            "task_status",
+            "task_priority",
+            "roles",
         ]
-        read_only_fields = ["created_by", "created_at", "updated_at"]
-
-    def create(self, validated_data):
-        validated_data["created_by"] = self.context["request"].user
-        return super().create(validated_data)

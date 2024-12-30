@@ -17,11 +17,17 @@ class EventType(models.TextChoices):
     WORKSHOP = "workshop", "Workshop"
 
 
-class ApplicationStatus(models.TextChoices):
-    PENDING = "pending", "Pending"
-    CANCELLED = "cancelled", "Cancelled"
-    APPROVED = "approved", "Approved"
-    REJECTED = "rejected", "Rejected"
+class WorkshopFormat(models.TextChoices):
+    ONLINE = "online", "Online"
+    OFFLINE = "offline", "Offline"
+    HYBRID = "hybrid", "Hybrid"
+
+
+# class ApplicationStatus(models.TextChoices):
+#     PENDING = "pending", "Pending"
+#     CANCELLED = "cancelled", "Cancelled"
+#     APPROVED = "approved", "Approved"
+#     REJECTED = "rejected", "Rejected"
 
 
 # class FeedbackRating(models.IntegerChoices):

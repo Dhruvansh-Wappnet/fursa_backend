@@ -5,6 +5,7 @@ import random
 from django.conf import settings
 from django.contrib.auth import authenticate
 from rest_framework import serializers
+from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import ValidationError
 
 from apps.authentication.constants import UserType as ut
@@ -250,52 +251,44 @@ class ChangePasswordSerializer(BaseEmailSerializer):
     Validates the token or OTP and resets the user's password.
     """
 
-    old_password = serializers.CharField(required=False)
-    otp_or_token = serializers.CharField(required=False)
+    token = serializers.CharField(required=False)
     password = serializers.CharField(required=True)
+    old_password = serializers.CharField(required=False)
 
     def validate(self, attrs):
         """
         Validate the token or OTP and reset the user's password.
-
         - Checks if the token or OTP is valid and not expired.
         - Marks the token or OTP as used after a successful password reset.
         """
         attrs = super().validate(attrs)
-        old_password = attrs.get("old_password")
-        otp_or_token = attrs.get("otp_or_token")
+        token = attrs.get("token")
         password = attrs.get("password")
+        old_password = attrs.get("old_password")
+        if not old_password and not password:
+            raise serializers.ValidationError("Invalid params")
+
         user: User = attrs.get("user")
-
-        # Check if old_password is provided
         if old_password:
-            # Validate the old password
-            if not user.check_password(old_password):
-                raise ValidationError("The old password is incorrect.")
+            if user.check_password(old_password):
+                user.set_password(password)
+                user.save()
+                return attrs
 
-            # Skip OTP or token validation when old_password is provided
-            user.set_password(password)
-            user.save()
-            return attrs
-
-        method = settings.AUTHENTICATION_METHOD
-
-        klass = OTPVerification if method == "OTP" else TokenVerification
-        attr = "otp" if method == "OTP" else "token"
-
-        instance = klass.objects.filter(
+        instance = TokenVerification.objects.filter(
             user=user,
-            **{attr: otp_or_token},
+            token=token,
             verification_type=vt.FORGOT_PASSWORD,
             is_used=False,
         ).first()
 
-        if not instance or instance.is_expired():
-            raise ValidationError(f"{attr.capitalize()} is expired, please try again")
+        if token:
+            if not instance or instance.is_expired():
+                raise ValidationError(f"Token is expired, please try again")
 
-        # Mark the OTP or token as used
-        instance.is_used = True
-        instance.save()
+            # Mark the OTP or token as used
+            instance.is_used = True
+            instance.save()
 
         # Update user's password
         user.set_password(password)
@@ -311,7 +304,11 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     """
 
     email = serializers.EmailField(required=True)
+    verify_type = serializers.CharField(required=True)
     otp = serializers.CharField(max_length=6, required=True)
+
+    # attribute to hold the token value for the forgot password
+    token: str = ""
 
     def validate(self, attrs):
         """
@@ -320,20 +317,28 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         - Checks if the OTP is valid and not expired.
         - Marks the OTP as used after successful verification.
         """
+        attrs = super().validate(attrs)
         email = attrs.get("email")
+        verify_type = attrs.get("verify_type")
+        otp = attrs.get("otp")
+
         user = User.objects.filter(email=email).last()
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
 
-        otp = attrs.get("otp")
         otp_db = OTPVerification.objects.filter(
             otp=otp,
             user=user,
-            verification_type=vt.ACCOUNT_ACTIVATION,
+            verification_type=(
+                vt.ACCOUNT_ACTIVATION if verify_type == "register" else vt.FORGOT_PASSWORD
+            ),
         ).last()
 
         if not otp_db:
             raise ValidationError("Invalid OTP provided")
+
+        if otp_db.is_used:
+            raise ValidationError("OTP is already used, please resend again.")
 
         if otp_db.is_expired():
             raise ValidationError(f"'{otp_db.otp}' OTP is expired, please try again")
@@ -342,7 +347,62 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         otp_db.is_used = True
         otp_db.save()
 
+        if verify_type == "register":
+            self.verify_registraion_otp(user)
+        else:
+            self.verify_change_password_otp(user)
+
         return attrs
+
+    def verify_change_password_otp(self, user):
+        token = TokenVerification.objects.create(
+            user=user, verification_type=vt.FORGOT_PASSWORD
+        )
+        self.token = token.token
+
+    def verify_registraion_otp(self, user):
+        user.is_active = True
+        user.save()
+
+        # Delete existing token and generate a new one
+        Token.objects.filter(user=user).delete()
+        auth_token = Token.objects.create(user=user)
+        self.token = auth_token.key
+
+
+class ResendOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True)
+    resend_type = serializers.CharField(required=True)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        email = attrs.get("email")
+        resend_type = attrs.get("resend_type")
+        user = User.objects.filter(email=email).first()
+
+        if not user:
+            raise ValidationError(
+                {
+                    "status": False,
+                    "message": f"User with email '{email}' does not exist",
+                }
+            )
+
+        if resend_type == "register":
+            self.resend_otp_for_registration(user)
+        else:
+            self.resend_otp_for_password(user)
+
+        return attrs
+
+    def resend_otp_for_password(self, user):
+        send_forgot_password_mail(user)
+
+    def resend_otp_for_registration(self, user):
+        if user.is_active:
+            raise ValidationError({"status": False, "message": "User is already active."})
+
+        send_account_activate_mail(user)
 
 
 class ProfilePictureSerializer(serializers.ModelSerializer):

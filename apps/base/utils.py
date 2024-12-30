@@ -28,3 +28,8 @@ def get_event_image_path(instance, filename):
 def get_sponsor_logo_path(instance, filename):
     # Construct the dynamic file path for sponsor logos
     return os.path.join(settings.STORAGE_PATH, "sponsor_logos", filename)
+
+
+def get_workshop_file_path(instance, filename):
+    # Construct the dynamic file path for workshop files
+    return os.path.join(settings.STORAGE_PATH, "workshop_files", filename)

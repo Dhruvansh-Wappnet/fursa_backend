@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from django.conf import settings
-from django.shortcuts import redirect
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import mixins
@@ -14,18 +13,17 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
-from apps.authentication.models import TokenVerification
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
 from apps.authentication.serializers import ProfilePictureSerializer
+from apps.authentication.serializers import ResendOtpSerializer
 from apps.authentication.serializers import UserProfileSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.serializers import VerifyAccountOTPSerializer
-from apps.authentication.utils import send_account_activate_mail
-from apps.base.constants import VerificationType as vt
 
 
 class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
@@ -54,121 +52,6 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
             message = "Account activation link has been sent to the email address."
         response.data = {"message": message}
         return response
-
-    @swagger_auto_schema(
-        tags=["Register"],
-        manual_parameters=[
-            openapi.Parameter(
-                "email",
-                openapi.IN_QUERY,
-                description="Email Address",
-                type=openapi.TYPE_STRING,
-                format=openapi.FORMAT_EMAIL,
-            ),
-        ],
-    )
-    @action(
-        methods=["POST"],
-        detail=False,
-        url_name="resend_otp_or_token",
-        url_path="resend_otp_or_token",
-    )
-    def resend_otp_or_token(self, request, *args, **kwargs):
-        """
-        Resend OTP or account activation link to the
-        user's email based on the configured method.
-        """
-        email = self.request.data.get("email")
-        user = User.objects.filter(email=email).first()
-
-        if not user:
-            raise ValidationError({"message": f"User with email '{email}' does not exist"})
-
-        if user.is_active:
-            raise ValidationError({"message": "User is already active."})
-
-        send_account_activate_mail(user)
-        if settings.AUTHENTICATION_METHOD == "OTP":
-            message = "OTP has been sent to the email address."
-        else:
-            message = "Account activation link has been sent to the email address."
-        return Response({"message": message})
-
-    @swagger_auto_schema(
-        request_body=VerifyAccountOTPSerializer,
-        tags=["Register"],
-    )
-    @action(methods=["POST"], detail=False, url_name="verify_otp", url_path="verify_otp")
-    def verify_otp(self, request, *args, **kwargs):
-        """
-        Verify the OTP provided by the user and activate their account.
-
-        Returns:
-            Response: Returns the user's data and authentication token
-            upon successful verification.
-        """
-        if settings.AUTHENTICATION_METHOD != "OTP":
-            raise ValidationError("Invalid Request.")
-
-        serializer = VerifyAccountOTPSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        user = User.objects.get(email=request.data["email"])
-
-        user.is_active = True
-        user.save()
-
-        # Delete existing token and generate a new one
-        Token.objects.filter(user=user).delete()
-        auth_token = Token.objects.create(user=user)
-
-        user_data = UserSerializer(instance=user).data
-        user_data["auth_token"] = auth_token.key
-
-        return Response(
-            {"message": "Account activated successfully.", "data": user_data},
-            status=status.HTTP_200_OK,
-        )
-
-    @swagger_auto_schema(
-        tags=["Register"],
-    )
-    @action(
-        detail=False,
-        methods=["GET"],
-        url_path=r"verify/(?P<token>.+)",
-        url_name="verify_token",
-    )
-    def verify_token(self, request, token=None):
-        """
-        Activate the user account if the provided token is valid and not expired.
-
-        Args:
-            token (str): The token for account activation.
-
-        Returns:
-            Response: Redirects to the login page if successful,
-            or returns an error if the token is invalid or expired.
-        """
-        instance = TokenVerification.objects.filter(
-            token=token,
-            verification_type=vt.ACCOUNT_ACTIVATION,
-            is_used=False,
-        ).first()
-
-        if not instance or instance.is_expired():
-            return redirect(f"{settings.FRONTEND_HOST}/token_expired")
-
-        user = instance.user
-
-        # Activate the user and mark the token as used
-        user.is_active = True
-        user.save()
-        instance.is_used = True
-        instance.save()
-
-        # Redirect to the frontend login page after successful activation
-        return redirect(f"{settings.FRONTEND_HOST}/login")
 
 
 class LoginViewSet(viewsets.ViewSet):
@@ -258,6 +141,94 @@ class LoginViewSet(viewsets.ViewSet):
 
         return Response(
             {"message": "Password updated successfully."}, status=status.HTTP_200_OK
+        )
+
+
+class ResendOtpApiView(APIView):
+    permission_classes = [AllowAny]
+
+    @swagger_auto_schema(
+        tags=["Register"],
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "email": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    format=openapi.FORMAT_EMAIL,
+                    description="Email Address",
+                ),
+                "type": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="Resend OTP Type",
+                    enum=["password", "register"],  # Add your enum values here
+                ),
+            },
+            required=["email", "type"],  # Specify required fields if needed
+        ),
+    )
+    def post(self, request, *args, **kwargs):
+        # try:
+        """
+        Resend OTP or account activation link to the user's email based on the configured method.
+        """
+
+        data = request.data.copy()
+        data["resend_type"] = data.pop("type")
+        serializer = ResendOtpSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        message = "OTP has been sent to the email address."
+        return Response({"status": True, "message": message})
+
+
+class VerifyOtpApiView(APIView):
+    permission_classes = [AllowAny]
+
+    @swagger_auto_schema(
+        tags=["Register"],
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "email": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    format=openapi.FORMAT_EMAIL,
+                    description="Email Address",
+                ),
+                "type": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="Verify OTP Type",
+                    enum=["password", "register"],
+                ),
+                "otp": openapi.Schema(type=openapi.TYPE_STRING, description="OTP"),
+            },
+            required=["email", "type", "otp"],  # Specify required fields if applicable
+        ),
+    )
+    def post(self, request, *args, **kwargs):
+        # try:
+        """
+        Verify the OTP provided by the user and activate their account.
+
+        Returns:
+            Response: Returns the user's data and authentication token upon successful verification.
+        """
+
+        if settings.AUTHENTICATION_METHOD != "OTP":
+            raise ValidationError("Invalid Request.")
+
+        data = request.data.copy()
+        data["verify_type"] = data.pop("type")
+        serializer = VerifyAccountOTPSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+
+        response_data = {"token": serializer.token}
+
+        return Response(
+            {
+                "status": True,
+                "message": "OPT verified successfully.",
+                "data": response_data,
+            },
+            status=status.HTTP_200_OK,
         )
 
 

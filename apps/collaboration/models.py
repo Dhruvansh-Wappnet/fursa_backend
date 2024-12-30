@@ -33,64 +33,35 @@ class Organization(BaseModel):
         return f"{self.name} - {self.org_type}"
 
 
-class Team(BaseModel):
+class Role(models.Model):
+    """
+    Model to represent different roles that can be assigned to volunteers.
+    """
+
     name = models.CharField(max_length=255)
-    organization = models.ForeignKey(
-        Organization, on_delete=models.CASCADE, related_name="teams"
-    )
-    leader = models.ForeignKey(
-        User,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="leading_teams",
-    )
-    description = models.TextField(blank=True, null=True)
+    instructions = models.TextField(blank=True, null=True)
+    whatsapp_number = models.CharField(max_length=15, blank=True, null=True)
+    whatsapp_group_link = models.URLField(max_length=255, blank=True, null=True)
 
     def __str__(self):
-        return f"{self.name} - {self.organization.name}"
+        return self.name
 
 
-class TeamMember(BaseModel):
-    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="members")
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="team_memberships")
-    role = models.CharField(max_length=100, blank=True, null=True)
+class Task(models.Model):
+    """
+    Model to represent tasks that can be assigned to roles.
+    """
 
-    def __str__(self):
-        return f"{self.user.username} - {self.team.name}"
-
-
-class Task(BaseModel):
     title = models.CharField(max_length=255)
     description = models.TextField(null=True, blank=True)
-    due_date = models.DateTimeField(null=True, blank=True)
-    status = models.CharField(
-        max_length=20,
-        choices=StatusChoices.choices,
-        default=StatusChoices.TODO,
+    deadline = models.DateTimeField(null=True, blank=True)
+    task_status = models.CharField(
+        max_length=20, choices=StatusChoices.choices, default=StatusChoices.TODO
     )
-    priority = models.CharField(
-        max_length=20,
-        choices=PriorityChoices.choices,
-        default=PriorityChoices.MEDIUM,
+    task_priority = models.CharField(
+        max_length=20, choices=PriorityChoices.choices, default=PriorityChoices.LOW
     )
-    assignee = models.ForeignKey(
-        User,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="assigned_tasks",
-    )
-    team = models.ForeignKey(
-        "collaboration.Team",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="team_tasks",
-    )
-    created_by = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="created_tasks"
-    )
+    roles = models.ManyToManyField(Role, related_name="tasks", blank=True)
 
     def __str__(self):
-        return f"{self.title} - {self.status}"
+        return self.title

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-from django.db.models import Q
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from .models import Organization
+from .models import Role
 from .models import Task
-from .models import Team
-from .models import TeamMember
 from .serializers import OrganizationSerializer
+from .serializers import RoleSerializer
 from .serializers import TaskSerializer
-from .serializers import TeamMemberSerializer
-from .serializers import TeamSerializer
 
 
 class OrganizationViewSet(ModelViewSet):
@@ -36,38 +36,57 @@ class OrganizationViewSet(ModelViewSet):
         serializer.save(creator=self.request.user)
 
 
-class TeamViewSet(ModelViewSet):
+class RoleViewSet(ModelViewSet):
     """
-    CRUD API for Team
-    """
-
-    queryset = Team.objects.all()
-    serializer_class = TeamSerializer
-
-
-class TeamMemberViewSet(ModelViewSet):
-    """
-    CRUD API for TeamMember
+    Viewset for handling CRUD operations for Role.
     """
 
-    queryset = TeamMember.objects.all()
-    serializer_class = TeamMemberSerializer
+    queryset = Role.objects.all()
+    serializer_class = RoleSerializer
 
 
 class TaskViewSet(ModelViewSet):
+    """
+    Viewset for handling CRUD operations for Task.
+    """
+
     queryset = Task.objects.all()
     serializer_class = TaskSerializer
-    # filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    # filterset_fields = ["status", "priority", "assignee", "team"]
-    # search_fields = ["title", "description"]
-    # ordering_fields = ["created_at", "updated_at", "due_date"]
-    # ordering = ["-created_at"]
 
-    def get_queryset(self):
+    @action(detail=False, methods=["patch"])
+    def assign_roles_bulk(self, request):
         """
-        Filter tasks based on user's team membership
+        Bulk assign roles to multiple tasks.
         """
-        user = self.request.user
-        return Task.objects.filter(
-            Q(team__members__user=user) | Q(assignee=user) | Q(created_by=user)
-        ).distinct()
+        task_ids = request.data.get("task_ids")
+        role_ids = request.data.get("role_ids")
+
+        if not task_ids or not role_ids:
+            return Response(
+                {"error": "Both 'task_ids' and 'role_ids' are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Fetch tasks and roles
+        tasks = Task.objects.filter(id__in=task_ids)
+        roles = Role.objects.filter(id__in=role_ids)
+
+        if tasks.count() != len(task_ids):
+            return Response(
+                {"error": "Some tasks not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if roles.count() != len(role_ids):
+            return Response(
+                {"error": "Some roles not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Assign roles to each task
+        for task in tasks:
+            task.roles.set(roles)
+
+        # Serialize and return the tasks with updated roles
+        serializer = TaskSerializer(tasks, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
