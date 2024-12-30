@@ -204,18 +204,22 @@ CELERY_CACHE_BACKEND = env(
 )  # Uses Django cache framework for task state
 
 CELERY_BEAT_SCHEDULE = {
-    "check-and-send-reminders-every-day": {
-        "task": "apps.event.tasks.check_and_send_reminders",
-        "schedule": timedelta(days=1),  # Schedule to run once a day
+    "check-and-publish-opportunities": {
+        "task": "apps.event.tasks.check_and_publish_opportunities",
+        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
     },
-    "send-event-day-notifications-every-day": {
-        "task": "apps.event.tasks.send_event_day_notifications",
-        "schedule": crontab(minute=0, hour=0),
-    },
-    "update_event_status-every-5-minutes": {
-        "task": "apps.event.tasks.check_and_update_event_status",
-        "schedule": 300.0,  # Every 5 minutes
-    },
+    # "check-and-send-reminders-every-day": {
+    #     "task": "apps.event.tasks.check_and_send_reminders",
+    #     "schedule": timedelta(days=1),  # Schedule to run once a day
+    # },
+    # "send-event-day-notifications-every-day": {
+    #     "task": "apps.event.tasks.send_event_day_notifications",
+    #     "schedule": crontab(minute=0, hour=0),
+    # },
+    # "update_event_status-every-5-minutes": {
+    #     "task": "apps.event.tasks.check_and_update_event_status",
+    #     "schedule": 300.0,  # Every 5 minutes
+    # },
 }
 
 

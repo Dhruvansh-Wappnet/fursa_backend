@@ -8,46 +8,116 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework import filters as drf_filters
+from rest_framework import serializers
 from rest_framework import status
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
 from .models import Achievement
-from .models import Interest
-from .models import Skill
 from .models import Volunteer
-from .serializers import AchievementSerializer
-from .serializers import InterestSerializer
-from .serializers import SkillSerializer
+from .models import VolunteerRegistration
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
+from apps.collaboration.models import Role
+from apps.event.models import Opportunity
 from apps.profile.filters import AchievementFilter
+from apps.profile.serializers import VolunteerRegistrationSerializer
+
+# from .serializers import AchievementSerializer
 
 
-class AchievementViewSet(ModelViewSet):
-    queryset = Achievement.objects.all()
-    serializer_class = AchievementSerializer
-    pagination_class = CustomPageNumberPagination
-    filter_backends = [drf_filters.SearchFilter, DjangoFilterBackend]
-    search_fields = ["title", "achieved_date"]
-    filterset_class = AchievementFilter
+class VolunteerRegistrationViewSet(ModelViewSet):
+    """
+    ViewSet to manage volunteer registrations for opportunities.
+    """
+
+    queryset = VolunteerRegistration.objects.all()
+    serializer_class = VolunteerRegistrationSerializer
+
+    def perform_create(self, serializer):
+        """
+        Override this method to perform custom validation and creation logic before saving.
+        """
+
+        # Fetch the opportunity
+        opportunity = serializer.validated_data.get("opportunity")
+
+        # Fetch the volunteer from the request user
+        volunteer = Volunteer.objects.get(user=self.request.user)
+
+        # Check if the opportunity allows more registrations
+        if opportunity.volunteers_needed <= opportunity.volunteer_registrations.count():
+            raise serializers.ValidationError(
+                "This opportunity has reached its volunteer limit."
+            )
+
+        # Validate if the volunteer is already registered
+        if VolunteerRegistration.objects.filter(
+            opportunity=opportunity, volunteer=volunteer
+        ).exists():
+            raise serializers.ValidationError(
+                "Volunteer is already registered for this opportunity."
+            )
+
+        # Create the volunteer registration
+        serializer.save(volunteer=volunteer)
+
+    @action(detail=False, methods=["patch"])
+    def assign_roles_bulk(self, request):
+        """
+        Bulk assign roles to multiple volunteer registrations.
+        """
+        role_id = request.data.get("role")
+        registration_ids = request.data.get("registration_ids")
+
+        if not role_id or not registration_ids:
+            return Response(
+                {"error": "Both 'role' and 'registration_ids' are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Fetch the role
+        try:
+            role = Role.objects.get(id=role_id)
+        except Role.DoesNotExist:
+            return Response(
+                {"error": "Role not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Fetch the volunteer registrations
+        registrations = VolunteerRegistration.objects.filter(id__in=registration_ids)
+
+        # Check if the number of registrations fetched matches the number of IDs provided
+        if registrations.count() != len(registration_ids):
+            # Find the IDs that were not found
+            valid_ids = registrations.values_list("id", flat=True)
+            invalid_ids = set(registration_ids) - set(valid_ids)
+
+            return Response(
+                {
+                    "error": f"The following registration IDs were not found: {list(invalid_ids)}"
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Assign the role to each registration
+        registrations.update(role=role)
+
+        # Serialize the updated registrations
+        serializer = self.get_serializer(registrations, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-class SkillViewSet(ModelViewSet):
-    queryset = Skill.objects.all()
-    serializer_class = SkillSerializer
-    pagination_class = CustomPageNumberPagination
-    filter_backends = [filters.SearchFilter]
-    search_fields = ["name"]
-
-
-class InterestViewSet(ModelViewSet):
-    queryset = Interest.objects.all()
-    serializer_class = InterestSerializer
-    pagination_class = CustomPageNumberPagination
-    filter_backends = [filters.SearchFilter]
-    search_fields = ["name"]
+# class AchievementViewSet(ModelViewSet):
+#     queryset = Achievement.objects.all()
+#     serializer_class = AchievementSerializer
+#     pagination_class = CustomPageNumberPagination
+#     filter_backends = [drf_filters.SearchFilter, DjangoFilterBackend]
+#     search_fields = ["title", "achieved_date"]
+#     filterset_class = AchievementFilter
 
 
 class VolunteerViewSet(ModelViewSet):

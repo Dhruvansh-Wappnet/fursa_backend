@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -18,8 +19,26 @@ class NotificationViewSet(ModelViewSet):
 
     def get_queryset(self):
         """Retrieve notifications for the authenticated user."""
-        return Notification.objects.filter(users=self.request.user)
+        user = self.request.user
+        queryset = Notification.objects.filter(users=user)
 
+        # Filter based on the 'is_read' query parameter
+        is_read = self.request.query_params.get("is_read")
+        if is_read is not None:
+            queryset = queryset.filter(is_read=is_read.lower() == "true")
+
+        return queryset
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "is_read",
+                openapi.IN_QUERY,
+                description="Filter notifications by read status. Use 'true' for read and 'false' for unread.",
+                type=openapi.TYPE_BOOLEAN,
+            )
+        ]
+    )
     def list(self, request, *args, **kwargs):
         """
         Retrieve a list of notifications for the authenticated user.

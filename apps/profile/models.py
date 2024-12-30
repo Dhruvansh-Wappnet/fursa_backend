@@ -1,15 +1,15 @@
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from .constants import Gender
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
 from apps.base.utils import get_volunteer_qr_code_path
-
-# import qrcode
-# from io import BytesIO
-# from django.core.files.base import ContentFile
+from apps.collaboration.models import Role
+from apps.event.models import Opportunity
+from apps.event.models import Workshop
 
 
 class Achievement(BaseModel):
@@ -20,24 +20,6 @@ class Achievement(BaseModel):
 
     def __str__(self):
         return self.title
-
-
-class Skill(BaseModel):
-    id = models.AutoField(primary_key=True)
-    name = models.CharField(max_length=50)
-    description = models.TextField(blank=True, null=True)
-
-    def __str__(self):
-        return self.name
-
-
-class Interest(BaseModel):
-    id = models.AutoField(primary_key=True)
-    name = models.CharField(max_length=50)
-    description = models.TextField(blank=True, null=True)
-
-    def __str__(self):
-        return self.name
 
 
 class Volunteer(BaseModel):
@@ -75,57 +57,91 @@ class Volunteer(BaseModel):
     # Background Info
     occupation = models.CharField(max_length=100, blank=True, null=True)
     experience_field = models.CharField(max_length=100, blank=True, null=True)
-    interests = models.ManyToManyField(Interest, related_name="users", blank=True)
+    interest = models.TextField(blank=True, null=True)
     causes = models.TextField(blank=True, null=True)
     health_concerns = models.TextField(blank=True, null=True)
 
     qr_code = models.ImageField(upload_to=get_volunteer_qr_code_path, blank=True, null=True)
-    # Many-to-Many Relationships
-    achievements = models.ManyToManyField(Achievement, related_name="users", blank=True)
-    skills = models.ManyToManyField(Skill, related_name="users", blank=True)
+    skill = models.TextField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.user.email}"
 
-    # def generate_qr_code(self):
-    #     # Data to be encoded into the QR code (you can change this to any string you want)
-    #     data = f"Volunteer: {self.user.email}, Role: {self.volunteer_role}"
 
-    #     # Create the QR code instance
-    #     qr = qrcode.QRCode(
-    #         version=1,
-    #         error_correction=qrcode.constants.ERROR_CORRECT_L,
-    #         box_size=10,
-    #         border=4,
-    #     )
+class VolunteerRegistration(BaseModel):
+    opportunity = models.ForeignKey(
+        Opportunity,
+        on_delete=models.CASCADE,
+        related_name="volunteer_registrations",
+        null=True,
+        blank=True,
+    )
+    # workshop = models.ForeignKey(
+    #     Workshop,
+    #     on_delete=models.CASCADE,
+    #     name="volunteer_registrations",
+    #     null=True,
+    #     blank=True,
+    # )
+    volunteer = models.ForeignKey(
+        Volunteer, on_delete=models.CASCADE, related_name="volunteer_registrations"
+    )
+    role = models.ForeignKey(
+        Role,
+        on_delete=models.SET_NULL,
+        related_name="volunteer_registrations",
+        null=True,
+        blank=True,
+    )
 
-    #     # Add data to the QR code
-    #     qr.add_data(data)
-    #     qr.make(fit=True)
+    # class Meta:
+    #     constraints = [
+    #         models.UniqueConstraint(
+    #             fields=["opportunity", "volunteer"],
+    #             name="unique_opportunity_volunteer_registration",
+    #             condition=~models.Q(opportunity=None),
+    #         ),
+    #         models.UniqueConstraint(
+    #             fields=["workshop", "volunteer"],
+    #             name="unique_workshop_volunteer_registration",
+    #             condition=~models.Q(workshop=None),
+    #         ),
+    #     ]
 
-    #     # Create an image from the QR code
-    #     img = qr.make_image(fill="black", back_color="white")
+    # def clean(self):
+    #     """
+    #     Ensure either opportunity or workshop is provided, but not both.
+    #     """
+    #     if not self.opportunity and not self.workshop:
+    #         raise ValidationError(
+    #             "Registration must be linked to either an Opportunity or a Workshop."
+    #         )
+    #     if self.opportunity and self.workshop:
+    #         raise ValidationError(
+    #             "Registration cannot be linked to both an Opportunity and a Workshop."
+    #         )
 
-    #     # Save the image to a BytesIO object
-    #     img_io = BytesIO()
-    #     img.save(img_io, "PNG")
-    #     img_io.seek(0)
+    # def __str__(self):
+    #     if self.opportunity:
+    #         return (
+    #             f"{self.volunteer.user.email} - Opportunity: {self.opportunity.title}"
+    #         )
+    #     elif self.workshop:
+    #         return f"{self.volunteer.user.email} - Workshop: {self.workshop.title}"
+    #     return f"{self.volunteer.user.email} - Unlinked Registration"
 
-    #     # Save the image to the volunteer instance's qr_code field
-    #     self.qr_code.save(
-    #         f"{self.user.email}_qr_code.png", ContentFile(img_io.read()), save=False
-    #     )
 
-    # def save(self, *args, **kwargs):
-    #     # Check if the email has changed
-    #     if self.pk:  # Only check if the object already exists
-    #         old_volunteer = Volunteer.objects.get(pk=self.pk)
-    #         if old_volunteer.user.email != self.user.email:  # Compare old and new email
-    #             self.qr_code = None  # Reset the QR code if email has changed
+class VolunteerAchievement(BaseModel):
+    volunteer = models.ForeignKey(
+        Volunteer,
+        on_delete=models.CASCADE,
+        related_name="volunteer_achievements",
+    )
+    achievement = models.ForeignKey(
+        Achievement,
+        on_delete=models.CASCADE,
+        related_name="volunteer_achievements",
+    )
 
-    #     # Generate QR code when the volunteer is saved
-    #     if not self.qr_code:
-    #         self.generate_qr_code()
-
-    #     # Save the volunteer instance
-    #     super().save(*args, **kwargs)
+    def __str__(self):
+        return f"{self.volunteer.user.email} - {self.achievement.title}"

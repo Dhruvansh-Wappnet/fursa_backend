@@ -15,7 +15,7 @@ class Tag(BaseModel):
 
 
 class Sponsor(BaseModel):
-    name = models.CharField(max_length=255)
+    name = models.CharField(max_length=255, null=True, blank=True)
     description = models.TextField(null=True, blank=True)
     logo = models.ImageField(upload_to=get_sponsor_logo_path, null=True, blank=True)
     website = models.URLField(null=True, blank=True)

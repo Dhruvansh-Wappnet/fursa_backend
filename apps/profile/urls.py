@@ -4,18 +4,22 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import AchievementViewSet
-from .views import InterestViewSet
-from .views import SkillViewSet
 from .views import VolunteerMonthlyStatsAPI
+from .views import VolunteerRegistrationViewSet
 from .views import VolunteerStatisticsAPIView
 from .views import VolunteerViewSet
 
+# from .views import AchievementViewSet
+
 
 router = DefaultRouter()
-router.register(r"achievements", AchievementViewSet, basename="achievement")
-router.register(r"skills", SkillViewSet, basename="skill")
-router.register(r"interests", InterestViewSet, basename="interest")
+router.register(
+    r"volunteer-registrations",
+    VolunteerRegistrationViewSet,
+    basename="volunteer-registration",
+)
+
+# router.register(r"achievements", AchievementViewSet, basename="achievement")
 router.register(r"volunteers", VolunteerViewSet, basename="volunteer")
 
 urlpatterns = [
