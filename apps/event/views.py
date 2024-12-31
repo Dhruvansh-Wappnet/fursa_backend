@@ -294,7 +294,10 @@ class OpportunityViewSet(viewsets.ModelViewSet):
     serializer_class = OpportunitySerializer
 
     @swagger_auto_schema(
-        operation_description="Retrieve a list of opportunities, optionally filtered by the `is_published` query parameter.",
+        operation_description=(
+            "Retrieve a list of opportunities, "
+            "optionally filtered by the `is_published` query parameter."
+        ),
         manual_parameters=[
             openapi.Parameter(
                 "is_published",
@@ -307,7 +310,8 @@ class OpportunityViewSet(viewsets.ModelViewSet):
     )
     def list(self, request, *args, **kwargs):
         """
-        Override the list method to filter opportunities based on `is_published` query parameter.
+        Override the list method to filter opportunities
+        based on `is_published` query parameter.
         If the parameter is not provided, all opportunities are returned.
         """
         is_published = request.query_params.get("is_published", None)
@@ -328,7 +332,8 @@ class OpportunityViewSet(viewsets.ModelViewSet):
 class WorkshopViewSet(viewsets.ModelViewSet):
     queryset = Workshop.objects.all()
     serializer_class = WorkshopSerializer
-    filterset_fields = ["is_published", "workshop_type", "workshop_format"]
-    search_fields = ["title", "workshop_type", "workshop_format"]
-    ordering_fields = ["publish_datetime", "insurance_price"]
-    ordering = ["publish_datetime"]
+
+    def perform_create(self, serializer):
+        # The `create` method of the serializer will handle the creation of the workshop
+        # along with its instructors
+        serializer.save()

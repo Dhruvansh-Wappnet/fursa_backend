@@ -194,7 +194,7 @@
 # #             "is_announced",
 # #         ]
 # #     def create(self, validated_data):
-# #         # Handle creating application logic, including setting application status to PENDING
+# #
 # #         application = Application.objects.create(**validated_data)
 # #         return application
 # # class ApplicationSerializer(serializers.ModelSerializer):
@@ -231,7 +231,9 @@
 # #                     "You can only apply for events with an 'upcoming' status."
 # #                 )
 # #             # Ensure the application is before the registration deadline (if present)
-# #             if event.registration_deadline and timezone.now() > event.registration_deadline:
+# #             if (
+#               event.registration_deadline and timezone.now() > event.registration_deadline
+#                  ):
 # #                 raise serializers.ValidationError(
 # #                     "The registration deadline for this event has passed."
 # #                 )
@@ -283,10 +285,12 @@ from .models import Opportunity
 from .models import OpportunityImage
 from .models import Workshop
 from .models import WorkshopImage
+from .models import WorkshopInstructor
 from apps.collaboration.models import Organization
 from apps.collaboration.serializers import OrganizationSerializer
 from apps.marketing.models import Sponsor
 from apps.marketing.models import Tag
+from apps.profile.serializers import VolunteerSerializer
 
 
 class OpportunityImageSerializer(serializers.ModelSerializer):
@@ -303,7 +307,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
     sponsors = serializers.PrimaryKeyRelatedField(
         queryset=Sponsor.objects.all(), many=True, required=False
     )
-    images = OpportunityImageSerializer(many=True, required=False)
+    opportunity_images = OpportunityImageSerializer(many=True, required=False)
 
     class Meta:
         model = Opportunity
@@ -331,7 +335,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "is_published",
             "publish_datetime",
             "high_visibility",
-            "images",
+            "opportunity_images",
         ]
 
     def to_representation(self, instance):
@@ -366,7 +370,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         request = self.context.get("request")
-        images_data = request.FILES.getlist("images") if request else []
+        images_data = request.FILES.getlist("opportunity_images") if request else []
         tags_data = validated_data.pop("tags", [])
         sponsors_data = validated_data.pop("sponsors", [])
 
@@ -385,7 +389,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         request = self.context.get("request")
-        images_data = request.FILES.getlist("images") if request else []
+        images_data = request.FILES.getlist("opportunity_images") if request else []
         tags_data = validated_data.pop("tags", [])
         sponsors_data = validated_data.pop("sponsors", [])
 
@@ -412,6 +416,12 @@ class WorkshopImageSerializer(serializers.ModelSerializer):
         fields = ["id", "title", "image"]
 
 
+class InstructorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkshopInstructor
+        fields = ["id", "name", "qualifications", "qualifications_links"]
+
+
 class WorkshopSerializer(serializers.ModelSerializer):
     tags = serializers.PrimaryKeyRelatedField(
         queryset=Tag.objects.all(), many=True, required=False
@@ -419,7 +429,8 @@ class WorkshopSerializer(serializers.ModelSerializer):
     sponsors = serializers.PrimaryKeyRelatedField(
         queryset=Sponsor.objects.all(), many=True, required=False
     )
-    images = WorkshopImageSerializer(many=True, required=False)
+    workshop_images = WorkshopImageSerializer(many=True, required=False)
+    workshop_instructors = InstructorSerializer(many=True, required=False)
 
     class Meta:
         model = Workshop
@@ -435,5 +446,110 @@ class WorkshopSerializer(serializers.ModelSerializer):
             "files_upload",
             "tags",
             "sponsors",
-            "images",
+            "workshop_images",
+            "workshop_instructors",
+            "organizer",
         ]
+
+    def to_representation(self, instance):
+        """
+        Override the to_representation method to customize the way the data is represented
+        in the response.
+        """
+        # Get the default representation
+        representation = super().to_representation(instance)
+
+        # Add the full details of the organizer
+        organizer = instance.organizer
+        if organizer:
+            # Serialize the 'organizer' field using OrganizationSerializer
+            organization_serializer = VolunteerSerializer(organizer)
+            representation["organizer"] = organization_serializer.data
+
+        return representation
+
+    def create(self, validated_data):
+        request = self.context.get("request")
+
+        # Extract images and instructors from the request and validated_data
+        images_data = request.FILES.getlist("workshop_images") if request else []
+        instructors_data = validated_data.pop("workshop_instructors", [])
+        tags_data = validated_data.pop("tags", [])
+        sponsors_data = validated_data.pop("sponsors", [])
+
+        # Create the Workshop instance
+        workshop = Workshop.objects.create(**validated_data)
+
+        # Handle tags
+        if tags_data:
+            workshop.tags.set(tags_data)
+
+        # Handle sponsors
+        if sponsors_data:
+            workshop.sponsors.set(sponsors_data)
+
+        # Handle images
+        for image_file in images_data:
+            WorkshopImage.objects.create(workshop=workshop, image=image_file)
+
+        # Handle instructors
+        for instructor_data in instructors_data:
+            WorkshopInstructor.objects.create(workshop=workshop, **instructor_data)
+
+        return workshop
+
+    def update(self, instance, validated_data):
+        # Extract and update images, instructors, tags, and sponsors
+        images_data = validated_data.pop("workshop_images", [])
+        instructors_data = validated_data.pop("workshop_instructors", [])
+        tags_data = validated_data.pop("tags", [])
+        sponsors_data = validated_data.pop("sponsors", [])
+
+        # Update Workshop instance fields
+        instance.title = validated_data.get("title", instance.title)
+        instance.workshop_type = validated_data.get("workshop_type", instance.workshop_type)
+        instance.workshop_format = validated_data.get(
+            "workshop_format", instance.workshop_format
+        )
+        instance.is_published = validated_data.get("is_published", instance.is_published)
+        instance.publish_datetime = validated_data.get(
+            "publish_datetime", instance.publish_datetime
+        )
+        instance.insurance_price = validated_data.get(
+            "insurance_price", instance.insurance_price
+        )
+        instance.prerequisites_health_conditions = validated_data.get(
+            "prerequisites_health_conditions", instance.prerequisites_health_conditions
+        )
+        instance.files_upload = validated_data.get("files_upload", instance.files_upload)
+        instance.save()
+
+        # Update tags
+        if tags_data:
+            instance.tags.set(tags_data)
+
+        # Update sponsors
+        if sponsors_data:
+            instance.sponsors.set(sponsors_data)
+
+        # Handle images
+        for image_file in images_data:
+            WorkshopImage.objects.create(workshop=instance, image=image_file)
+
+        # Update instructors: create new or update existing
+        for instructor_data in instructors_data:
+            instructor_id = instructor_data.get("id")
+            if instructor_id:
+                instructor = WorkshopInstructor.objects.get(id=instructor_id)
+                instructor.name = instructor_data.get("name", instructor.name)
+                instructor.qualifications = instructor_data.get(
+                    "qualifications", instructor.qualifications
+                )
+                instructor.qualifications_links = instructor_data.get(
+                    "qualifications_links", instructor.qualifications_links
+                )
+                instructor.save()
+            else:
+                WorkshopInstructor.objects.create(workshop=instance, **instructor_data)
+
+        return instance

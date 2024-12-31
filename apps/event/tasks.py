@@ -3,170 +3,201 @@ from __future__ import annotations
 from datetime import timedelta
 
 from celery import shared_task
-from django.conf import settings
 from django.core.mail import send_mail
-from django.utils import timezone
+from django.utils.timezone import now
 
 from .constants import EventStatus as es
-from .constants import EventType as et
-from .models import Event
 from .models import Opportunity
+from .models import Workshop
 from apps.notification.models import Notification
-
-# from .constants import ApplicationStatus as aps
-# from .models import Application
+from apps.profile.models import VolunteerRegistration
 
 
-# @shared_task
-# def check_and_send_reminders():
-#     """
-#     Finds all approved applications and sends reminders 3 days before the event.
-#     """
-#     # Find all applications that need a reminder (3 days before the event)
-#     upcoming_applications = Application.objects.filter(
-#         application_status=aps.APPROVED,
-#         event__start_datetime__gt=timezone.now(),
-#         event__start_datetime__lt=timezone.now() + timedelta(days=3),
-#         reminder_sent=False,
-#     )
+@shared_task
+def send_event_reminders():
+    """
+    Task to send reminders to volunteers for events happening in 3 days.
+    """
+    reminder_date = now() + timedelta(days=3)
 
-#     for application in upcoming_applications:
-#         send_reminder_email.delay(application.id)
+    # Filter Opportunities
+    upcoming_opportunities = Opportunity.objects.filter(
+        start_datetime__date=reminder_date.date(),
+        is_published=True,
+        event_status=es.UPCOMING,
+    )
 
+    # Filter Workshops
+    upcoming_workshops = Workshop.objects.filter(
+        start_datetime__date=reminder_date.date(),
+        is_published=True,
+        event_status=es.UPCOMING,
+    )
 
-# @shared_task
-# def send_reminder_email(application_id):
-#     """
-#     Sends a reminder email to the volunteer if the application status is approved,
-#     3 days before the event's start_datetime.
-#     """
-#     try:
-#         application = Application.objects.get(id=application_id)
-#         event = application.event
+    # Send reminders for Opportunities
+    for opportunity in upcoming_opportunities:
+        registrations = VolunteerRegistration.objects.filter(opportunity=opportunity)
+        for registration in registrations:
+            send_mail(
+                subject=f"Reminder: {opportunity.title} in 3 days",
+                message=f"Dear {registration.volunteer.user.first_name}, "
+                " \n\nThis is a reminder that you have registered for the event "
+                f"'{opportunity.title}' happening on {opportunity.start_datetime}"
+                f" at {opportunity.location}.\n\nBest regards,\nEvent Team",
+                from_email="events@example.com",
+                recipient_list=[registration.volunteer.user.email],
+            )
 
-#         # Ensure event start_datetime is timezone-aware (in case it is naive)
-#         event_start_datetime = (
-#             timezone.make_aware(event.start_datetime)
-#             if timezone.is_naive(event.start_datetime)
-#             else event.start_datetime
-#         )
-
-#         # Check if the event start_datetime is 3 days away
-#         reminder_date = event_start_datetime - timedelta(days=3)
-
-#         # If the reminder date is today, send an email
-#         if reminder_date.date() == timezone.now().date():
-#             message = f"Hi {application.volunteer.user.first_name} {application.volunteer.user.last_name},\n\nThis is a reminder for your upcoming event '{event.title}' starting on {event.start_datetime}."
-#             # Send email reminder
-#             send_mail(
-#                 "Event Reminder",
-#                 message,
-#                 settings.DEFAULT_FROM_EMAIL,
-#                 [application.volunteer.user.email],
-#             )
-
-#             # Optionally, mark that the reminder was sent
-#             application.reminder_sent = True
-#             application.save()
-
-#     except Application.DoesNotExist:
-#         pass
+    # Send reminders for Workshops
+    for workshop in upcoming_workshops:
+        registrations = VolunteerRegistration.objects.filter(workshop=workshop)
+        for registration in registrations:
+            send_mail(
+                subject=f"Reminder: {workshop.title} in 3 days",
+                message=f"Dear {registration.volunteer.user.first_name}, "
+                "\n\nThis is a reminder that you have registered for the workshop "
+                f"'{workshop.title}' happening on {workshop.start_datetime} "
+                f"at {workshop.location}.\n\nBest regards,\nEvent Team",
+                from_email="events@example.com",
+                recipient_list=[registration.volunteer.user.email],
+            )
 
 
-# @shared_task
-# def send_event_day_notifications():
-#     # Get all approved applications where the event is happening today
-#     today = timezone.now().date()
+@shared_task
+def send_event_day_notifications():
+    today = now().date()
 
-#     # Filter applications with approved status and events that are happening today
-#     approved_applications = Application.objects.filter(
-#         application_status=aps.APPROVED, event__start_datetime__date=today
-#     )
+    # Fetch opportunities and workshops happening today
+    opportunities_today = Opportunity.objects.filter(
+        start_datetime__date=today, is_published=True
+    )
+    workshops_today = Workshop.objects.filter(start_datetime__date=today, is_published=True)
 
-#     # Create a notification for each approved application
-#     for application in approved_applications:
-#         notification = Notification.objects.create(
-#             title=f"Reminder: Your event '{application.event.title}' is today!",
-#             message=f"Hi {application.volunteer.user.first_name}, this is a reminder that your event '{application.event.title}' starts today at {application.event.start_datetime}.",
-#         )
+    # Prepare and send notifications for Opportunities
+    for opportunity in opportunities_today:
+        registrations = VolunteerRegistration.objects.filter(opportunity=opportunity)
+        volunteers = [registration.volunteer.user for registration in registrations]
 
-#         # Add the volunteer to the notification
-#         notification.users.add(application.volunteer.user)
-#         notification.save()
+        if volunteers:
+            notification = Notification.objects.create(
+                title=f"Reminder: {opportunity.title} is happening today!",
+                message=f"Don't forget to attend the opportunity '{opportunity.title}'"
+                f" at {opportunity.start_datetime.strftime('%H:%M %p')} "
+                f"at {opportunity.location}. We look forward to seeing you!",
+            )
+            notification.users.set(volunteers)
 
-#     return f"{len(approved_applications)} notifications sent."
+    # Prepare and send notifications for Workshops
+    for workshop in workshops_today:
+        registrations = VolunteerRegistration.objects.filter(workshop=workshop)
+        volunteers = [registration.volunteer.user for registration in registrations]
 
+        if volunteers:
+            notification = Notification.objects.create(
+                title=f"Reminder: {workshop.title} is happening today!",
+                message=f"Don't forget to attend the workshop '{workshop.title}' "
+                f"at {workshop.start_datetime.strftime('%H:%M %p')} "
+                f"at {workshop.location}. We look forward to seeing you!",
+            )
+            notification.users.set(volunteers)
 
-# @shared_task
-# def check_and_update_event_status():
-#     """
-#     Updates the status of events and handles volunteer stats for completed events.
-#     """
-#     now = timezone.now()
-
-#     # Find events that should be marked as ONGOING
-#     ongoing_events = Event.objects.filter(
-#         event_status=es.UPCOMING, start_datetime__lte=now, end_datetime__gte=now
-#     )
-#     for event in ongoing_events:
-#         event.event_status = es.ONGOING
-#         event.save()
-
-#     # Find events that should be marked as COMPLETED
-#     completed_events = Event.objects.filter(event_status=es.ONGOING, end_datetime__lt=now)
-#     for event in completed_events:
-#         event.event_status = es.COMPLETED
-#         event.save()
-
-#         # Update volunteer stats and send post-event notifications
-#         approved_applications = event.applications.filter(
-#             application_status=aps.APPROVED, attendance_confirmed=True
-#         )
-#         for application in approved_applications:
-#             volunteer = application.volunteer
-#             update_volunteer_stats(volunteer, event)
-#             create_post_event_notification(volunteer.user, event)
-
-#     return f"{len(ongoing_events)} events marked as ONGOING, {len(completed_events)} events marked as COMPLETED."
+    return (
+        f"Notifications sent for {len(opportunities_today)} opportunities "
+        f"and {len(workshops_today)} workshops."
+    )
 
 
-# def update_volunteer_stats(volunteer, event):
-#     """
-#     Updates the volunteer's stats based on the completed event.
-#     """
-#     # Increment total opportunities participated
-#     if event.event_type == et.OPPORTUNITY:
-#         volunteer.total_opportunities_participated += 1
+@shared_task
+def check_and_update_event_status():
+    current_time = now()
 
-#     # Calculate event duration in hours and add to total_volunteer_hours
-#     if event.start_datetime and event.end_datetime:
-#         event_duration = (event.end_datetime - event.start_datetime).total_seconds() / 3600
-#         volunteer.total_volunteer_hours += event_duration
+    # Update Opportunities
+    opportunities_updated_to_ongoing = Opportunity.objects.filter(  # noqa
+        start_datetime__lte=current_time,
+        end_datetime__gte=current_time,
+        event_status=es.UPCOMING,
+    ).update(event_status=es.ONGOING)
 
-#     # Example: Increment attended workshops if the event is a workshop
-#     if event.event_type == et.WORKSHOP:
-#         volunteer.attended_workshops += 1
+    # Update Opportunities from ONGOING to COMPLETE
+    opportunities_to_complete = Opportunity.objects.filter(
+        end_datetime__lt=current_time,
+        event_status=es.ONGOING,
+    )
 
-#     # Save the updated volunteer stats
-#     volunteer.save()
+    for opportunity in opportunities_to_complete:
+        opportunity.event_status = es.COMPLETED
+        opportunity.save()
+
+        volunteer_regs = VolunteerRegistration.objects.filter(opportunity=opportunity)
+        for reg in volunteer_regs:
+            volunteer = reg.volunteer
+            if opportunity.volunteering_time:
+                volunteer.total_volunteer_hours += (
+                    opportunity.volunteering_time.total_seconds() / 3600.0
+                )
+            volunteer.total_opportunities_participated += 1
+            volunteer.save()
+
+            # Send post-event notification for Opportunity
+            send_post_event_notification(volunteer, opportunity.title)
+
+    # Update Workshops
+    workshops_updated_to_ongoing = Workshop.objects.filter(  # noqa
+        start_datetime__lte=current_time,
+        end_datetime__gte=current_time,
+        event_status=es.UPCOMING,
+    ).update(event_status=es.ONGOING)
+
+    # Update Workshops from ONGOING to COMPLETE
+    workshops_to_complete = Workshop.objects.filter(
+        end_datetime__lt=current_time,
+        event_status=es.ONGOING,
+    )
+
+    for workshop in workshops_to_complete:
+        workshop.event_status = es.COMPLETED
+        workshop.save()
+
+        # Update Volunteer Statistics for Workshops
+        volunteer_regs = VolunteerRegistration.objects.filter(workshop=workshop)
+        for reg in volunteer_regs:
+            volunteer = reg.volunteer
+            volunteer.attended_workshops += 1
+            volunteer.save()
+
+        # Increment total_offered_services for Workshop Organizer
+        if workshop.organizer:
+            organizer = workshop.organizer
+            organizer.total_offered_services += 1
+            organizer.save()
+
+        # In case if above code is not working properly
+        # if workshop.organizer:
+        #     get_organizer = Volunteer.objects.get(user=workshop.organizer.id)
+        #     get_organizer.total_offered_services += 1
+        #     get_organizer.save()
+
+        # Send post-event notification for Workshop
+        send_post_event_notification(volunteer, workshop.title)
 
 
-# def create_post_event_notification(user, event):
-#     """
-#     Creates a post-event notification for the user.
-#     """
-#     notification_title = f"Thank you for participating in {event.title}!"
-#     notification_message = (
-#         f"The event '{event.title}' has successfully concluded. "
-#         f"Thank you for your valuable contribution!"
-#     )
-#     notification = Notification.objects.create(
-#         title=notification_title,
-#         message=notification_message,
-#     )
-#     notification.users.add(user)
-#     notification.save()
-# print(f"Notification created for {user.first_name} for event '{event.title}'.")
+def send_post_event_notification(volunteer, event_title):
+    """
+    Send a notification to the volunteer after event completion.
+    """
+    notification_title = f"Event Completed: {event_title}"
+    notification_message = (
+        f"Thank you for your participation in the {event_title}. Your efforts are appreciated!"
+    )
+
+    # Create a notification for the volunteer
+    notification = Notification.objects.create(
+        title=notification_title,
+        message=notification_message,
+    )
+
+    # Add the volunteer to the notification
+    notification.users.add(volunteer.user)
 
 
 @shared_task
@@ -175,13 +206,13 @@ def check_and_publish_opportunities():
     Task that checks for opportunities with a publish_datetime equal to the current date.
     If the publish_datetime matches, set is_published to True.
     """
-    now = timezone.now()
-    opportunities = Opportunity.objects.filter(
-        publish_datetime__date=now.date(),  # Check if the publish_datetime is today
+    current_time = now()
+    opportunities = Opportunity.objects.filter(  # noqa
+        publish_datetime__date=current_time.date(),  # Check if the publish_datetime is today
         is_published=False,  # Only check opportunities that are not yet published
-    )
+    ).update(is_published=True)
 
-    for opportunity in opportunities:
-        opportunity.is_published = True
-        opportunity.save()
-        print(f"Opportunity '{opportunity.title}' has been published.")
+    workshops = Workshop.objects.filter(  # noqa
+        publish_datetime__date=current_time.date(),  # Check if the publish_datetime is today
+        is_published=False,  # Only check workshops that are not yet published
+    ).update(is_published=True)

@@ -5,17 +5,8 @@ from rest_framework import serializers
 
 from .models import Volunteer
 from .models import VolunteerRegistration
-from apps.collaboration.models import Role
-from apps.event.serializers import OpportunitySerializer
+from apps.collaboration.serializers import UserBasicSerializer
 from apps.profile.constants import Gender
-
-# from .models import Achievement
-
-
-# class AchievementSerializer(serializers.ModelSerializer):
-#     class Meta:
-#         model = Achievement
-#         fields = "__all__"
 
 
 class VolunteerSerializer(serializers.ModelSerializer):
@@ -32,6 +23,7 @@ class VolunteerSerializer(serializers.ModelSerializer):
     attended_workshops = serializers.IntegerField(required=False)
     total_opportunities_participated = serializers.IntegerField(required=False)
     total_offered_services = serializers.IntegerField(required=False)
+    user = UserBasicSerializer(read_only=True, required=False)
 
     class Meta:
         model = Volunteer
