@@ -5,9 +5,6 @@ from datetime import datetime
 
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
-from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters
-from rest_framework import filters as drf_filters
 from rest_framework import serializers
 from rest_framework import status
 from rest_framework.decorators import action
@@ -15,17 +12,19 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from .models import Achievement
 from .models import Volunteer
 from .models import VolunteerRegistration
 from .serializers import VolunteerSerializer
-from apps.base.paginator import CustomPageNumberPagination
+from apps.base.paginator import CustomPageNumberPagination  # noqa
 from apps.collaboration.models import Role
-from apps.event.models import Opportunity
-from apps.profile.filters import AchievementFilter
 from apps.profile.serializers import VolunteerRegistrationSerializer
 
-# from .serializers import AchievementSerializer
+
+class VolunteerViewSet(ModelViewSet):
+    queryset = Volunteer.objects.all()
+    serializer_class = VolunteerSerializer
+    http_method_names = ["get", "put", "patch"]
+    lookup_field = "id"
 
 
 class VolunteerRegistrationViewSet(ModelViewSet):
@@ -98,7 +97,8 @@ class VolunteerRegistrationViewSet(ModelViewSet):
 
             return Response(
                 {
-                    "error": f"The following registration IDs were not found: {list(invalid_ids)}"
+                    "error": "The following registration IDs were not found: "
+                    f" {list(invalid_ids)}"
                 },
                 status=status.HTTP_404_NOT_FOUND,
             )
@@ -109,22 +109,6 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         # Serialize the updated registrations
         serializer = self.get_serializer(registrations, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
-
-
-# class AchievementViewSet(ModelViewSet):
-#     queryset = Achievement.objects.all()
-#     serializer_class = AchievementSerializer
-#     pagination_class = CustomPageNumberPagination
-#     filter_backends = [drf_filters.SearchFilter, DjangoFilterBackend]
-#     search_fields = ["title", "achieved_date"]
-#     filterset_class = AchievementFilter
-
-
-class VolunteerViewSet(ModelViewSet):
-    queryset = Volunteer.objects.all()
-    serializer_class = VolunteerSerializer
-    http_method_names = ["get", "put", "patch"]
-    lookup_field = "id"
 
 
 class VolunteerStatisticsAPIView(APIView):

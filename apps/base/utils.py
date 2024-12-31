@@ -10,6 +10,11 @@ def get_profile_path(instance, filename):
     return os.path.join(settings.STORAGE_PATH, "profile_pics", filename)
 
 
+def get_instructor_profile_path(instance, filename):
+    # Construct the dynamic file path for profile pictures
+    return os.path.join(settings.STORAGE_PATH, "instructor_profile_pics", filename)
+
+
 def get_event_qr_code_path(instance, filename):
     # Construct the dynamic file path for event QR codes
     return os.path.join(settings.STORAGE_PATH, "event_qr_codes", filename)

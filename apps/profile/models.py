@@ -4,22 +4,13 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from .constants import Gender
+from apps.achievement.models import Achievement
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
 from apps.base.utils import get_volunteer_qr_code_path
 from apps.collaboration.models import Role
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
-
-
-class Achievement(BaseModel):
-    id = models.AutoField(primary_key=True)
-    title = models.CharField(max_length=255)
-    description = models.TextField(blank=True, null=True)
-    achieved_date = models.DateField(blank=True, null=True)
-
-    def __str__(self):
-        return self.title
 
 
 class Volunteer(BaseModel):
@@ -76,13 +67,13 @@ class VolunteerRegistration(BaseModel):
         null=True,
         blank=True,
     )
-    # workshop = models.ForeignKey(
-    #     Workshop,
-    #     on_delete=models.CASCADE,
-    #     name="volunteer_registrations",
-    #     null=True,
-    #     blank=True,
-    # )
+    workshop = models.ForeignKey(
+        Workshop,
+        on_delete=models.CASCADE,
+        related_name="volunteer_registrations",
+        null=True,
+        blank=True,
+    )
     volunteer = models.ForeignKey(
         Volunteer, on_delete=models.CASCADE, related_name="volunteer_registrations"
     )
@@ -94,41 +85,39 @@ class VolunteerRegistration(BaseModel):
         blank=True,
     )
 
-    # class Meta:
-    #     constraints = [
-    #         models.UniqueConstraint(
-    #             fields=["opportunity", "volunteer"],
-    #             name="unique_opportunity_volunteer_registration",
-    #             condition=~models.Q(opportunity=None),
-    #         ),
-    #         models.UniqueConstraint(
-    #             fields=["workshop", "volunteer"],
-    #             name="unique_workshop_volunteer_registration",
-    #             condition=~models.Q(workshop=None),
-    #         ),
-    #     ]
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["opportunity", "volunteer"],
+                name="unique_opportunity_volunteer_registration",
+                condition=~models.Q(opportunity=None),
+            ),
+            models.UniqueConstraint(
+                fields=["workshop", "volunteer"],
+                name="unique_workshop_volunteer_registration",
+                condition=~models.Q(workshop=None),
+            ),
+        ]
 
-    # def clean(self):
-    #     """
-    #     Ensure either opportunity or workshop is provided, but not both.
-    #     """
-    #     if not self.opportunity and not self.workshop:
-    #         raise ValidationError(
-    #             "Registration must be linked to either an Opportunity or a Workshop."
-    #         )
-    #     if self.opportunity and self.workshop:
-    #         raise ValidationError(
-    #             "Registration cannot be linked to both an Opportunity and a Workshop."
-    #         )
+    def clean(self):
+        """
+        Ensure either opportunity or workshop is provided, but not both.
+        """
+        if not self.opportunity and not self.workshop:
+            raise ValidationError(
+                "Registration must be linked to either an Opportunity or a Workshop."
+            )
+        if self.opportunity and self.workshop:
+            raise ValidationError(
+                "Registration cannot be linked to both an Opportunity and a Workshop."
+            )
 
-    # def __str__(self):
-    #     if self.opportunity:
-    #         return (
-    #             f"{self.volunteer.user.email} - Opportunity: {self.opportunity.title}"
-    #         )
-    #     elif self.workshop:
-    #         return f"{self.volunteer.user.email} - Workshop: {self.workshop.title}"
-    #     return f"{self.volunteer.user.email} - Unlinked Registration"
+    def __str__(self):
+        if self.opportunity:
+            return f"{self.volunteer.user.email} - Opportunity: {self.opportunity.title}"
+        elif self.workshop:
+            return f"{self.volunteer.user.email} - Workshop: {self.workshop.title}"
+        return f"{self.volunteer.user.email} - Unlinked Registration"
 
 
 class VolunteerAchievement(BaseModel):

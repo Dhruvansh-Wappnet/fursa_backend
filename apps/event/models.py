@@ -8,12 +8,11 @@ from .constants import WorkshopFormat as wf
 from apps.base.models import BaseModel
 from apps.base.utils import get_event_image_path
 from apps.base.utils import get_event_qr_code_path
+from apps.base.utils import get_instructor_profile_path
 from apps.base.utils import get_workshop_file_path
 from apps.collaboration.models import Organization
 from apps.marketing.models import Sponsor
 from apps.marketing.models import Tag
-
-# from apps.profile.models import Volunteer
 
 
 class Event(models.Model):
@@ -61,7 +60,7 @@ class Opportunity(Event, BaseModel):
 
 class OpportunityImage(BaseModel):
     opportunity = models.ForeignKey(
-        Opportunity, on_delete=models.CASCADE, related_name="images"
+        Opportunity, on_delete=models.CASCADE, related_name="opportunity_images"
     )
     title = models.CharField(max_length=255, null=True, blank=True)
     image = models.ImageField(upload_to=get_event_image_path)
@@ -71,9 +70,9 @@ class OpportunityImage(BaseModel):
 
 
 class Workshop(Event, BaseModel):
-    # organizer = models.ForeignKey(
-    #     Volunteer, on_delete=models.CASCADE, related_name="workshops"
-    # )
+    organizer = models.ForeignKey(
+        "profile.Volunteer", on_delete=models.CASCADE, related_name="workshops"
+    )
     workshop_type = models.CharField(max_length=20, null=True, blank=True)
     workshop_format = models.CharField(
         max_length=20, choices=wf.choices, null=True, blank=True
@@ -84,15 +83,6 @@ class Workshop(Event, BaseModel):
         max_digits=10, decimal_places=2, null=True, blank=True
     )
     prerequisites_health_conditions = models.TextField(null=True, blank=True)
-    # instructor_name = models.CharField(
-    #     max_length=255, null=True, blank=True
-    # )  # Instructor Name
-    # instructor_qualifications = models.TextField(
-    #     null=True, blank=True
-    # )  # Instructor Qualifications (text)
-    # instructor_qualifications_links = models.URLField(
-    #     max_length=255, null=True, blank=True
-    # )  # Instructor qualifications (hyperlinks)
     files_upload = models.FileField(upload_to=get_workshop_file_path, null=True, blank=True)
     tags = models.ManyToManyField(Tag, related_name="workshops", blank=True)
     sponsors = models.ManyToManyField(Sponsor, related_name="workshops", blank=True)
@@ -101,8 +91,25 @@ class Workshop(Event, BaseModel):
         return f"{self.title} ({self.get_workshop_format_display()})"
 
 
+class WorkshopInstructor(models.Model):
+    name = models.CharField(max_length=255, null=True, blank=True)
+    qualifications = models.TextField(null=True, blank=True)
+    qualifications_links = models.URLField(max_length=255, null=True, blank=True)
+    workshop = models.ForeignKey(
+        Workshop, related_name="workshop_instructors", on_delete=models.CASCADE
+    )
+    profile_picture = models.ImageField(
+        upload_to=get_instructor_profile_path, null=True, blank=True
+    )
+
+    def __str__(self):
+        return self.name
+
+
 class WorkshopImage(BaseModel):
-    workshop = models.ForeignKey(Workshop, on_delete=models.CASCADE, related_name="images")
+    workshop = models.ForeignKey(
+        Workshop, on_delete=models.CASCADE, related_name="workshop_images"
+    )
     title = models.CharField(max_length=255, null=True, blank=True)
     image = models.ImageField(upload_to=get_event_image_path)
 

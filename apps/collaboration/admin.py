@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.translation import gettext_lazy as _
 
 from apps.collaboration.models import Organization
+from apps.collaboration.models import Role
+from apps.collaboration.models import Task
 
 
 @admin.register(Organization)
@@ -40,3 +42,92 @@ class OrganizationAdmin(admin.ModelAdmin):
         ("Additional Information", {"fields": ("about",)}),
     )
     readonly_fields = ("creator",)
+
+
+# Inline for Task associated with a Role
+class TaskInline(admin.TabularInline):
+    model = Task.roles.through  # This represents the many-to-many relationship
+    extra = 1  # Number of empty rows to display in the inline form
+    verbose_name = _("Task")
+    verbose_name_plural = _("Tasks")
+
+
+# Admin for Role Model
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    list_display = ("name", "whatsapp_number", "whatsapp_group_link", "instructions")
+    search_fields = ("name", "instructions", "whatsapp_number")
+    list_filter = ("whatsapp_number",)
+    inlines = [TaskInline]
+    fieldsets = (
+        (
+            None,
+            {
+                "fields": (
+                    "name",
+                    "instructions",
+                    "whatsapp_number",
+                    "whatsapp_group_link",
+                )
+            },
+        ),
+    )
+    ordering = ("name",)
+    filter_horizontal = (
+        "tasks",
+    )  # To manage many-to-many relationship in a user-friendly way
+
+
+class TaskAdmin(admin.ModelAdmin):
+    list_display = (
+        "title",
+        "task_status",
+        "task_priority",
+        "deadline",
+        # "display_roles",
+    )
+    search_fields = ("title", "description")
+    list_filter = ("task_status", "task_priority")
+    raw_id_fields = ("roles",)  # Use raw_id_fields for roles to speed up large selections
+    date_hierarchy = "deadline"
+    ordering = ("-deadline",)
+
+    fieldsets = (
+        (
+            None,
+            {
+                "fields": (
+                    "title",
+                    "description",
+                    "task_status",
+                    "task_priority",
+                    "deadline",
+                )
+            },
+        ),
+        # (
+        #     "Roles",
+        #     {
+        #         "fields": ("roles",),
+        #         "description": "",
+        #     },
+        # ),
+    )
+
+    # Method to display the roles in fieldsets as readonly
+    def display_roles(self, obj):
+        # Display role names and instructions for each role
+        roles_info = ", ".join(
+            [f"{role.name} ({role.instructions})" for role in obj.roles.all()]
+        )
+        return format_html(roles_info)
+
+    display_roles.short_description = "Roles Details"
+
+    # Make the roles field readonly in the form
+    def get_readonly_fields(self, request, obj=None):
+        return ["roles", "display_roles"]
+
+
+# Register the admin class
+admin.site.register(Task, TaskAdmin)
