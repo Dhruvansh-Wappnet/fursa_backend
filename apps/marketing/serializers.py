@@ -13,6 +13,14 @@ class TagSerializer(serializers.ModelSerializer):
 
 
 class SponsorSerializer(serializers.ModelSerializer):
+    logo = serializers.ImageField(required=False)
+
     class Meta:
         model = Sponsor
-        fields = ["id", "name", "description", "logo", "website"]
+        fields = [
+            "id",
+            "name",
+            "description",
+            "website",
+            "logo",
+        ]
