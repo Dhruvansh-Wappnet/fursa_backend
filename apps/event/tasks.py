@@ -11,6 +11,7 @@ from .models import Opportunity
 from .models import Workshop
 from apps.notification.models import Notification
 from apps.profile.models import VolunteerRegistration
+from apps.profile.models import VolunteerYearlyHour
 
 
 @shared_task
@@ -110,6 +111,7 @@ def send_event_day_notifications():
 @shared_task
 def check_and_update_event_status():
     current_time = now()
+    current_year = current_time.year
 
     # Update Opportunities
     opportunities_updated_to_ongoing = Opportunity.objects.filter(  # noqa
@@ -132,9 +134,17 @@ def check_and_update_event_status():
         for reg in volunteer_regs:
             volunteer = reg.volunteer
             if opportunity.volunteering_time:
-                volunteer.total_volunteer_hours += (
-                    opportunity.volunteering_time.total_seconds() / 3600.0
+                volunteering_hours = opportunity.volunteering_time.total_seconds() / 3600.0
+                volunteer.total_volunteer_hours += volunteering_hours
+
+                # Update VolunteerYearlyHour
+                yearly_record, created = VolunteerYearlyHour.objects.get_or_create(
+                    volunteer=volunteer,
+                    year=current_year,
                 )
+                yearly_record.hours_worked += volunteering_hours
+                yearly_record.save()
+
             volunteer.total_opportunities_participated += 1
             volunteer.save()
 
@@ -164,6 +174,16 @@ def check_and_update_event_status():
             volunteer = reg.volunteer
             volunteer.attended_workshops += 1
             volunteer.save()
+
+            # # Update VolunteerYearlyHour for Workshop
+            # yearly_record, created = VolunteerYearlyHour.objects.get_or_create(
+            #     volunteer=volunteer,
+            #     year=current_year,
+            # )
+            # yearly_record.hours_worked += (
+            #     workshop.volunteering_time.total_seconds() / 3600.0
+            # )
+            # yearly_record.save()
 
         # Increment total_offered_services for Workshop Organizer
         if workshop.organizer:

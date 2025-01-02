@@ -192,6 +192,11 @@ class WorkshopSerializer(serializers.ModelSerializer):
             "workshop_images",
             "workshop_instructors",
             "organizer",
+            "location",
+            "event_status",
+            "event_type",
+            "start_datetime",
+            "end_datetime",
         ]
 
     def to_representation(self, instance):

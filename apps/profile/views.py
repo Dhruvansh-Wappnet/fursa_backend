@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import datetime
-
 from django.db.models import Sum
-from django.shortcuts import get_object_or_404
+from django.utils.timezone import now
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework import serializers
 from rest_framework import status
 from rest_framework.decorators import action
@@ -14,8 +13,9 @@ from rest_framework.viewsets import ModelViewSet
 
 from .models import Volunteer
 from .models import VolunteerRegistration
+from .models import VolunteerYearlyHour
 from .serializers import VolunteerSerializer
-from apps.base.paginator import CustomPageNumberPagination  # noqa
+from apps.base.paginator import CustomPageNumberPagination
 from apps.collaboration.models import Role
 from apps.profile.serializers import VolunteerRegistrationSerializer
 
@@ -39,28 +39,45 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         """
         Override this method to perform custom validation and creation logic before saving.
         """
-
-        # Fetch the opportunity
         opportunity = serializer.validated_data.get("opportunity")
+        workshop = serializer.validated_data.get("workshop")
+
+        # Check if both opportunity and workshop are provided
+        if opportunity and workshop:
+            raise serializers.ValidationError(
+                "Registration cannot be linked to both an Opportunity and a Workshop."
+            )
+
+        # Ensure that at least one is provided
+        if not opportunity and not workshop:
+            raise serializers.ValidationError(
+                "Registration must be linked to either an Opportunity or a Workshop."
+            )
 
         # Fetch the volunteer from the request user
         volunteer = Volunteer.objects.get(user=self.request.user)
 
-        # Check if the opportunity allows more registrations
-        if opportunity.volunteers_needed <= opportunity.volunteer_registrations.count():
-            raise serializers.ValidationError(
-                "This opportunity has reached its volunteer limit."
-            )
+        if opportunity:
+            if opportunity.volunteers_needed <= opportunity.volunteer_registrations.count():
+                raise serializers.ValidationError(
+                    "This opportunity has reached its volunteer limit."
+                )
 
-        # Validate if the volunteer is already registered
-        if VolunteerRegistration.objects.filter(
-            opportunity=opportunity, volunteer=volunteer
-        ).exists():
-            raise serializers.ValidationError(
-                "Volunteer is already registered for this opportunity."
-            )
+            if VolunteerRegistration.objects.filter(
+                opportunity=opportunity, volunteer=volunteer
+            ).exists():
+                raise serializers.ValidationError(
+                    "Volunteer is already registered for this opportunity."
+                )
 
-        # Create the volunteer registration
+        if workshop:
+            if VolunteerRegistration.objects.filter(
+                workshop=workshop, volunteer=volunteer
+            ).exists():
+                raise serializers.ValidationError(
+                    "Volunteer is already registered for this workshop."
+                )
+
         serializer.save(volunteer=volunteer)
 
     @action(detail=False, methods=["patch"])
@@ -111,88 +128,154 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-class VolunteerStatisticsAPIView(APIView):
-    """
-    API View to retrieve statistics for a specific volunteer.
-    """
+# class VolunteerStatisticsAPIView(APIView):
+#     """
+#     API View to retrieve statistics for a specific volunteer.
+#     """
 
-    def get(self, request, pk):
-        # Fetch the volunteer
-        volunteer = get_object_or_404(Volunteer, pk=pk)
+#     def get(self, request, pk):
+#         # Fetch the volunteer
+#         volunteer = get_object_or_404(Volunteer, pk=pk)
 
-        # Calculate stats
-        total_hours = volunteer.total_volunteer_hours
-        total_events_participated = (
-            volunteer.total_opportunities_participated + volunteer.attended_workshops
-        )
-        total_applied_events = volunteer.applications.count()
-        attended_events = volunteer.applications.filter(attendance_confirmed=True).count()
+#         # Calculate stats
+#         total_hours = volunteer.total_volunteer_hours
+#         total_events_participated = (
+#             volunteer.total_opportunities_participated + volunteer.attended_workshops
+#         )
+#         total_applied_events = volunteer.applications.count()
+#         attended_events = volunteer.applications.filter(
+#             attendance_confirmed=True
+#         ).count()
 
-        attendance_rate = (
-            (attended_events / total_applied_events) * 100 if total_applied_events > 0 else 0
-        )
+#         attendance_rate = (
+#             (attended_events / total_applied_events) * 100
+#             if total_applied_events > 0
+#             else 0
+#         )
 
-        # Prepare the response data
-        data = {
-            "volunteer_id": volunteer.id,
-            "user_id": volunteer.user.id,
-            "volunteer_name": volunteer.user.get_full_name(),
-            "total_volunteer_hours": total_hours,
-            "events_participated": total_events_participated,
-            "attendance_rate": round(attendance_rate, 2),
-        }
+#         # Prepare the response data
+#         data = {
+#             "volunteer_id": volunteer.id,
+#             "user_id": volunteer.user.id,
+#             "volunteer_name": volunteer.user.get_full_name(),
+#             "total_volunteer_hours": total_hours,
+#             "events_participated": total_events_participated,
+#             "attendance_rate": round(attendance_rate, 2),
+#         }
 
-        return Response(data, status=status.HTTP_200_OK)
+#         return Response(data, status=status.HTTP_200_OK)
 
 
-class VolunteerMonthlyStatsAPI(APIView):
-    def get(self, request, volunteer_id):
-        # Get the volunteer object
-        volunteer = Volunteer.objects.prefetch_related("applications__event").get(
-            id=volunteer_id
-        )
+class TotalVolunteerHoursByYearAPIView(APIView):
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "year",
+                openapi.IN_QUERY,
+                description="The year to filter by (optional)",
+                type=openapi.TYPE_INTEGER,
+            ),
+        ],
+        responses={200: openapi.Response("Total volunteer hours by year")},
+    )
+    def get(self, request, *args, **kwargs):
+        year = request.query_params.get("year")
 
-        # Initialize the result dictionary
-        stats = []
+        try:
+            # If the year parameter is provided, filter by that year
+            if year:
+                total_hours_by_year = (
+                    VolunteerYearlyHour.objects.filter(year=year)
+                    .values("year")
+                    .annotate(total_hours=Sum("hours_worked"))
+                    .order_by("-year")
+                )
+            else:
+                # Aggregate the total hours for each year across all volunteers
+                total_hours_by_year = (
+                    VolunteerYearlyHour.objects.values("year")
+                    .annotate(total_hours=Sum("hours_worked"))
+                    .order_by("-year")
+                )
 
-        # Loop through each month (1 to 12)
-        for month in range(1, 13):
-            # Get the start and end dates of the month
-            year = datetime.now().year
-            start_date = datetime(year, month, 1)
-            end_date = datetime(year, month, monthrange(year, month)[1])
+            # If there are no hours recorded for the given year or all years
+            if not total_hours_by_year:
+                return Response(
+                    {"error": "No volunteer hours found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
 
-            # Filter applications for the given month
-            applications = volunteer.applications.filter(
-                applied_at__range=(start_date, end_date)
-            ).select_related("event")
+            # Calculate the total hours for all years if no specific year is provided
+            total_hours_all_years = sum(entry["total_hours"] for entry in total_hours_by_year)
 
-            # Calculate hours
-            hours = (
-                applications.filter(attendance_confirmed=True).aggregate(
-                    total_hours=Sum("event__duration")
-                )["total_hours"]
-                or 0
+            # Prepare the response data with total hours per year and total hours for all years
+            response_data = {
+                "total_volunteer_hours_all_years": total_hours_all_years,
+                "hours_by_year": {
+                    str(entry["year"]): entry["total_hours"] for entry in total_hours_by_year
+                },
+            }
+
+            return Response(response_data, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response(
+                {"error": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-            # Calculate events completed
-            events_completed = applications.filter(attendance_confirmed=True).count()
 
-            # Calculate attendance
-            attendance = events_completed
+class VolunteerDetailsAPIView(APIView):
+    pagination_class = CustomPageNumberPagination
 
-            # Calculate events missed
-            events_missed = applications.filter(attendance_confirmed=False).count()
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "year",
+                openapi.IN_QUERY,
+                description="The year to filter by (optional, defaults to current year)",
+                type=openapi.TYPE_INTEGER,
+            ),
+        ],
+    )
+    def get(self, request, *args, **kwargs):
+        year = request.query_params.get(
+            "year", now().year
+        )  # Default to current year if no year is provided
 
-            # Append monthly data
-            stats.append(
-                {
-                    "month": start_date.strftime("%B"),
-                    "hours": hours,
-                    "events_completed": events_completed,
-                    "attendance": attendance,
-                    "events_missed": events_missed,
-                }
+        try:
+            # Fetch all volunteer's yearly hours data for the given or current year
+            volunteer_hours = VolunteerYearlyHour.objects.filter(year=year).order_by(
+                "-hours_worked"
             )
 
-        return Response({"monthly_stats": stats})
+            if not volunteer_hours:
+                return Response(
+                    {"error": f"No volunteer hours found for the year {year}."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            # Paginate the results
+            paginator = self.pagination_class()
+            paginated_result = paginator.paginate_queryset(volunteer_hours, request)
+
+            # Serialize the data using the existing VolunteerSerializer
+            volunteer_ids = [item.volunteer_id for item in paginated_result]
+            volunteers = Volunteer.objects.filter(id__in=volunteer_ids)
+            volunteer_serializer = VolunteerSerializer(volunteers, many=True)
+
+            # Combine the volunteer details with their volunteer hours for the requested year
+            result = []
+            for volunteer, hours in zip(volunteer_serializer.data, paginated_result):
+                volunteer["volunteer_hours_year"] = hours.hours_worked
+                volunteer["year"] = year
+                result.append(volunteer)
+
+            # Return paginated response
+            return paginator.get_paginated_response(result)
+
+        except VolunteerYearlyHour.DoesNotExist:
+            return Response(
+                {"error": "Volunteer hours data not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )

@@ -5,15 +5,11 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
+from .models import Role
 from .models import Task
 from apps.authentication.models import CustomUser
-from apps.authentication.models import CustomUser as User
 from apps.collaboration.constants import OrgType
-from apps.collaboration.constants import PriorityChoices
-from apps.collaboration.constants import StatusChoices
 from apps.collaboration.models import Organization
-from apps.collaboration.models import Team
-from apps.collaboration.models import TeamMember
 
 
 class BaseTestCase(APITestCase):
@@ -38,12 +34,6 @@ class BaseTestCase(APITestCase):
             state="Test State",
             city="Test City",
             postal_code="12345",
-        )
-        self.team = Team.objects.create(
-            name="Test Team",
-            organization=self.organization,
-            leader=self.user,
-            description="Test Team Description",
         )
         self.client.force_authenticate(user=self.user)
 
@@ -95,267 +85,288 @@ class OrganizationAPITest(BaseTestCase):
         self.assertFalse(Organization.objects.filter(pk=self.organization.pk).exists())
 
 
-class TeamAPITest(BaseTestCase):
-    def test_create_team(self):
-        """Test creating a new team"""
-        url = reverse("team-list")
-        data = {
-            "name": "New Team",
-            "organization_id": self.organization.id,
-            "leader_id": self.user.id,
-            "description": "New team description",
-        }
-        response = self.client.post(url, data)
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data["name"], data["name"])
-        self.assertEqual(response.data["organization"]["id"], self.organization.id)
-
-    def test_list_teams(self):
-        """Test listing teams"""
-        url = reverse("team-list")
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["name"], self.team.name)
-
-    def test_retrieve_team(self):
-        """Test retrieving a single team"""
-        url = reverse("team-detail", kwargs={"pk": self.team.pk})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["name"], self.team.name)
-
-
-class TeamMemberAPITest(BaseTestCase):
+class RoleViewSetTest(BaseTestCase):
     def setUp(self):
         super().setUp()
-        self.team_member = TeamMember.objects.create(
-            team=self.team, user=self.user, role="Developer"
-        )
 
-    def test_create_team_member(self):
-        """Test creating a new team member"""
-        new_user = CustomUser.objects.create_user(
-            username="newuser", email="newuser@example.com", password="newpass123"
-        )
-        url = reverse("team-member-list")
-        data = {
-            "team_id": self.team.id,  # Changed from team to team_id
-            "user_id": new_user.id,  # Changed from user to user_id
-            "role": "Designer",
+        # Create a sample role to test with
+        self.role_data = {
+            "name": "Test Role",
+            "instructions": "This is a test role.",
+            "whatsapp_number": "+1234567890",
+            "whatsapp_group_link": "https://example.com/whatsapp_group",
         }
-        response = self.client.post(url, data)
+        self.role = Role.objects.create(**self.role_data)
+        self.url = reverse("role-list")  # URL for the role list endpoint
+
+    def test_create_role(self):
+        """
+        Ensure we can create a new role with valid data.
+        """
+        data = {
+            "name": "New Role",
+            "instructions": "This is a new role.",
+            "whatsapp_number": "+9876543210",
+            "whatsapp_group_link": "https://example.com/new_whatsapp_group",
+        }
+        response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data["role"], data["role"])
-        self.assertEqual(response.data["team"]["id"], self.team.id)
-        self.assertEqual(response.data["user"]["email"], new_user.email)
 
-    def test_list_team_members(self):
-        """Test listing team members"""
-        url = reverse("team-member-list")
-        response = self.client.get(url)
+        # Ensure the new role is in the database
+        self.assertEqual(Role.objects.count(), 2)
+        new_role = Role.objects.get(id=response.data["id"])
+        self.assertEqual(new_role.name, "New Role")
+        self.assertEqual(new_role.instructions, "This is a new role.")
+
+    def test_get_role_list(self):
+        """
+        Ensure we can retrieve a list of roles.
+        """
+        response = self.client.get(self.url, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 1)
+        self.assertEqual(len(response.data), 1)  # Since only 1 role was created in setUp
+        self.assertEqual(response.data[0]["name"], "Test Role")
 
-    def test_retrieve_team_member(self):
-        """Test retrieving a single team member"""
-        url = reverse("team-member-detail", kwargs={"pk": self.team_member.pk})
-        response = self.client.get(url)
+    def test_get_single_role(self):
+        """
+        Ensure we can retrieve a single role by its ID.
+        """
+        role_url = reverse(
+            "role-detail", args=[self.role.id]
+        )  # URL for the single role endpoint
+        response = self.client.get(role_url, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["role"], self.team_member.role)
+        self.assertEqual(response.data["name"], self.role.name)
 
-
-class AuthenticationTest(APITestCase):
-    def setUp(self):
-        self.client = APIClient()
-        self.url = reverse("organization-list")
-
-    def test_unauthorized_access(self):
-        """Test accessing API without authentication"""
-        response = self.client.get(self.url)
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-
-    def test_invalid_data(self):
-        """Test submitting invalid data"""
-        user = CustomUser.objects.create_user(
-            username="testuser", email="test@example.com", password="testpass123"
-        )
-        self.client.force_authenticate(user=user)
-        data = {
-            "name": "",  # Invalid: empty name
-            "email": "invalid-email",  # Invalid email format
+    def test_update_role(self):
+        """
+        Ensure we can update an existing role.
+        """
+        role_url = reverse("role-detail", args=[self.role.id])
+        updated_data = {
+            "name": "Updated Role Name",
+            "instructions": "Updated instructions for the role.",
+            "whatsapp_number": "+1122334455",
+            "whatsapp_group_link": "https://example.com/updated_whatsapp_group",
         }
-        response = self.client.post(self.url, data)
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        response = self.client.put(role_url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Ensure the role was updated in the database
+        self.role.refresh_from_db()
+        self.assertEqual(self.role.name, "Updated Role Name")
+        self.assertEqual(self.role.instructions, "Updated instructions for the role.")
+
+    def test_partial_update_role(self):
+        """
+        Ensure we can partially update an existing role.
+        """
+        role_url = reverse("role-detail", args=[self.role.id])
+        updated_data = {"whatsapp_number": "+9999999999"}
+        response = self.client.patch(role_url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Ensure the role was partially updated in the database
+        self.role.refresh_from_db()
+        self.assertEqual(self.role.whatsapp_number, "+9999999999")
+
+    def test_delete_role(self):
+        """
+        Ensure we can delete a role.
+        """
+        role_url = reverse("role-detail", args=[self.role.id])
+        response = self.client.delete(role_url, format="json")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        # Ensure the role is deleted from the database
+        with self.assertRaises(Role.DoesNotExist):
+            Role.objects.get(id=self.role.id)
+
+    def test_unauthenticated_user_access(self):
+        """
+        Ensure that unauthenticated users cannot access the role endpoints.
+        """
+        self.client.logout()  # Log out the user to simulate unauthenticated access
+        response = self.client.get(self.url, format="json")
+        self.assertEqual(
+            response.status_code, status.HTTP_401_UNAUTHORIZED
+        )  # Should return 401 Unauthorized
 
 
-class TaskAPITestCase(APITestCase):
+class TaskViewSetTest(BaseTestCase):
     def setUp(self):
-        # Create test users
-        self.user = User.objects.create_user(
-            username="testuser", email="test@example.com", password="testpass123"
-        )
-        self.other_user = User.objects.create_user(
-            username="otheruser", email="other@example.com", password="testpass123"
-        )
+        super().setUp()
 
-        # Create test organization and team
-        self.organization = Organization.objects.create(name="Test Org", creator=self.user)
-        self.team = Team.objects.create(
-            name="Test Team", organization=self.organization, leader=self.user
-        )
+        # Create roles for testing role assignments
+        self.role_1 = Role.objects.create(name="Role 1")
+        self.role_2 = Role.objects.create(name="Role 2")
 
-        # Set up authentication
-        self.client = APIClient()
-        self.client.force_authenticate(user=self.user)
-
-        # Create test URLs
-        self.task_list_url = reverse("task-list")
-
-    def create_sample_task(self, **kwargs):
-        """Helper method to create a sample task"""
-        default_data = {
+        # Create a sample task
+        self.task_data = {
             "title": "Test Task",
-            "description": "Test Description",
-            "status": StatusChoices.TODO,
-            "priority": PriorityChoices.MEDIUM,
-            "team": self.team,
-            "created_by": self.user,
+            "description": "This is a test task.",
+            "task_status": "TODO",
+            "task_priority": "LOW",
         }
-        default_data.update(kwargs)
-        return Task.objects.create(**default_data)
+        self.task = Task.objects.create(**self.task_data)
+        self.url = reverse("task-list")  # URL for the task list endpoint
 
-
-class TaskListCreateTests(TaskAPITestCase):
     def test_create_task(self):
-        """Test creating a new task"""
+        """
+        Ensure we can create a new task with valid data.
+        """
         data = {
             "title": "New Task",
-            "description": "New Task Description",
-            "status": StatusChoices.TODO,
-            "priority": PriorityChoices.HIGH,
-            "team": self.team.id,
+            "description": "This is a new task.",
+            "task_status": "TODO",
+            "task_priority": "LOW",
         }
-
-        response = self.client.post(self.task_list_url, data)
+        response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Task.objects.count(), 1)
-        self.assertEqual(Task.objects.get().title, "New Task")
-        self.assertEqual(Task.objects.get().created_by, self.user)
 
-    def test_list_tasks(self):
-        """Test listing tasks"""
-        # Create multiple tasks
-        self.create_sample_task(title="Task 1")
-        self.create_sample_task(title="Task 2")
-        self.create_sample_task(title="Task 3", created_by=self.other_user)
+        # Ensure the new task is in the database
+        self.assertEqual(Task.objects.count(), 2)
+        new_task = Task.objects.get(id=response.data["id"])
+        self.assertEqual(new_task.title, "New Task")
+        self.assertEqual(new_task.description, "This is a new task.")
 
-        response = self.client.get(self.task_list_url)
+    def test_get_task_list(self):
+        """
+        Ensure we can retrieve a list of tasks.
+        """
+        response = self.client.get(self.url, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        # Should only see tasks they have access to
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data), 1)  # Since only 1 task was created in setUp
+        self.assertEqual(response.data[0]["title"], "Test Task")
 
-    def test_create_task_invalid_data(self):
-        """Test creating a task with invalid data"""
-        data = {
-            "title": "",  # Title is required
-            "priority": "INVALID_PRIORITY",  # Invalid priority
-        }
-
-        response = self.client.post(self.task_list_url, data)
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
-
-class TaskDetailTests(TaskAPITestCase):
-    def setUp(self):
-        super().setUp()
-        self.task = self.create_sample_task()
-        self.task_detail_url = reverse("task-detail", args=[self.task.id])
-
-    def test_retrieve_task(self):
-        """Test retrieving a specific task"""
-        response = self.client.get(self.task_detail_url)
+    def test_get_single_task(self):
+        """
+        Ensure we can retrieve a single task by its ID.
+        """
+        task_url = reverse(
+            "task-detail", args=[self.task.id]
+        )  # URL for the single task endpoint
+        response = self.client.get(task_url, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["title"], "Test Task")
+        self.assertEqual(response.data["title"], self.task.title)
 
     def test_update_task(self):
-        """Test updating a task"""
-        data = {
-            "title": "Updated Task",
-            "status": StatusChoices.IN_PROGRESS,
-            "priority": PriorityChoices.HIGH,
+        """
+        Ensure we can update an existing task.
+        """
+        task_url = reverse("task-detail", args=[self.task.id])
+        updated_data = {
+            "title": "Updated Task Title",
+            "description": "Updated description for the task.",
+            "task_status": "IN_PROGRESS",
+            "task_priority": "MEDIUM",
         }
-
-        response = self.client.patch(self.task_detail_url, data)
+        response = self.client.put(task_url, updated_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Ensure the task was updated in the database
         self.task.refresh_from_db()
-        self.assertEqual(self.task.title, "Updated Task")
-        self.assertEqual(self.task.status, StatusChoices.IN_PROGRESS)
+        self.assertEqual(self.task.title, "Updated Task Title")
+        self.assertEqual(self.task.description, "Updated description for the task.")
+
+    def test_partial_update_task(self):
+        """
+        Ensure we can partially update an existing task.
+        """
+        task_url = reverse("task-detail", args=[self.task.id])
+        updated_data = {"task_priority": "HIGH"}
+        response = self.client.patch(task_url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Ensure the task was partially updated in the database
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.task_priority, "HIGH")
 
     def test_delete_task(self):
-        """Test deleting a task"""
-        response = self.client.delete(self.task_detail_url)
+        """
+        Ensure we can delete a task.
+        """
+        task_url = reverse("task-detail", args=[self.task.id])
+        response = self.client.delete(task_url, format="json")
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
-        self.assertEqual(Task.objects.count(), 0)
 
+        # Ensure the task is deleted from the database
+        with self.assertRaises(Task.DoesNotExist):
+            Task.objects.get(id=self.task.id)
 
-class TaskFilterSearchTests(TaskAPITestCase):
-    def setUp(self):
-        super().setUp()
-        # Create tasks with different statuses and priorities
-        self.task1 = self.create_sample_task(
-            title="Urgent Bug Fix",
-            status=StatusChoices.TODO,
-            priority=PriorityChoices.URGENT,
-        )
-        self.task2 = self.create_sample_task(
-            title="Feature Implementation",
-            status=StatusChoices.IN_PROGRESS,
-            priority=PriorityChoices.MEDIUM,
-        )
-        self.task3 = self.create_sample_task(
-            title="Documentation",
-            status=StatusChoices.COMPLETED,
-            priority=PriorityChoices.LOW,
-        )
+    def test_bulk_assign_roles(self):
+        """
+        Ensure we can bulk assign roles to multiple tasks.
+        """
+        task_ids = [self.task.id]
+        role_ids = [self.role_1.id, self.role_2.id]
+        url = reverse("task-assign-roles-bulk")  # URL for the bulk assign roles endpoint
 
-    def test_filter_by_status(self):
-        """Test filtering tasks by status"""
-        response = self.client.get(f"{self.task_list_url}?status={StatusChoices.TODO}")
+        data = {"task_ids": task_ids, "role_ids": role_ids}
+
+        response = self.client.patch(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)
-        self.assertEqual(response.data[0]["title"], "Urgent Bug Fix")
 
-    def test_filter_by_priority(self):
-        """Test filtering tasks by priority"""
-        response = self.client.get(f"{self.task_list_url}?priority={PriorityChoices.URGENT}")
-        print("resposnse: ", response.data)
-        print("length of response: ", len(response.data))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)
-        self.assertEqual(response.data[0]["title"], "Urgent Bug Fix")
+        # Ensure roles are assigned to the task
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.roles.count(), 2)  # 2 roles should be assigned
+        self.assertTrue(self.role_1 in self.task.roles.all())
+        self.assertTrue(self.role_2 in self.task.roles.all())
 
-    def test_search_tasks(self):
-        """Test searching tasks"""
-        response = self.client.get(f"{self.task_list_url}?search=bug")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)
-        self.assertEqual(response.data[0]["title"], "Urgent Bug Fix")
+    def test_bulk_assign_roles_missing_task_ids(self):
+        """
+        Ensure that an error is returned when task_ids are missing in bulk assignment.
+        """
+        role_ids = [self.role_1.id, self.role_2.id]
+        url = reverse("task-assign-roles-bulk")  # URL for the bulk assign roles endpoint
 
+        data = {"role_ids": role_ids}
 
-class TaskPermissionTests(TaskAPITestCase):
-    def test_unauthenticated_access(self):
-        """Test that unauthenticated users cannot access the API"""
-        self.client.force_authenticate(user=None)
-        response = self.client.get(self.task_list_url)
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"], "Both 'task_ids' and 'role_ids' are required."
+        )
 
-    def test_access_other_user_task(self):
-        """Test that users can only access tasks they have permission for"""
-        # Create a task by other user
-        task = self.create_sample_task(created_by=self.other_user)
-        task.team = None  # Remove team association
-        task.save()
+    def test_bulk_assign_roles_missing_role_ids(self):
+        """
+        Ensure that an error is returned when role_ids are missing in bulk assignment.
+        """
+        task_ids = [self.task.id]
+        url = reverse("task-assign-roles-bulk")  # URL for the bulk assign roles endpoint
 
-        response = self.client.get(reverse("task-detail", args=[task.id]))
+        data = {"task_ids": task_ids}
+
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"], "Both 'task_ids' and 'role_ids' are required."
+        )
+
+    def test_bulk_assign_roles_task_not_found(self):
+        """
+        Ensure that an error is returned when some tasks are not found in bulk assignment.
+        """
+        task_ids = [99999]  # Non-existent task ID
+        role_ids = [self.role_1.id, self.role_2.id]
+        url = reverse("task-assign-roles-bulk")  # URL for the bulk assign roles endpoint
+
+        data = {"task_ids": task_ids, "role_ids": role_ids}
+
+        response = self.client.patch(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["error"], "Some tasks not found.")
+
+    def test_bulk_assign_roles_role_not_found(self):
+        """
+        Ensure that an error is returned when some roles are not found in bulk assignment.
+        """
+        task_ids = [self.task.id]
+        role_ids = [99999]  # Non-existent role ID
+        url = reverse("task-assign-roles-bulk")  # URL for the bulk assign roles endpoint
+
+        data = {"task_ids": task_ids, "role_ids": role_ids}
+
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["error"], "Some roles not found.")

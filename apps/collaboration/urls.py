@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import OrganizationHoursAPIView
 from .views import OrganizationViewSet
 from .views import RoleViewSet
 from .views import TaskViewSet
@@ -18,4 +19,9 @@ router.register(r"tasks", TaskViewSet, basename="task")
 # Include the router's URLs in the urlpatterns
 urlpatterns = [
     path("", include(router.urls)),
+    path(
+        "organization-hours/",
+        OrganizationHoursAPIView.as_view(),
+        name="organization-hours",
+    ),
 ]

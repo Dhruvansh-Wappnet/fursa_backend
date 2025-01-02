@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from .constants import Gender
@@ -24,7 +25,7 @@ class Volunteer(BaseModel):
         related_name="volunteer_profile",
     )
     volunteer_role = models.CharField(max_length=50, null=True, blank=True)
-    total_volunteer_hours = models.FloatField(default=0.0)
+    total_volunteer_hours = models.FloatField(default=0.0, validators=[MinValueValidator(0.0)])
 
     # Personal Info
     nickname = models.CharField(max_length=100, blank=True, null=True)
@@ -85,19 +86,19 @@ class VolunteerRegistration(BaseModel):
         blank=True,
     )
 
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["opportunity", "volunteer"],
-                name="unique_opportunity_volunteer_registration",
-                condition=~models.Q(opportunity=None),
-            ),
-            models.UniqueConstraint(
-                fields=["workshop", "volunteer"],
-                name="unique_workshop_volunteer_registration",
-                condition=~models.Q(workshop=None),
-            ),
-        ]
+    # class Meta:
+    #     constraints = [
+    #         models.UniqueConstraint(
+    #             fields=["opportunity", "volunteer"],
+    #             name="unique_opportunity_volunteer_registration",
+    #             condition=~models.Q(opportunity=None),
+    #         ),
+    #         models.UniqueConstraint(
+    #             fields=["workshop", "volunteer"],
+    #             name="unique_workshop_volunteer_registration",
+    #             condition=~models.Q(workshop=None),
+    #         ),
+    #     ]
 
     def clean(self):
         """
@@ -134,3 +135,17 @@ class VolunteerAchievement(BaseModel):
 
     def __str__(self):
         return f"{self.volunteer.user.email} - {self.achievement.title}"
+
+
+class VolunteerYearlyHour(BaseModel):
+    volunteer = models.ForeignKey(
+        Volunteer, on_delete=models.CASCADE, related_name="yearly_hours"
+    )
+    year = models.PositiveIntegerField()
+    hours_worked = models.FloatField(default=0.0)
+
+    class Meta:
+        unique_together = ("volunteer", "year")
+
+    def __str__(self):
+        return f"{self.volunteer.user.email} - {self.year}: {self.hours_worked} hours"
