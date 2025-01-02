@@ -47,9 +47,14 @@ class VolunteerSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["profile_picture", "user", "volunteer_role"]
 
+    def validate_total_volunteer_hours(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Volunteer hours cannot be negative.")
+        return value
+
 
 class VolunteerRegistrationSerializer(serializers.ModelSerializer):
     class Meta:
         model = VolunteerRegistration
-        fields = ["id", "opportunity", "volunteer", "role", "created_at"]
+        fields = ["id", "opportunity", "volunteer", "role", "workshop", "created_at"]
         read_only_fields = ["created_at"]

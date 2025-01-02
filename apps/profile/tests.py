@@ -1,23 +1,28 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import datetime
+from datetime import timedelta
 
-from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
-from .models import Achievement
-from .models import Interest
-from .models import Skill
 from .models import Volunteer
+from .models import VolunteerRegistration
 from apps.authentication.models import CustomUser as User
+from apps.collaboration.models import Organization
+from apps.collaboration.models import Role
+from apps.event.models import Opportunity
+from apps.event.models import Workshop
+from apps.event.serializers import VolunteerSerializer  # Adjust the import paths
 
 
-class ModelTests(TestCase):
+class VolunteerViewSetTestCase(APITestCase):
     def setUp(self):
-        # Create test user with required username
+        """Set up test data."""
+        self.client = APIClient()
+
         self.user = User.objects.create_user(
             username="testuser",
             email="test@example.com",
@@ -26,59 +31,90 @@ class ModelTests(TestCase):
             last_name="User",
         )
 
-        # Create test objects
-        self.achievement = Achievement.objects.create(
-            title="Test Achievement",
-            description="Test Description",
-            achieved_date=date.today(),
-        )
-
-        self.skill = Skill.objects.create(
-            name="Test Skill", description="Test Skill Description"
-        )
-
-        self.interest = Interest.objects.create(
-            name="Test Interest", description="Test Interest Description"
-        )
-
         self.volunteer = Volunteer.objects.create(
             user=self.user,
-            volunteer_role="Test Role",
-            total_volunteer_hours=10.5,
-            completed_workshops=5,
+            volunteer_role="Facilitator",
+            total_volunteer_hours=15.5,
+            attended_workshops=3,
+            total_opportunities_participated=5,
+            total_offered_services=2,
+            nickname="Test Nickname",
+            fursa_badge="Gold",
+            gender="Male",
+            occupation="Engineer",
+            experience_field="Software Development",
+            causes="Education, Health",
+            health_concerns="None",
         )
 
-    def test_achievement_creation(self):
-        self.assertTrue(isinstance(self.achievement, Achievement))
-        self.assertEqual(str(self.achievement), "Test Achievement")
+        self.client.force_authenticate(user=self.user)
+        self.user.save()
 
-    def test_skill_creation(self):
-        self.assertTrue(isinstance(self.skill, Skill))
-        self.assertEqual(str(self.skill), "Test Skill")
+        self.url = reverse("volunteer-detail", args=[self.volunteer.id])
+        self.list_url = reverse("volunteer-list")
+        self.client.force_authenticate(user=self.user)
 
-    def test_interest_creation(self):
-        self.assertTrue(isinstance(self.interest, Interest))
-        self.assertEqual(str(self.interest), "Test Interest")
+    def test_retrieve_volunteer(self):
+        """Test retrieving a single volunteer."""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        serializer_data = VolunteerSerializer(self.volunteer).data
+        self.assertEqual(response.data, serializer_data)
 
-    def test_volunteer_creation(self):
-        self.assertTrue(isinstance(self.volunteer, Volunteer))
-        self.assertEqual(str(self.volunteer), f"{self.user.email} - Test Role")
+    def test_list_volunteers(self):
+        """Test retrieving a list of volunteers."""
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        serializer_data = VolunteerSerializer(Volunteer.objects.all(), many=True).data
+        self.assertEqual(response.data, serializer_data)
 
-    def test_volunteer_relationships(self):
-        # Test many-to-many relationships
-        self.volunteer.achievements.add(self.achievement)
-        self.volunteer.skills.add(self.skill)
-        self.volunteer.interests.add(self.interest)
+    def test_update_volunteer(self):
+        """Test updating a volunteer."""
+        updated_data = {
+            "nickname": "Updated Nickname",
+            "occupation": "Updated Occupation",
+            "experience_field": "Updated Field",
+        }
+        response = self.client.put(self.url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.volunteer.refresh_from_db()
+        self.assertEqual(self.volunteer.nickname, updated_data["nickname"])
+        self.assertEqual(self.volunteer.occupation, updated_data["occupation"])
+        self.assertEqual(self.volunteer.experience_field, updated_data["experience_field"])
 
-        self.assertEqual(self.volunteer.achievements.count(), 1)
-        self.assertEqual(self.volunteer.skills.count(), 1)
-        self.assertEqual(self.volunteer.interests.count(), 1)
+    def test_partial_update_volunteer(self):
+        """Test partially updating a volunteer."""
+        updated_data = {"nickname": "Partially Updated Nickname"}
+        response = self.client.patch(self.url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.volunteer.refresh_from_db()
+        self.assertEqual(self.volunteer.nickname, updated_data["nickname"])
+
+    def test_invalid_update_volunteer(self):
+        """Test updating a volunteer with invalid data."""
+        updated_data = {"total_volunteer_hours": -10}  # Invalid value
+        response = self.client.put(self.url, updated_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_retrieve_non_existent_volunteer(self):
+        """Test retrieving a non-existent volunteer."""
+        url = reverse("volunteer-detail", args=[999])  # Non-existent ID
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_list_volunteers_unauthenticated(self):
+        """Test retrieving a list of volunteers without authentication."""
+        self.client.force_authenticate(user=None)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
-class APITests(APITestCase):
+class VolunteerRegistrationTests(APITestCase):
     def setUp(self):
+        # Create test user
         self.client = APIClient()
-        # Create test user with required username
+
         self.user = User.objects.create_user(
             username="testuser",
             email="test@example.com",
@@ -87,114 +123,180 @@ class APITests(APITestCase):
             last_name="User",
         )
         self.client.force_authenticate(user=self.user)
-
-        # Create test objects
-        self.achievement = Achievement.objects.create(
-            title="Test Achievement",
-            description="Test Description",
-            achieved_date=date.today(),
-        )
-
-        self.skill = Skill.objects.create(
-            name="Test Skill", description="Test Skill Description"
-        )
-
-        self.interest = Interest.objects.create(
-            name="Test Interest", description="Test Interest Description"
-        )
+        self.user.save()
 
         self.volunteer = Volunteer.objects.create(
             user=self.user,
-            volunteer_role="Test Role",
-            total_volunteer_hours=10.5,
-            completed_workshops=5,
+            volunteer_role="Helper",
+            total_volunteer_hours=15.5,
+            attended_workshops=3,
+            total_opportunities_participated=5,
+            total_offered_services=2,
+            nickname="Test Nickname",
+            fursa_badge="Gold",
+            gender="Male",
+            occupation="Engineer",
+            experience_field="Software Development",
+            causes="Education, Health",
+            health_concerns="None",
+        )
+        self.organization = Organization.objects.create(name="Test Org")
+        # Create test opportunity
+        self.opportunity = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity",
+            description="Test Description",
+            volunteers_needed=2,
+            start_datetime=datetime.now() + timedelta(days=1),
+            end_datetime=datetime.now() + timedelta(days=2),
         )
 
-    def test_achievement_list(self):
-        url = reverse("achievement-list")
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue("results" in response.data)
-        self.assertEqual(len(response.data["results"]), 1)
+        # Create test workshop
+        self.workshop = Workshop.objects.create(
+            organizer=self.volunteer,
+            title="Test Workshop",
+            description="Test Description",
+        )
 
-    def test_achievement_detail(self):
-        url = reverse("achievement-detail", kwargs={"pk": self.achievement.pk})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["title"], "Test Achievement")
+        # Create test role
+        self.role = Role.objects.create(name="Test Role")
 
-    def test_achievement_search(self):
-        url = reverse("achievement-list")
-        response = self.client.get(f"{url}?search=Test Achievement")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue("results" in response.data)
-        self.assertEqual(len(response.data["results"]), 1)
+        # Set up URLs
+        self.list_url = reverse("volunteer-registration-list")
+        self.bulk_assign_url = reverse("volunteer-registration-assign-roles-bulk")
 
-        response = self.client.get(f"{url}?search=Nonexistent")
-        self.assertEqual(len(response.data["results"]), 0)
-
-    def test_skill_list(self):
-        url = reverse("skill-list")
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue("results" in response.data)
-        self.assertEqual(len(response.data["results"]), 1)
-
-    def test_skill_detail(self):
-        url = reverse("skill-detail", kwargs={"pk": self.skill.pk})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["name"], "Test Skill")
-
-    def test_interest_list(self):
-        url = reverse("interest-list")
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue("results" in response.data)
-        self.assertEqual(len(response.data["results"]), 1)
-
-    def test_interest_detail(self):
-        url = reverse("interest-detail", kwargs={"pk": self.interest.pk})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["name"], "Test Interest")
-
-    def test_volunteer_detail(self):
-        url = reverse("volunteer-detail", kwargs={"id": self.volunteer.id})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["volunteer_role"], "Test Role")
-        self.assertEqual(response.data["total_volunteer_hours"], 10.5)
-        self.assertEqual(response.data["completed_workshops"], 5)
-
-    def test_volunteer_update(self):
-        url = reverse("volunteer-detail", kwargs={"id": self.volunteer.id})
-        update_data = {
-            "total_volunteer_hours": 15.5,
-            "completed_workshops": 6,
-            "achievements": [self.achievement.id],
-            "skills": [self.skill.id],
-            "interests": [self.interest.id],
+    def test_create_registration_for_opportunity(self):
+        """Test creating a new volunteer registration for an opportunity."""
+        data = {
+            "volunteer": self.volunteer.id,
+            "opportunity": self.opportunity.id,
+            "role": self.role.id,
         }
-        response = self.client.patch(url, update_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(float(response.data["total_volunteer_hours"]), 15.5)
-        self.assertEqual(response.data["completed_workshops"], 6)
-        self.assertEqual(len(response.data["achievements"]), 1)
-        self.assertEqual(len(response.data["skills"]), 1)
-        self.assertEqual(len(response.data["interests"]), 1)
-
-    def test_volunteer_readonly_fields(self):
-        url = reverse("volunteer-detail", kwargs={"id": self.volunteer.id})
-        original_role = self.volunteer.volunteer_role
-        update_data = {
-            "volunteer_role": "New Role",  # This should not update
-            "user": 999,  # This should not update
-        }
-        response = self.client.patch(url, update_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(VolunteerRegistration.objects.count(), 1)
         self.assertEqual(
-            response.data["volunteer_role"], original_role
-        )  # Should remain unchanged
-        self.volunteer.refresh_from_db()
-        self.assertEqual(self.volunteer.volunteer_role, original_role)
+            VolunteerRegistration.objects.first().opportunity.id, self.opportunity.id
+        )
+
+    def test_create_registration_for_workshop(self):
+        """Test creating a new volunteer registration for a workshop."""
+        data = {
+            "volunteer": self.volunteer.id,
+            "workshop": self.workshop.id,
+            "role": self.role.id,
+        }
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(VolunteerRegistration.objects.count(), 1)
+        self.assertEqual(VolunteerRegistration.objects.first().workshop.id, self.workshop.id)
+
+    def test_prevent_duplicate_opportunity_registration(self):
+        """Test that a volunteer cannot register twice for the same opportunity."""
+        # Create first registration
+        VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+
+        # Attempt duplicate registration
+        data = {"opportunity": self.opportunity.id, "role": self.role.id}
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(VolunteerRegistration.objects.count(), 1)
+
+    def test_prevent_registration_when_opportunity_full(self):
+        """Test that registration is prevented when opportunity is full."""
+        # Fill up the opportunity
+        other_user = User.objects.create_user(
+            email="other@example.com", password="testpass123", username="otheruser"
+        )
+        other_volunteer = Volunteer.objects.create(user=other_user)
+
+        # Create registrations up to the limit
+        VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=other_volunteer
+        )
+        VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+
+        # Attempt registration when full
+        data = {"opportunity": self.opportunity.id, "role": self.role.id}
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_bulk_role_assignment(self):
+        """Test bulk assignment of roles to multiple registrations."""
+        # Create multiple registrations
+        reg1 = VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+
+        other_user = User.objects.create_user(
+            email="other@example.com", password="testpass123", username="XXXXXXXXX"
+        )
+        other_volunteer = Volunteer.objects.create(user=other_user)
+        reg2 = VolunteerRegistration.objects.create(
+            workshop=self.workshop, volunteer=other_volunteer
+        )
+
+        data = {"role": self.role.id, "registration_ids": [reg1.id, reg2.id]}
+
+        response = self.client.patch(self.bulk_assign_url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Verify both registrations have the new role
+        reg1.refresh_from_db()
+        reg2.refresh_from_db()
+        self.assertEqual(reg1.role, self.role)
+        self.assertEqual(reg2.role, self.role)
+
+    def test_bulk_role_assignment_invalid_ids(self):
+        """Test bulk role assignment with invalid registration IDs."""
+        reg = VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+
+        data = {
+            "role": self.role.id,
+            "registration_ids": [reg.id, 999],  # 999 is an invalid ID
+        }
+
+        response = self.client.patch(self.bulk_assign_url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn("error", response.data)
+
+    def test_validation_both_opportunity_and_workshop(self):
+        """Test that registration cannot have both opportunity and workshop."""
+        data = {
+            "opportunity": self.opportunity.id,
+            "workshop": self.workshop.id,
+            "role": self.role.id,
+        }
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_validation_neither_opportunity_nor_workshop(self):
+        """Test that registration must have either opportunity or workshop."""
+        data = {"role": self.role.id}
+        response = self.client.post(self.list_url, data)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_list_registrations(self):
+        """Test retrieving list of volunteer registrations."""
+        VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_delete_registration(self):
+        """Test deleting a volunteer registration."""
+        registration = VolunteerRegistration.objects.create(
+            opportunity=self.opportunity, volunteer=self.volunteer
+        )
+        url = reverse("volunteer-registration-detail", args=[registration.id])
+        response = self.client.delete(url)
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(VolunteerRegistration.objects.count(), 0)

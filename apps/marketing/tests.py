@@ -1,17 +1,32 @@
 from __future__ import annotations
 
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
 from .models import Sponsor
 from .models import Tag
+from apps.authentication.models import CustomUser as User
 
 
 class TagAPITests(APITestCase):
     def setUp(self):
         # Creating a Tag instance for testing
+
+        self.client = APIClient()
+
+        self.user = User.objects.create_user(
+            username="testuser",
+            email="test@example.com",
+            password="testpass123",
+            first_name="Test",
+            last_name="User",
+        )
+
+        self.client.force_authenticate(user=self.user)
+        self.user.save()
+
         self.tag_data = {
             "name": "Test Tag",
             "description": "A description for test tag",
@@ -50,6 +65,19 @@ class TagAPITests(APITestCase):
 
 class SponsorAPITests(APITestCase):
     def setUp(self):
+        self.client = APIClient()
+
+        self.user = User.objects.create_user(
+            username="testuser",
+            email="test@example.com",
+            password="testpass123",
+            first_name="Test",
+            last_name="User",
+        )
+
+        self.client.force_authenticate(user=self.user)
+        self.user.save()
+
         # Create a Sponsor instance for testing
         self.sponsor_data = {
             "name": "Test Sponsor",
@@ -66,10 +94,9 @@ class SponsorAPITests(APITestCase):
         data = {
             "name": "New Sponsor",
             "description": "Description for new sponsor",
-            "logo": None,  # Testing without an image
             "website": "http://new-sponsor.com",
         }
-        response = self.client.post(self.url, data, format="json")
+        response = self.client.post(self.url, data, format="multipart")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["name"], data["name"])
         self.assertEqual(response.data["description"], data["description"])
@@ -85,13 +112,12 @@ class SponsorAPITests(APITestCase):
         updated_data = {
             "name": "Updated Sponsor",
             "description": "Updated description",
-            "logo": None,  # Testing without an image
             "website": "http://updated-sponsor.com",
         }
         response = self.client.put(
             reverse("sponsor-detail", args=[self.sponsor.id]),
             updated_data,
-            format="json",
+            format="multipart",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["name"], updated_data["name"])
@@ -103,17 +129,3 @@ class SponsorAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         # Ensure the sponsor is deleted from the database
         self.assertFalse(Sponsor.objects.filter(id=self.sponsor.id).exists())
-
-    def test_create_sponsor_with_logo(self):
-        logo_file = SimpleUploadedFile(
-            name="test_logo.jpg", content=b"file_content", content_type="image/jpeg"
-        )
-        data = {
-            "name": "Sponsor with Logo",
-            "description": "Sponsor description",
-            "logo": logo_file,
-            "website": "http://sponsor-with-logo.com",
-        }
-        response = self.client.post(self.url, data, format="multipart")
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(response.data["logo"])

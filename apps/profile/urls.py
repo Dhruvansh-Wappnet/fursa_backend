@@ -4,12 +4,12 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import VolunteerMonthlyStatsAPI
+from .views import TotalVolunteerHoursByYearAPIView
+from .views import VolunteerDetailsAPIView
 from .views import VolunteerRegistrationViewSet
-from .views import VolunteerStatisticsAPIView
 from .views import VolunteerViewSet
 
-# from .views import AchievementViewSet
+# from .views import VolunteerStatisticsAPIView
 
 
 router = DefaultRouter()
@@ -19,19 +19,23 @@ router.register(
     basename="volunteer-registration",
 )
 
-# router.register(r"achievements", AchievementViewSet, basename="achievement")
 router.register(r"volunteers", VolunteerViewSet, basename="volunteer")
 
 urlpatterns = [
     path("", include(router.urls)),
+    # path(
+    #     "volunteers/<int:pk>/statistics/",
+    #     VolunteerStatisticsAPIView.as_view(),
+    #     name="volunteer-statistics",
+    # ),
     path(
-        "volunteers/<int:pk>/statistics/",
-        VolunteerStatisticsAPIView.as_view(),
-        name="volunteer-statistics",
+        "volunteer-hours-by-year/",
+        TotalVolunteerHoursByYearAPIView.as_view(),
+        name="total-volunteer-hours-by-year",
     ),
     path(
-        "volunteers/monthly-stats/<int:volunteer_id>/",
-        VolunteerMonthlyStatsAPI.as_view(),
-        name="volunteer-monthly-stats",
+        "volunteer-year-details/",
+        VolunteerDetailsAPIView.as_view(),
+        name="volunteer-hours-current-year",
     ),
 ]
