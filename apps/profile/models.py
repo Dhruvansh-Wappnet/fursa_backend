@@ -141,11 +141,14 @@ class VolunteerYearlyHour(BaseModel):
     volunteer = models.ForeignKey(
         Volunteer, on_delete=models.CASCADE, related_name="yearly_hours"
     )
-    year = models.PositiveIntegerField()
+    year = models.DateTimeField()
     hours_worked = models.FloatField(default=0.0)
 
     class Meta:
         unique_together = ("volunteer", "year")
 
     def __str__(self):
-        return f"{self.volunteer.user.email} - {self.year}: {self.hours_worked} hours"
+        return (
+            f"{self.volunteer.user.email} - {self.year.strftime('%Y-%m-%d')}: "
+            + f"{self.hours_worked} hours"
+        )

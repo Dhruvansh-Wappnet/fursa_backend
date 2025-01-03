@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.db.models import Count
 from django.db.models import Sum
+from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -111,22 +112,65 @@ class OrganizationHoursAPIView(APIView):
                 description="The year to filter by (optional, defaults to current year)",
                 type=openapi.TYPE_INTEGER,
             ),
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date for the range filter (format: YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date for the range filter (format: YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
         ],
         operation_description=(
             "Get a list of organizations with the total volunteering hours they have "
             "organized for a specific or current year, "
-            "ordered by hours in descending order."
+            "ordered by hours in descending order. You can also filter by date range."
         ),
     )
     def get(self, request, *args, **kwargs):
-        # Get the year from the query parameters, default to the current year
-        year = request.query_params.get("year", now().year)
+        # Get the year, start_date, and end_date from the query parameters
+        year = request.query_params.get("year", None)  # No default year
+        start_date = request.query_params.get("start_date", None)
+        end_date = request.query_params.get("end_date", None)
+
+        if not year:
+            year = now().year
 
         try:
-            # Filter opportunities by year & aggregate the volunteering hours per organization
+            # Build the filter query for opportunities
+            filter_query = Opportunity.objects.all()
+
+            # Apply date range filter if both start_date and end_date are provided
+            if start_date and end_date:
+                try:
+                    start_date_parsed = parse_date(start_date)
+                    end_date_parsed = parse_date(end_date)
+
+                    if not start_date_parsed or not end_date_parsed:
+                        raise ValueError
+                    filter_query = filter_query.filter(
+                        start_datetime__range=(start_date_parsed, end_date_parsed)
+                    )
+                except ValueError:
+                    return Response(
+                        {
+                            "error": "Invalid date format. "
+                            "Use YYYY-MM-DD for start_date and end_date."
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # If no date range is passed, and year is provided, apply year filter
+            elif year:
+                filter_query = filter_query.filter(start_datetime__year=year)
+
+            # Aggregate the volunteering time per organization
             opportunities = (
-                Opportunity.objects.filter(start_datetime__year=year)
-                .values("organizer")
+                filter_query.values("organizer")
                 .annotate(
                     total_volunteering_time=Sum("volunteering_time"),
                     event_count=Count(
@@ -140,13 +184,12 @@ class OrganizationHoursAPIView(APIView):
 
             if not opportunities:
                 return Response(
-                    {"error": f"No opportunities found for the year {year}."},
+                    {"error": "No opportunities found for the given filters."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
             # Function to convert total seconds (timedelta) to hh:mm:ss format
             def seconds_to_hms(timedelta_obj):
-                # Calculate total seconds manually from the timedelta object
                 total_seconds = (
                     timedelta_obj.days * 24 * 3600
                     + timedelta_obj.seconds
@@ -170,7 +213,7 @@ class OrganizationHoursAPIView(APIView):
                         "organization": OrganizationSerializer(organization).data,
                         "total_volunteering_time": total_volunteering_time,
                         "event_count": opportunity["event_count"],  # Include the event count
-                        "year": year,
+                        "year": year if year else None,  # Include year if it was used
                     }
                 )
 

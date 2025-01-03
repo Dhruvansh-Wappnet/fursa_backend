@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from datetime import timedelta
 
 from celery import shared_task
@@ -111,7 +112,7 @@ def send_event_day_notifications():
 @shared_task
 def check_and_update_event_status():
     current_time = now()
-    current_year = current_time.year
+    current_datetime = datetime.now()
 
     # Update Opportunities
     opportunities_updated_to_ongoing = Opportunity.objects.filter(  # noqa
@@ -140,7 +141,7 @@ def check_and_update_event_status():
                 # Update VolunteerYearlyHour
                 yearly_record, created = VolunteerYearlyHour.objects.get_or_create(
                     volunteer=volunteer,
-                    year=current_year,
+                    year=current_datetime,
                 )
                 yearly_record.hours_worked += volunteering_hours
                 yearly_record.save()
@@ -178,7 +179,7 @@ def check_and_update_event_status():
             # # Update VolunteerYearlyHour for Workshop
             # yearly_record, created = VolunteerYearlyHour.objects.get_or_create(
             #     volunteer=volunteer,
-            #     year=current_year,
+            #     year=current_datetime,
             # )
             # yearly_record.hours_worked += (
             #     workshop.volunteering_time.total_seconds() / 3600.0

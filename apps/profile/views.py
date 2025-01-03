@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime
+
+from django.db.models import Count
+from django.db.models import Q
 from django.db.models import Sum
+from django.db.models.functions import ExtractMonth
+from django.db.models.functions import ExtractYear
+from django.db.models.functions import TruncYear
+from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -17,6 +25,8 @@ from .models import VolunteerYearlyHour
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.collaboration.models import Role
+from apps.event.models import Opportunity
+from apps.event.models import Workshop
 from apps.profile.serializers import VolunteerRegistrationSerializer
 
 
@@ -128,92 +138,250 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-# class VolunteerStatisticsAPIView(APIView):
-#     """
-#     API View to retrieve statistics for a specific volunteer.
-#     """
+class VolunteerStatsViewSet(APIView):
+    """
+    API View for displaying volunteer statistics.
+    """
 
-#     def get(self, request, pk):
-#         # Fetch the volunteer
-#         volunteer = get_object_or_404(Volunteer, pk=pk)
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description=(
+                    "The start date of the range to filter by (optional, format: YYYY-MM-DD)"
+                ),
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description=(
+                    "The end date of the range to filter by (optional, format: YYYY-MM-DD)"
+                ),
+                type=openapi.TYPE_STRING,
+            ),
+        ],
+        responses={200: openapi.Response("Total volunteer hours by date range")},
+    )
+    def get(self, request):
+        # Retrieve optional start_date and end_date from query parameters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
 
-#         # Calculate stats
-#         total_hours = volunteer.total_volunteer_hours
-#         total_events_participated = (
-#             volunteer.total_opportunities_participated + volunteer.attended_workshops
-#         )
-#         total_applied_events = volunteer.applications.count()
-#         attended_events = volunteer.applications.filter(
-#             attendance_confirmed=True
-#         ).count()
+        # Convert the start and end dates to datetime if provided
+        if start_date:
+            start_date = parse_date(start_date)
+        if end_date:
+            end_date = parse_date(end_date)
 
-#         attendance_rate = (
-#             (attended_events / total_applied_events) * 100
-#             if total_applied_events > 0
-#             else 0
-#         )
+        registration_filter = Q()
+        if start_date:
+            registration_filter &= Q(volunteer_registrations__created_at__date__gte=start_date)
+        if end_date:
+            registration_filter &= Q(volunteer_registrations__created_at__date__lte=end_date)
 
-#         # Prepare the response data
-#         data = {
-#             "volunteer_id": volunteer.id,
-#             "user_id": volunteer.user.id,
-#             "volunteer_name": volunteer.user.get_full_name(),
-#             "total_volunteer_hours": total_hours,
-#             "events_participated": total_events_participated,
-#             "attendance_rate": round(attendance_rate, 2),
-#         }
+        # Total number of volunteers registered in any event
+        # (count of volunteers who have registrations)
+        total_volunteers = (
+            Volunteer.objects.annotate(
+                total_registrations=Count(
+                    "volunteer_registrations", filter=registration_filter
+                )
+            )
+            .filter(total_registrations__gt=0)
+            .count()
+        )
 
-#         return Response(data, status=status.HTTP_200_OK)
+        print("total_volunteers: ", total_volunteers)
+
+        # Total number of opportunities with date filtering
+        # if start_date and end_date are provided
+        opportunity_filter = {}
+        if start_date:
+            opportunity_filter["start_datetime__date__gte"] = start_date
+        if end_date:
+            opportunity_filter["end_datetime__date__lte"] = end_date
+        print("opportunity_filter: ", opportunity_filter)
+
+        total_opportunities = Opportunity.objects.filter(**opportunity_filter).count()
+
+        # Total number of workshops with date filtering
+        # if start_date and end_date are provided
+        workshop_filter = {}
+        if start_date:
+            workshop_filter["start_datetime__date__gte"] = start_date
+        if end_date:
+            workshop_filter["end_datetime__date__lte"] = end_date
+
+        total_workshops = Workshop.objects.filter(**workshop_filter).count()
+
+        # Total number of volunteering hours across all volunteers
+        # total_volunteer_hours = (
+        #     Volunteer.objects.aggregate(Sum("total_volunteer_hours"))[
+        #         "total_volunteer_hours__sum"
+        #     ]
+        #     or 0
+        # )
+
+        # Total number of volunteering hours from yearly records
+        # with date filtering if start_date and end_date are provided
+        yearly_filter = {}
+        if start_date:
+            yearly_filter["year__date__gte"] = start_date
+        if end_date:
+            yearly_filter["year__date__lte"] = end_date
+
+        total_yearly_volunteer_hours = (
+            VolunteerYearlyHour.objects.filter(**yearly_filter).aggregate(Sum("hours_worked"))[
+                "hours_worked__sum"
+            ]
+            or 0
+        )
+
+        # # Combining both total volunteer hours
+        # combined_total_volunteer_hours = (
+        #     total_volunteer_hours + total_yearly_volunteer_hours
+        # )
+
+        # Returning the aggregated statistics in the response
+        return Response(
+            {
+                "total_volunteers": total_volunteers,
+                "total_opportunities": total_opportunities,
+                "total_workshops": total_workshops,
+                "total_volunteer_hours": total_yearly_volunteer_hours,
+            }
+        )
 
 
-class TotalVolunteerHoursByYearAPIView(APIView):
+class TotalVolunteerHoursByDateRangeAPIView(APIView):
     @swagger_auto_schema(
         manual_parameters=[
             openapi.Parameter(
                 "year",
                 openapi.IN_QUERY,
-                description="The year to filter by (optional)",
-                type=openapi.TYPE_INTEGER,
+                description="The year to filter by (optional, format: YYYY)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "month",
+                openapi.IN_QUERY,
+                description="The month to filter by (optional, format: MM)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description=(
+                    "The start date of the range to filter by (optional, format: YYYY-MM-DD)"
+                ),
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description=(
+                    "The end date of the range to filter by (optional, format: YYYY-MM-DD)"
+                ),
+                type=openapi.TYPE_STRING,
             ),
         ],
-        responses={200: openapi.Response("Total volunteer hours by year")},
+        responses={200: openapi.Response("Total volunteer hours by date range")},
     )
     def get(self, request, *args, **kwargs):
         year = request.query_params.get("year")
+        month = request.query_params.get("month")
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
 
         try:
-            # If the year parameter is provided, filter by that year
-            if year:
-                total_hours_by_year = (
-                    VolunteerYearlyHour.objects.filter(year=year)
-                    .values("year")
-                    .annotate(total_hours=Sum("hours_worked"))
-                    .order_by("-year")
-                )
-            else:
-                # Aggregate the total hours for each year across all volunteers
-                total_hours_by_year = (
-                    VolunteerYearlyHour.objects.values("year")
-                    .annotate(total_hours=Sum("hours_worked"))
-                    .order_by("-year")
-                )
+            # Base queryset
+            queryset = VolunteerYearlyHour.objects.all()
 
-            # If there are no hours recorded for the given year or all years
-            if not total_hours_by_year:
+            # Filter by year
+            if year:
+                try:
+                    year_start = datetime.strptime(year, "%Y").replace(month=1, day=1)
+                    year_end = year_start.replace(month=12, day=31)
+                    queryset = queryset.filter(year__range=(year_start, year_end))
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid year format. Use YYYY."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # Filter by month
+            if month:
+                try:
+                    month = int(month)
+                    if 1 <= month <= 12:
+                        queryset = queryset.filter(year__month=month)
+                    else:
+                        raise ValueError
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid month format. Use MM (01-12)."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # Filter by date range
+            if start_date or end_date:
+                try:
+                    # If both start_date and end_date are provided
+                    if start_date and end_date:
+                        start_date = datetime.strptime(start_date, "%Y-%m-%d").date()
+                        end_date = datetime.strptime(end_date, "%Y-%m-%d").date()
+                        queryset = queryset.filter(year__date__range=(start_date, end_date))
+
+                    # If only start_date is provided
+                    elif start_date:
+                        start_date = datetime.strptime(start_date, "%Y-%m-%d").date()
+                        print("start_date: ", start_date)
+                        queryset = queryset.filter(year__date__gte=start_date)
+                        print("queryset: ", queryset)
+
+                    # If only end_date is provided
+                    elif end_date:
+                        end_date = datetime.strptime(end_date, "%Y-%m-%d").date()
+                        queryset = queryset.filter(year__date__lte=end_date)
+
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date format. Use YYYY-MM-DD."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # Annotate total hours
+            total_hours_by_date = (
+                queryset.annotate(
+                    year_part=ExtractYear("year"), month_part=ExtractMonth("year")
+                )
+                .values("year_part", "month_part")
+                .annotate(total_hours=Sum("hours_worked"))
+                .order_by("-year_part", "-month_part")
+            )
+
+            if not total_hours_by_date:
                 return Response(
                     {"error": "No volunteer hours found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Calculate the total hours for all years if no specific year is provided
-            total_hours_all_years = sum(entry["total_hours"] for entry in total_hours_by_year)
+            # Calculate total hours across all records
+            total_hours_all = sum(entry["total_hours"] for entry in total_hours_by_date)
 
-            # Prepare the response data with total hours per year and total hours for all years
+            # Prepare response data
             response_data = {
-                "total_volunteer_hours_all_years": total_hours_all_years,
-                "hours_by_year": {
-                    str(entry["year"]): entry["total_hours"] for entry in total_hours_by_year
-                },
+                "total_volunteer_hours_all": total_hours_all,
+                "hours_by_date": [
+                    {
+                        "year": entry["year_part"],
+                        "month": entry["month_part"],
+                        "total_hours": entry["total_hours"],
+                    }
+                    for entry in total_hours_by_date
+                ],
             }
 
             return Response(response_data, status=status.HTTP_200_OK)
@@ -233,49 +401,106 @@ class VolunteerDetailsAPIView(APIView):
             openapi.Parameter(
                 "year",
                 openapi.IN_QUERY,
-                description="The year to filter by (optional, defaults to current year)",
+                description="The year to filter by (optional, defaults to the current year)",
                 type=openapi.TYPE_INTEGER,
+            ),
+            openapi.Parameter(
+                "month",
+                openapi.IN_QUERY,
+                description=(
+                    "The month to filter by (optional, requires year to be specified)"
+                ),
+                type=openapi.TYPE_INTEGER,
+            ),
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date for the range filter (format: YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date for the range filter (format: YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
             ),
         ],
     )
     def get(self, request, *args, **kwargs):
-        year = request.query_params.get(
-            "year", now().year
-        )  # Default to current year if no year is provided
+        year = request.query_params.get("year", None)
+        month = request.query_params.get("month", None)
+        start_date = request.query_params.get("start_date", None)
+        end_date = request.query_params.get("end_date", None)
+
+        # If no year is provided, use the current year
+        if not year:
+            year = now().year
 
         try:
-            # Fetch all volunteer's yearly hours data for the given or current year
-            volunteer_hours = VolunteerYearlyHour.objects.filter(year=year).order_by(
-                "-hours_worked"
-            )
+            volunteer_hours = VolunteerYearlyHour.objects.all()
 
-            if not volunteer_hours:
-                return Response(
-                    {"error": f"No volunteer hours found for the year {year}."},
-                    status=status.HTTP_404_NOT_FOUND,
+            # Apply date range filter if start_date and end_date are provided
+            if start_date and end_date:
+                try:
+                    start_date_parsed = parse_date(start_date)
+                    end_date_parsed = parse_date(end_date)
+
+                    if not start_date_parsed or not end_date_parsed:
+                        raise ValueError
+                    volunteer_hours = volunteer_hours.filter(
+                        year__date__range=(start_date_parsed, end_date_parsed)
+                    )
+                except ValueError:
+                    return Response(
+                        {
+                            "error": "Invalid date format. "
+                            "Use YYYY-MM-DD for start_date and end_date."
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # If no date range is provided, filter by year
+            if not start_date and not end_date:
+                volunteer_hours = volunteer_hours.annotate(year_only=TruncYear("year")).filter(
+                    year_only__year=int(year)
                 )
+
+            # Filter by month if provided
+            if month:
+                volunteer_hours = volunteer_hours.filter(year__month=int(month))
 
             # Paginate the results
             paginator = self.pagination_class()
-            paginated_result = paginator.paginate_queryset(volunteer_hours, request)
+            paginated_result = paginator.paginate_queryset(
+                volunteer_hours.order_by("-hours_worked"), request
+            )
 
             # Serialize the data using the existing VolunteerSerializer
             volunteer_ids = [item.volunteer_id for item in paginated_result]
             volunteers = Volunteer.objects.filter(id__in=volunteer_ids)
             volunteer_serializer = VolunteerSerializer(volunteers, many=True)
 
-            # Combine the volunteer details with their volunteer hours for the requested year
+            # Combine the volunteer details with
+            # their total volunteer hours for the filtered range
             result = []
             for volunteer, hours in zip(volunteer_serializer.data, paginated_result):
-                volunteer["volunteer_hours_year"] = hours.hours_worked
-                volunteer["year"] = year
+                # Sum the total hours worked by this volunteer during the filtered time
+                total_hours = (
+                    volunteer_hours.filter(volunteer_id=volunteer["id"]).aggregate(
+                        total_hours=Sum("hours_worked")
+                    )["total_hours"]
+                    or 0
+                )
+
+                volunteer["volunteer_hours_year"] = total_hours
+                volunteer["date"] = hours.year.strftime("%Y-%m-%d")
                 result.append(volunteer)
 
             # Return paginated response
             return paginator.get_paginated_response(result)
 
-        except VolunteerYearlyHour.DoesNotExist:
+        except Exception as e:
             return Response(
-                {"error": "Volunteer hours data not found."},
-                status=status.HTTP_404_NOT_FOUND,
+                {"error": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

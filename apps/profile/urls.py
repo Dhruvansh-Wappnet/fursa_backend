@@ -4,12 +4,11 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import TotalVolunteerHoursByYearAPIView
+from .views import TotalVolunteerHoursByDateRangeAPIView
 from .views import VolunteerDetailsAPIView
 from .views import VolunteerRegistrationViewSet
+from .views import VolunteerStatsViewSet
 from .views import VolunteerViewSet
-
-# from .views import VolunteerStatisticsAPIView
 
 
 router = DefaultRouter()
@@ -23,14 +22,14 @@ router.register(r"volunteers", VolunteerViewSet, basename="volunteer")
 
 urlpatterns = [
     path("", include(router.urls)),
-    # path(
-    #     "volunteers/<int:pk>/statistics/",
-    #     VolunteerStatisticsAPIView.as_view(),
-    #     name="volunteer-statistics",
-    # ),
+    path(
+        "volunteer-statistics/",
+        VolunteerStatsViewSet.as_view(),
+        name="volunteer-statistics",
+    ),
     path(
         "volunteer-hours-by-year/",
-        TotalVolunteerHoursByYearAPIView.as_view(),
+        TotalVolunteerHoursByDateRangeAPIView.as_view(),
         name="total-volunteer-hours-by-year",
     ),
     path(
