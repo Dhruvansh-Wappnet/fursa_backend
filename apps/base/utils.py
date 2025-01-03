@@ -27,7 +27,7 @@ def get_volunteer_qr_code_path(instance, filename):
 
 def get_event_image_path(instance, filename):
     # Construct the dynamic file path for event images
-    return os.path.join(settings.STORAGE_PATH, "images", filename)
+    return os.path.join(settings.STORAGE_PATH, "event_images", filename)
 
 
 def get_sponsor_logo_path(instance, filename):
@@ -38,3 +38,8 @@ def get_sponsor_logo_path(instance, filename):
 def get_workshop_file_path(instance, filename):
     # Construct the dynamic file path for workshop files
     return os.path.join(settings.STORAGE_PATH, "workshop_files", filename)
+
+
+def get_post_media_path(instance, filename):
+    # Construct the dynamic file path for workshop files
+    return os.path.join(settings.STORAGE_PATH, "post_media", filename)

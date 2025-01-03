@@ -68,6 +68,7 @@ from django.utils.html import format_html
 from .models import Volunteer
 from .models import VolunteerAchievement
 from .models import VolunteerRegistration
+from .models import VolunteerYearlyHour
 
 
 class VolunteerAdmin(admin.ModelAdmin):
@@ -145,6 +146,24 @@ class VolunteerAchievementAdmin(admin.ModelAdmin):
         return obj.achievement.achieved_date
 
     date_achieved.short_description = "Date Achieved"
+
+
+@admin.register(VolunteerYearlyHour)
+class VolunteerYearlyHourAdmin(admin.ModelAdmin):
+    list_display = ("volunteer", "year", "hours_worked")
+    list_filter = ("year",)
+    search_fields = ("volunteer__user__email",)
+    ordering = ("year", "volunteer__user__email")
+    autocomplete_fields = ("volunteer",)
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        return queryset.select_related("volunteer", "volunteer__user")
+
+    def volunteer_email(self, obj):
+        return obj.volunteer.user.email
+
+    volunteer_email.short_description = "Volunteer Email"
 
 
 # Register models in the admin site
