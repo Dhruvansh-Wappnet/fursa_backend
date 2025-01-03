@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "apps.event",
     "apps.marketing",
     "apps.achievement",
+    "apps.community",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
