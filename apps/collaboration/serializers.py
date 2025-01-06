@@ -18,6 +18,7 @@ class UserBasicSerializer(serializers.ModelSerializer):
             "dob",
             "email",
             "user_type",
+            "profile_picture",
         ]
 
 
