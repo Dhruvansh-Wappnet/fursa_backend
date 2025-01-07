@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import MarkAttendanceAPIView
 from .views import TotalVolunteerHoursByDateRangeAPIView
 from .views import VolunteerDetailsAPIView
 from .views import VolunteerRegistrationViewSet
@@ -22,6 +23,7 @@ router.register(r"volunteers", VolunteerViewSet, basename="volunteer")
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("mark-attendance/", MarkAttendanceAPIView.as_view(), name="mark-attendance"),
     path(
         "volunteer-statistics/",
         VolunteerStatsViewSet.as_view(),

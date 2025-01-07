@@ -220,7 +220,7 @@ class ReplyAPITests(APITestCase):
         self.assertEqual(Reply.objects.count(), 2)
         self.assertEqual(response.data["content"], "New Reply Content")
         self.assertEqual(response.data["post"]["id"], self.post.id)
-        self.assertEqual(response.data["user"]["id"], self.user.id)
+        self.assertEqual(response.data["author"]["id"], self.user.id)
 
     def test_create_nested_reply(self):
         """Test creating a reply to another reply"""
@@ -314,10 +314,10 @@ class ReplyAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
         # Check nested replies structure
-        self.assertTrue("replies_to" in response.data)
-        self.assertEqual(len(response.data["replies_to"]), 1)
-        self.assertEqual(response.data["replies_to"][0]["content"], "First Nested Reply")
-        self.assertEqual(len(response.data["replies_to"][0]["replies_to"]), 1)
+        self.assertTrue("nested_replies" in response.data)
+        self.assertEqual(len(response.data["nested_replies"]), 1)
+        self.assertEqual(response.data["nested_replies"][0]["content"], "First Nested Reply")
+        self.assertEqual(len(response.data["nested_replies"][0]["nested_replies"]), 1)
 
     def test_unauthorized_reply(self):
         """Test creating reply without authentication"""
@@ -420,7 +420,6 @@ class ImpressionViewSetTestCase(APITestCase):
             "is_active": True,
         }
         response = self.client.post("/api/impressions/", payload)
-        print("response: ", response.data)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Impression.objects.count(), 2)
 

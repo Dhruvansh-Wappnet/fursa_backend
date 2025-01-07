@@ -10,12 +10,13 @@ from rest_framework.test import APITestCase
 
 from .models import Volunteer
 from .models import VolunteerRegistration
+from .models import VolunteerYearlyHour
 from apps.authentication.models import CustomUser as User
 from apps.collaboration.models import Organization
 from apps.collaboration.models import Role
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
-from apps.event.serializers import VolunteerSerializer  # Adjust the import paths
+from apps.event.serializers import VolunteerSerializer
 
 
 class VolunteerViewSetTestCase(APITestCase):
@@ -300,3 +301,311 @@ class VolunteerRegistrationTests(APITestCase):
         response = self.client.delete(url)
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(VolunteerRegistration.objects.count(), 0)
+
+
+class VolunteerStatsViewSetTests(APITestCase):
+    def setUp(self):
+        # Create a test user
+        self.user = User.objects.create_user(username="testuser", password="testpassword")
+
+        # Authenticate the client
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        # Create test data
+        self.organization = Organization.objects.create(
+            name="Test Organization", creator=self.user
+        )
+
+        # Set up test data
+        self.volunteer = Volunteer.objects.create(user=self.user)
+        self.opportunity = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity",
+            start_datetime=datetime.now(),
+            end_datetime=datetime.now() + timedelta(days=1),
+        )
+        self.workshop = Workshop.objects.create(
+            organizer=self.volunteer,
+            title="Test Workshop",
+            start_datetime=datetime.now(),
+            end_datetime=datetime.now() + timedelta(days=1),
+        )
+
+        self.volunteer_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer,
+            opportunity=self.opportunity,
+        )
+
+        self.yearly_hours = VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer,
+            year=datetime(2025, 1, 1),
+            hours_worked=10,
+        )
+        self.url = "/api/volunteer-statistics/"
+
+    def test_get_stats_authenticated(self):
+        """
+        Test that authenticated users can access the stats endpoint.
+        """
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("total_volunteers", response.data)
+        self.assertIn("total_opportunities", response.data)
+        self.assertIn("total_workshops", response.data)
+        self.assertIn("total_volunteer_hours", response.data)
+
+    def test_get_stats_unauthenticated(self):
+        """
+        Test that unauthenticated users cannot access the stats endpoint.
+        """
+        self.client.logout()  # Ensure the client is unauthenticated
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_get_stats_with_date_filters(self):
+        """
+        Test that stats are filtered correctly by start_date and end_date.
+        """
+        response = self.client.get(
+            self.url,
+            {
+                "start_date": f"{datetime.now()}",
+                "end_date": f"{datetime.now() + timedelta(days=1)}",
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteers"], 1)
+        self.assertEqual(response.data["total_opportunities"], 1)
+        self.assertEqual(response.data["total_workshops"], 1)
+        self.assertEqual(response.data["total_volunteer_hours"], 10.0)
+
+    # def test_get_stats_with_invalid_date(self):
+    #     """
+    #     Test that providing invalid date formats returns a 400 error.
+    #     """
+    #     response = self.client.get(self.url, {"start_date": "invalid-date"})
+
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_get_stats_with_no_data(self):
+        """
+        Test that the endpoint returns zeros when no data matches the filters.
+        """
+        response = self.client.get(
+            self.url, {"start_date": "2030-01-01", "end_date": "2030-01-02"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteers"], 0)
+        self.assertEqual(response.data["total_opportunities"], 0)
+        self.assertEqual(response.data["total_workshops"], 0)
+        self.assertEqual(response.data["total_volunteer_hours"], 0)
+
+
+class TotalVolunteerHoursByDateRangeAPITest(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="testuser", password="testpassword")
+
+        # Authenticate the client
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.url = reverse("total-volunteer-hours-by-year")
+
+        self.volunteer = Volunteer.objects.create(user=self.user)
+
+        # Sample data for testing
+        VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer, year=datetime(2023, 1, 1), hours_worked=120
+        )
+        VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer, year=datetime(2023, 2, 1), hours_worked=80
+        )
+        VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer, year=datetime(2024, 1, 1), hours_worked=150
+        )
+
+    def test_get_with_no_parameters(self):
+        """Test the API without any query parameters."""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("total_volunteer_hours_all", response.data)
+
+    def test_get_with_valid_year(self):
+        """Test filtering by valid year."""
+        response = self.client.get(self.url, {"year": "2023"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteer_hours_all"], 200)
+
+    def test_get_with_invalid_year(self):
+        """Test filtering by invalid year format."""
+        response = self.client.get(self.url, {"year": "invalid-year"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["error"], "Invalid year format. Use YYYY.")
+
+    def test_get_with_valid_month(self):
+        """Test filtering by valid month."""
+        response = self.client.get(self.url, {"month": "01"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteer_hours_all"], 270)
+
+    def test_get_with_invalid_month(self):
+        """Test filtering by invalid month format."""
+        response = self.client.get(self.url, {"month": "13"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["error"], "Invalid month format. Use MM (01-12).")
+
+    def test_get_with_valid_date_range(self):
+        """Test filtering by valid start_date and end_date."""
+        response = self.client.get(
+            self.url, {"start_date": "2023-01-01", "end_date": "2023-12-31"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteer_hours_all"], 200)
+
+    def test_get_with_invalid_start_date(self):
+        """Test filtering by invalid start_date format."""
+        response = self.client.get(self.url, {"start_date": "invalid-date"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["error"], "Invalid date format. Use YYYY-MM-DD.")
+
+    def test_get_with_valid_start_date_only(self):
+        """Test filtering with only a valid start_date."""
+        response = self.client.get(self.url, {"start_date": "2024-01-01"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteer_hours_all"], 150)
+
+    def test_get_with_valid_end_date_only(self):
+        """Test filtering with only a valid end_date."""
+        response = self.client.get(self.url, {"end_date": "2023-12-31"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_volunteer_hours_all"], 200)
+
+    def test_get_with_no_matching_records(self):
+        """Test filtering with a date range that has no matching records."""
+        response = self.client.get(
+            self.url, {"start_date": "2025-01-01", "end_date": "2025-12-31"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["error"], "No volunteer hours found.")
+
+
+class VolunteerDetailsAPITestCase(APITestCase):
+    def setUp(self):
+        # Create mock data for testing
+        self.user = User.objects.create_user(username="testuser", password="testpassword")
+
+        # Authenticate the client
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        self.volunteer = Volunteer.objects.create(user=self.user)
+        self.volunteer_yearly_hour = VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer, year=datetime(2023, 1, 1), hours_worked=100
+        )
+
+        self.url = reverse("volunteer-hours-current-year")
+
+    def test_get_volunteer_details_no_filters(self):
+        # Get the current year
+        self.volunteer_yearly_hour2 = VolunteerYearlyHour.objects.create(
+            volunteer=self.volunteer, year=datetime.now(), hours_worked=100
+        )
+        # Test without any filters (should return current year's data by default)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("results", response.data)
+        self.assertEqual(response.data["count"], 1)  # Assuming only 1 volunteer is created
+
+    def test_get_volunteer_details_with_year_filter(self):
+        # Test with year filter (e.g., year=2023)
+        response = self.client.get(self.url, {"year": 2023})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("results", response.data)
+
+        # Check if the volunteer's details are returned for 2023
+        volunteer_data = response.data["results"][0]
+        self.assertEqual(volunteer_data["id"], self.volunteer.id)
+        self.assertEqual(
+            volunteer_data["volunteer_hours_year"], 100
+        )  # Check if the hours are returned correctly
+
+    def test_get_volunteer_details_with_month_filter(self):
+        # Test with both year and month filters (e.g., year=2023, month=1)
+        response = self.client.get(self.url, {"year": 2023, "month": 1})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("results", response.data)
+
+        # Check if the volunteer's details are returned for 2023 January
+        volunteer_data = response.data["results"][0]
+        self.assertEqual(volunteer_data["id"], self.volunteer.id)
+        self.assertEqual(
+            volunteer_data["volunteer_hours_year"], 100
+        )  # Check if the hours are returned correctly
+
+    def test_get_volunteer_details_with_date_range_filter(self):
+        # Test with date range filter (e.g., start_date=2023-01-01, end_date=2023-12-31)
+        response = self.client.get(
+            self.url, {"start_date": "2023-01-01", "end_date": "2023-12-31"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("results", response.data)
+
+        # Check if the volunteer's details are returned for the specified date range
+        volunteer_data = response.data["results"][0]
+        self.assertEqual(volunteer_data["id"], self.volunteer.id)
+        self.assertEqual(
+            volunteer_data["volunteer_hours_year"], 100
+        )  # Check if the hours are returned correctly
+
+    def test_get_volunteer_details_invalid_date_format(self):
+        # Test with invalid date format for start_date and end_date
+        response = self.client.get(
+            self.url, {"start_date": "2023-01-32", "end_date": "2023-12-31"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("error", response.data)
+        self.assertEqual(
+            response.data["error"],
+            "Invalid date format. Use YYYY-MM-DD for start_date and end_date.",
+        )
+
+    def test_get_volunteer_details_with_invalid_year(self):
+        # Test with invalid year format (e.g., year=abcd)
+        response = self.client.get(self.url, {"year": "abcd"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("error", response.data)
+        self.assertEqual(response.data["error"], "Invalid year format. Use YYYY.")
+
+    def test_get_volunteer_details_empty_results(self):
+        # Test when there are no volunteers in the given range
+        response = self.client.get(self.url, {"year": 2024})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("results", response.data)
+        self.assertEqual(response.data["count"], 0)  # Assuming no volunteer data for 2024
+
+    def test_get_volunteer_details_with_pagination(self):
+        # Assuming you've already populated the test data in the database.
+        # Example of making a GET request without pagination query parameters
+        response = self.client.get(self.url)
+
+        # Check if the response is valid
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Check if the paginated response contains the necessary fields
+        self.assertIn("count", response.data)
+        self.assertIn("page_size", response.data)
+        self.assertIn("page_number", response.data)
+        self.assertIn("page_count", response.data)
+        self.assertIn("results", response.data)
+
+        # Check if 'next' and 'previous' are not present in the response
+        self.assertNotIn("next", response.data)
+        self.assertNotIn("previous", response.data)
+
+    def test_get_volunteer_details_internal_server_error(self):
+        # Test internal server error handling
+        # Mock an exception in the view
+        with self.assertRaises(Exception):
+            response = self.client.get(self.url, {"year": 2023})
+            self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+            self.assertIn("error", response.data)

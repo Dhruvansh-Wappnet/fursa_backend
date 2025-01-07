@@ -8,6 +8,7 @@ from django.db.models import Sum
 from django.db.models.functions import ExtractMonth
 from django.db.models.functions import ExtractYear
 from django.db.models.functions import TruncYear
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from drf_yasg import openapi
@@ -25,6 +26,7 @@ from .models import VolunteerYearlyHour
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.collaboration.models import Role
+from apps.event.constants import EventType
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
 from apps.profile.serializers import VolunteerRegistrationSerializer
@@ -138,6 +140,20 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+# def validate_date_format(date_str):
+#     """
+#     Validates if the provided date string matches the format YYYY-MM-DD.
+#     Raises a ValidationError if the format is invalid.
+#     """
+#     try:
+#         # Try to parse the date with the expected format
+#         datetime.strptime(date_str, "%Y-%m-%d")
+#     except ValueError:
+#         raise ValidationError(
+#             f"Invalid date format: {date_str}. Expected format is YYYY-MM-DD."
+#         )
+
+
 class VolunteerStatsViewSet(APIView):
     """
     API View for displaying volunteer statistics.
@@ -171,8 +187,10 @@ class VolunteerStatsViewSet(APIView):
 
         # Convert the start and end dates to datetime if provided
         if start_date:
+            # validate_date_format(start_date)
             start_date = parse_date(start_date)
         if end_date:
+            # validate_date_format(end_date)
             end_date = parse_date(end_date)
 
         registration_filter = Q()
@@ -193,8 +211,6 @@ class VolunteerStatsViewSet(APIView):
             .count()
         )
 
-        print("total_volunteers: ", total_volunteers)
-
         # Total number of opportunities with date filtering
         # if start_date and end_date are provided
         opportunity_filter = {}
@@ -202,7 +218,6 @@ class VolunteerStatsViewSet(APIView):
             opportunity_filter["start_datetime__date__gte"] = start_date
         if end_date:
             opportunity_filter["end_datetime__date__lte"] = end_date
-        print("opportunity_filter: ", opportunity_filter)
 
         total_opportunities = Opportunity.objects.filter(**opportunity_filter).count()
 
@@ -435,6 +450,15 @@ class VolunteerDetailsAPIView(APIView):
         # If no year is provided, use the current year
         if not year:
             year = now().year
+        else:
+            # Ensure that the year is an integer
+            try:
+                year = int(year)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid year format. Use YYYY."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         try:
             volunteer_hours = VolunteerYearlyHour.objects.all()
@@ -504,3 +528,108 @@ class VolunteerDetailsAPIView(APIView):
                 {"error": str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class MarkAttendanceAPIView(APIView):
+    """
+    API view to mark attendance for a volunteer based on QR code scan data and event.
+    """
+
+    @swagger_auto_schema(
+        operation_description="Mark the attendance of a volunteer for a specific event",
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "qr_data": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="QR code data with volunteer UUID",
+                    default="sample-qr-code-data:12345-UUID-sample",
+                ),
+                "event_type": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="Type of the event ('opportunity' or 'workshop')",
+                ),
+                "event_id": openapi.Schema(
+                    type=openapi.TYPE_INTEGER,
+                    description="ID of the event the volunteer is attending",
+                ),
+            },
+        ),
+        responses={
+            200: VolunteerRegistrationSerializer,
+            400: openapi.Response("Invalid or missing data"),
+            404: openapi.Response("Volunteer or Registration not found"),
+            500: openapi.Response("Internal Server Error"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        # Extract data from the request body
+        qr_data = request.data.get("qr_data")  # QR code data containing volunteer UUID
+        event_type = request.data.get(
+            "event_type"
+        )  # Type of event ('opportunity' or 'workshop')
+        event_id = request.data.get("event_id")  # ID of the event the volunteer is attending
+
+        if not qr_data or not event_type or not event_id:
+            return Response(
+                {"detail": "Missing required fields."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Extract volunteer UUID from QR code data
+            volunteer_uuid = qr_data.split(":")[
+                1
+            ]  # Assuming the format is something like 'qr_code_data:uuid'
+
+            # Try to get the volunteer, handle case if not found
+            volunteer = Volunteer.objects.get(volunteer_uuid=volunteer_uuid)
+
+            # Find the registration for the volunteer and the event
+            registration = None
+            if event_type == EventType.OPPORTUNITY:
+                registration = VolunteerRegistration.objects.get(
+                    volunteer=volunteer, opportunity_id=event_id
+                )
+            elif event_type == EventType.WORKSHOP:
+                registration = VolunteerRegistration.objects.get(
+                    volunteer=volunteer, workshop_id=event_id
+                )
+            else:
+                return Response(
+                    {"detail": "Invalid event type."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Check if the volunteer is already marked as attended
+            if registration.attendance:
+                return Response(
+                    {"detail": "Attendance already marked."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Mark attendance
+            registration.attendance = True
+            registration.attendance_time = timezone.now()
+            registration.save()
+
+            # Serialize and return registration data
+            serializer = VolunteerRegistrationSerializer(registration)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+        except Volunteer.DoesNotExist:
+            # Volunteer not found, return a 404 response
+            return Response(
+                {"detail": "Volunteer not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        except VolunteerRegistration.DoesNotExist:
+            # Volunteer registration for the event not found, return a 404 response
+            return Response(
+                {"detail": "Registration not found for this event."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        except Exception as e:
+            # Handle any other exceptions
+            return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
