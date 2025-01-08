@@ -4,7 +4,10 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import FeedbackAPIView
+from .views import GenerateQRCodeAPIView
 from .views import MarkAttendanceAPIView
+from .views import RegistrationCheckAPIView
 from .views import TotalVolunteerHoursByDateRangeAPIView
 from .views import VolunteerDetailsAPIView
 from .views import VolunteerRegistrationViewSet
@@ -39,4 +42,11 @@ urlpatterns = [
         VolunteerDetailsAPIView.as_view(),
         name="volunteer-hours-current-year",
     ),
+    path("submit-feedback/", FeedbackAPIView.as_view(), name="submit-feedback"),
+    path(
+        "check-registration/",
+        RegistrationCheckAPIView.as_view(),
+        name="check-registration",
+    ),
+    path("generate-qr-code/", GenerateQRCodeAPIView.as_view(), name="generate_qr_code"),
 ]

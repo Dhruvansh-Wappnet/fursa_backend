@@ -223,6 +223,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.event.tasks.check_and_update_event_status",
         "schedule": 300.0,  # Every 5 minutes
     },
+    "generate-certificates-every-day": {
+        "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
+        "schedule": crontab(minute=0, hour=0),  # This runs every day at midnight
+    },
 }
 
 

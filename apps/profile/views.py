@@ -23,9 +23,12 @@ from rest_framework.viewsets import ModelViewSet
 from .models import Volunteer
 from .models import VolunteerRegistration
 from .models import VolunteerYearlyHour
+from .serializers import FeedbackSerializer
+from .serializers import RegistrationCheckSerializer
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.collaboration.models import Role
+from apps.event.constants import EventStatus as es
 from apps.event.constants import EventType
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
@@ -46,6 +49,7 @@ class VolunteerRegistrationViewSet(ModelViewSet):
 
     queryset = VolunteerRegistration.objects.all()
     serializer_class = VolunteerRegistrationSerializer
+    pagination_class = CustomPageNumberPagination
 
     def perform_create(self, serializer):
         """
@@ -70,6 +74,10 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         volunteer = Volunteer.objects.get(user=self.request.user)
 
         if opportunity:
+            if opportunity.event_status != es.UPCOMING:
+                raise serializers.ValidationError(
+                    "This opportunity is not open for registration."
+                )
             if opportunity.volunteers_needed <= opportunity.volunteer_registrations.count():
                 raise serializers.ValidationError(
                     "This opportunity has reached its volunteer limit."
@@ -83,6 +91,18 @@ class VolunteerRegistrationViewSet(ModelViewSet):
                 )
 
         if workshop:
+            if workshop.event_status != es.UPCOMING:
+                raise serializers.ValidationError(
+                    "This workshop is not open for registration."
+                )
+            # Check if the volunteer is the creator of the workshop
+            if workshop.organizer == volunteer:
+                raise serializers.ValidationError("You cannot register for your own workshop.")
+
+            if workshop.max_attendees <= workshop.volunteer_registrations.count():
+                raise serializers.ValidationError(
+                    "This workshop has reached its attendee limit."
+                )
             if VolunteerRegistration.objects.filter(
                 workshop=workshop, volunteer=volunteer
             ).exists():
@@ -633,3 +653,89 @@ class MarkAttendanceAPIView(APIView):
         except Exception as e:
             # Handle any other exceptions
             return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class FeedbackAPIView(APIView):
+    @swagger_auto_schema(
+        operation_description="Add feedback for a volunteer",
+        request_body=FeedbackSerializer,
+        responses={
+            201: openapi.Response("Feedback added successfully"),
+            400: openapi.Response("Invalid or missing data"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        # Check if the user has a volunteer_profile
+        try:
+            volunteer_id = request.user.volunteer_profile.id
+        except AttributeError:
+            raise serializers.ValidationError(
+                "The logged-in user does not have a volunteer profile."
+            )
+        data = request.data.copy()
+        data["volunteer_id"] = volunteer_id
+
+        serializer = FeedbackSerializer(data=data, context={"request": request})
+        if serializer.is_valid():
+            serializer.save()
+            return Response(
+                {"message": "Feedback added successfully."},
+                status=status.HTTP_201_CREATED,
+            )
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RegistrationCheckAPIView(APIView):
+    @swagger_auto_schema(
+        request_body=RegistrationCheckSerializer,
+        responses={
+            200: openapi.Response("Registration check result"),
+            400: openapi.Response("Invalid or missing data"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = RegistrationCheckSerializer(
+            data=request.data, context={"request": request}
+        )
+        if serializer.is_valid():
+            return Response({"registered": True}, status=status.HTTP_200_OK)
+        return Response(
+            {"registered": False, "errors": serializer.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class GenerateQRCodeAPIView(APIView):
+    """
+    This API checks if a volunteer already has a QR code, and if not,
+    generates a new QR code and saves it. It uses the authenticated user to find the volunteer.
+    """
+
+    def get(self, request, *args, **kwargs):
+        try:
+            # Get the authenticated user
+            user = request.user
+
+            # Find the volunteer profile associated with the user
+            volunteer = Volunteer.objects.get(user=user)
+
+            # Check if the QR code already exists
+            if volunteer.qr_code:
+                return Response(
+                    {"message": "QR code already exists."}, status=status.HTTP_200_OK
+                )
+
+            # If QR code does not exist, generate and save it
+            volunteer.generate_qr_code()
+            volunteer.save()
+
+            return Response(
+                {"message": "QR code generated and saved."},
+                status=status.HTTP_201_CREATED,
+            )
+
+        except Volunteer.DoesNotExist:
+            return Response(
+                {"error": "Volunteer profile not found for the user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )

@@ -48,3 +48,8 @@ def get_post_media_path(instance, filename):
 def get_support_file_path(instance, filename):
     # Construct the dynamic file path for workshop files
     return os.path.join(settings.STORAGE_PATH, "support_files", filename)
+
+
+def get_certificate_path(instance, filename):
+    # Construct the dynamic file path for workshop files
+    return os.path.join(settings.STORAGE_PATH, "certificate_files", filename)

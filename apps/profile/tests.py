@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from datetime import timedelta
+from unittest.mock import patch
 
+from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
@@ -11,9 +15,12 @@ from rest_framework.test import APITestCase
 from .models import Volunteer
 from .models import VolunteerRegistration
 from .models import VolunteerYearlyHour
+from apps.authentication.constants import UserType
 from apps.authentication.models import CustomUser as User
 from apps.collaboration.models import Organization
 from apps.collaboration.models import Role
+from apps.event.constants import EventStatus as es
+from apps.event.constants import EventType as et
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
 from apps.event.serializers import VolunteerSerializer
@@ -126,6 +133,32 @@ class VolunteerRegistrationTests(APITestCase):
         self.client.force_authenticate(user=self.user)
         self.user.save()
 
+        self.other_user = User.objects.create_user(
+            username="otheruser",
+            email="other@example.com",
+            password="testpass123",
+            first_name="Test",
+            last_name="User",
+        )
+        self.client.force_authenticate(user=self.other_user)
+        self.user.save()
+
+        self.other_volunteer = Volunteer.objects.create(
+            user=self.other_user,
+            volunteer_role="Helper",
+            total_volunteer_hours=15.5,
+            attended_workshops=3,
+            total_opportunities_participated=5,
+            total_offered_services=2,
+            nickname="Test Nickname",
+            fursa_badge="Gold",
+            gender="Male",
+            occupation="Engineer",
+            experience_field="Software Development",
+            causes="Education, Health",
+            health_concerns="None",
+        )
+
         self.volunteer = Volunteer.objects.create(
             user=self.user,
             volunteer_role="Helper",
@@ -157,6 +190,7 @@ class VolunteerRegistrationTests(APITestCase):
             organizer=self.volunteer,
             title="Test Workshop",
             description="Test Description",
+            max_attendees=10,
         )
 
         # Create test role
@@ -183,7 +217,7 @@ class VolunteerRegistrationTests(APITestCase):
     def test_create_registration_for_workshop(self):
         """Test creating a new volunteer registration for a workshop."""
         data = {
-            "volunteer": self.volunteer.id,
+            "volunteer": self.other_volunteer.id,
             "workshop": self.workshop.id,
             "role": self.role.id,
         }
@@ -209,7 +243,9 @@ class VolunteerRegistrationTests(APITestCase):
         """Test that registration is prevented when opportunity is full."""
         # Fill up the opportunity
         other_user = User.objects.create_user(
-            email="other@example.com", password="testpass123", username="otheruser"
+            email="other_user@example.com",
+            password="testpass123",
+            username="other_user",
         )
         other_volunteer = Volunteer.objects.create(user=other_user)
 
@@ -234,7 +270,7 @@ class VolunteerRegistrationTests(APITestCase):
         )
 
         other_user = User.objects.create_user(
-            email="other@example.com", password="testpass123", username="XXXXXXXXX"
+            email="other_user@example.com", password="testpass123", username="XXXXXXXXX"
         )
         other_volunteer = Volunteer.objects.create(user=other_user)
         reg2 = VolunteerRegistration.objects.create(
@@ -290,7 +326,7 @@ class VolunteerRegistrationTests(APITestCase):
         )
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
 
     def test_delete_registration(self):
         """Test deleting a volunteer registration."""
@@ -609,3 +645,460 @@ class VolunteerDetailsAPITestCase(APITestCase):
             response = self.client.get(self.url, {"year": 2023})
             self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
             self.assertIn("error", response.data)
+
+
+class MarkAttendanceAPITestCase(APITestCase):
+    def setUp(self):
+        # Create test user and volunteer
+        self.user = User.objects.create_user(
+            username="testvolunteer",
+            email="volunteer@test.com",
+            password="testpass123",
+            user_type=UserType.VOLUNTEERS,
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        self.volunteer = Volunteer.objects.create(user=self.user, volunteer_uuid=uuid.uuid4())
+
+        self.organization = Organization.objects.create(name="Test Org", creator=self.user)
+
+        # Create test opportunity and workshop
+        self.opportunity = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity",
+            description="Test Description",
+        )
+
+        self.workshop = Workshop.objects.create(
+            organizer=self.volunteer,
+            title="Test Workshop",
+            description="Test Description",
+        )
+
+        # Create role
+        # self.role = Role.objects.create(name="Test Role")
+
+        # Create registrations
+        self.opportunity_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, opportunity=self.opportunity
+        )
+
+        self.workshop_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, workshop=self.workshop
+        )
+
+        # URL for the API
+        self.url = reverse("mark-attendance")  # Update with your actual URL name
+
+        # Base valid data for tests
+        self.valid_opportunity_data = {
+            "qr_data": f"Volunteer-UUID:{self.volunteer.volunteer_uuid}",
+            "event_type": "opportunity",
+            "event_id": self.opportunity.id,
+        }
+
+        self.valid_workshop_data = {
+            "qr_data": f"Volunteer-UUID:{self.volunteer.volunteer_uuid}",
+            "event_type": "workshop",
+            "event_id": self.workshop.id,
+        }
+
+    def test_mark_attendance_for_opportunity_success(self):
+        response = self.client.post(self.url, self.valid_opportunity_data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.opportunity_registration.refresh_from_db()
+        self.assertTrue(self.opportunity_registration.attendance)
+        self.assertIsNotNone(self.opportunity_registration.attendance_time)
+
+    def test_mark_attendance_for_workshop_success(self):
+        response = self.client.post(self.url, self.valid_workshop_data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.workshop_registration.refresh_from_db()
+        self.assertTrue(self.workshop_registration.attendance)
+        self.assertIsNotNone(self.workshop_registration.attendance_time)
+
+    # def test_mark_attendance_invalid_qr_data(self):
+    #     invalid_data = self.valid_opportunity_data.copy()
+    #     invalid_data["qr_data"] = "invalid:uuid-format"
+
+    #     response = self.client.post(self.url, invalid_data, format="json")
+    #     self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_mark_attendance_volunteer_not_found(self):
+        invalid_data = self.valid_opportunity_data.copy()
+        invalid_data["qr_data"] = f"Volunteer-UUID:{uuid.uuid4()}"
+
+        response = self.client.post(self.url, invalid_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_mark_attendance_invalid_event_type(self):
+        invalid_data = self.valid_opportunity_data.copy()
+        invalid_data["event_type"] = "invalid_type"
+
+        response = self.client.post(self.url, invalid_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_mark_attendance_missing_registration(self):
+        # Delete the registration first
+        self.opportunity_registration.delete()
+
+        response = self.client.post(self.url, self.valid_opportunity_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_mark_attendance_already_marked(self):
+        # Mark attendance first
+        self.opportunity_registration.attendance = True
+        self.opportunity_registration.attendance_time = timezone.now()
+        self.opportunity_registration.save()
+
+        response = self.client.post(self.url, self.valid_opportunity_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_mark_attendance_missing_required_fields(self):
+        # Test with missing qr_data
+        invalid_data = {"event_type": "opportunity", "event_id": self.opportunity.id}
+        response = self.client.post(self.url, invalid_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("apps.profile.models.Volunteer.generate_qr_code")
+    def test_volunteer_qr_code_generation(self, mock_generate_qr):
+        """Test that QR code generation is properly mocked"""
+        # Set up the mock
+        mock_generate_qr.return_value = None  # or whatever your generate_qr_code should return
+
+        # Create a new volunteer
+        new_user = User.objects.create_user(
+            username="newvolunteer",
+            email="newvolunteer@test.com",
+            password="testpass123",
+            user_type=UserType.VOLUNTEERS,
+        )
+
+        new_volunteer = Volunteer.objects.create(user=new_user, volunteer_uuid=uuid.uuid4())
+
+        # Explicitly call generate_qr_code
+        new_volunteer.generate_qr_code()
+
+        # Verify that the mock was called
+        mock_generate_qr.assert_called_once()
+
+        # Create registration data
+        data = {
+            "qr_data": f"Volunteer-UUID:{new_volunteer.volunteer_uuid}",
+            "event_type": "opportunity",
+            "event_id": self.opportunity.id,
+        }
+
+        # Create a registration for the new volunteer
+        VolunteerRegistration.objects.create(
+            volunteer=new_volunteer, opportunity=self.opportunity
+        )
+
+        # Test the attendance marking
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class FeedbackAPITestCase(TestCase):
+    def setUp(self):
+        # Create test user and volunteer profile
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="testuser", email="test@example.com", password="testpass123"
+        )
+        self.volunteer = Volunteer.objects.create(user=self.user, volunteer_role="General")
+        self.organization = Organization.objects.create(name="Test Org", creator=self.user)
+        # Create test opportunity and workshop
+        self.opportunity = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity",
+            event_type=et.OPPORTUNITY,
+            event_status=es.UPCOMING,
+        )
+
+        self.workshop = Workshop.objects.create(
+            organizer=self.volunteer,
+            title="Test Workshop",
+            event_type=et.WORKSHOP,
+            event_status=es.UPCOMING,
+        )
+
+        # Create volunteer registrations
+        self.opp_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, opportunity=self.opportunity
+        )
+
+        self.workshop_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, workshop=self.workshop
+        )
+
+        self.url = reverse("submit-feedback")
+        self.client.force_authenticate(user=self.user)
+
+    def test_add_feedback_for_opportunity_success(self):
+        """Test successful feedback submission for an opportunity"""
+        data = {
+            "opportunity_id": self.opportunity.id,
+            "feedback_rating": 5,
+            "feedback_comment": "Great opportunity!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["message"], "Feedback added successfully.")
+
+        # Verify the feedback was saved
+        registration = VolunteerRegistration.objects.get(id=self.opp_registration.id)
+        self.assertEqual(registration.feedback_rating, 5)
+        self.assertEqual(registration.feedback_comment, "Great opportunity!")
+        self.assertTrue(registration.feedback_shared)
+
+    def test_add_feedback_for_workshop_success(self):
+        """Test successful feedback submission for a workshop"""
+        data = {
+            "workshop_id": self.workshop.id,
+            "feedback_rating": 4,
+            "feedback_comment": "Good workshop!",
+            "feedback_shared": False,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["message"], "Feedback added successfully.")
+
+    def test_feedback_without_volunteer_profile(self):
+        """Test feedback submission from user without volunteer profile"""
+        # Create new user without volunteer profile
+        user_without_profile = User.objects.create_user(
+            username="no_profile",
+            email="no_profile@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=user_without_profile)
+
+        data = {
+            "opportunity_id": self.opportunity.id,
+            "feedback_rating": 5,
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("volunteer profile", str(response.data))
+
+    def test_feedback_without_registration(self):
+        """Test feedback submission for non-existent registration"""
+        data = {
+            "opportunity_id": 99999,  # Non-existent opportunity
+            "feedback_rating": 5,
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("No matching VolunteerRegistration found", str(response.data))
+
+    def test_feedback_with_both_ids(self):
+        """Test feedback submission with both opportunity and workshop IDs"""
+        data = {
+            "opportunity_id": self.opportunity.id,
+            "workshop_id": self.workshop.id,
+            "feedback_rating": 5,
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Provide only one of opportunity_id or workshop_id", str(response.data))
+
+    def test_feedback_without_ids(self):
+        """Test feedback submission without opportunity or workshop ID"""
+        data = {
+            "feedback_rating": 5,
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "Either opportunity_id or workshop_id must be provided", str(response.data)
+        )
+
+    def test_unauthenticated_request(self):
+        """Test feedback submission without authentication"""
+        self.client.force_authenticate(user=None)
+
+        data = {
+            "opportunity_id": self.opportunity.id,
+            "feedback_rating": 5,
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_invalid_feedback_rating(self):
+        """Test feedback submission with invalid rating"""
+        data = {
+            "opportunity_id": self.opportunity.id,
+            "feedback_rating": 10,  # Assuming valid ratings are 1-5
+            "feedback_comment": "Great!",
+            "feedback_shared": True,
+        }
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class RegistrationCheckAPITestCase(TestCase):
+    def setUp(self):
+        # Create test user and volunteer profile
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="testuser", email="test@example.com", password="testpass123"
+        )
+        self.volunteer = Volunteer.objects.create(user=self.user, volunteer_role="General")
+
+        self.organization = Organization.objects.create(name="Test Org", creator=self.user)
+
+        # Create test opportunity and workshop
+        self.opportunity = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity",
+            event_type=et.OPPORTUNITY,
+            event_status=es.UPCOMING,
+        )
+
+        self.workshop = Workshop.objects.create(
+            organizer=self.volunteer,
+            title="Test Workshop",
+            event_type=et.WORKSHOP,
+            event_status=es.UPCOMING,
+        )
+
+        # Create volunteer registrations
+        self.opp_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, opportunity=self.opportunity
+        )
+
+        self.workshop_registration = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, workshop=self.workshop
+        )
+
+        self.url = reverse("check-registration")
+        self.client.force_authenticate(user=self.user)
+
+    def test_check_opportunity_registration_success(self):
+        """Test successful registration check for an opportunity"""
+        data = {"opportunity_id": self.opportunity.id}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["registered"])
+
+    def test_check_workshop_registration_success(self):
+        """Test successful registration check for a workshop"""
+        data = {"workshop_id": self.workshop.id}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["registered"])
+
+    def test_check_without_volunteer_profile(self):
+        """Test registration check from user without volunteer profile"""
+        # Create new user without volunteer profile
+        user_without_profile = User.objects.create_user(
+            username="user_without_profile",
+            email="no_profile@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=user_without_profile)
+
+        data = {"opportunity_id": self.opportunity.id}
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])
+        self.assertIn("volunteer profile", str(response.data["errors"]))
+
+    def test_check_non_existent_registration(self):
+        """Test registration check for non-existent registration"""
+        data = {"opportunity_id": 99999}  # Non-existent opportunity
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])
+        self.assertIn("not registered for this event", str(response.data["errors"]))
+
+    def test_check_with_both_ids(self):
+        """Test registration check with both opportunity and workshop IDs"""
+        data = {"opportunity_id": self.opportunity.id, "workshop_id": self.workshop.id}
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])
+        self.assertIn(
+            "Provide only one of workshop_id or opportunity_id",
+            str(response.data["errors"]),
+        )
+
+    def test_check_without_ids(self):
+        """Test registration check without opportunity or workshop ID"""
+        data = {}
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])
+        self.assertIn(
+            "Either workshop_id or opportunity_id must be provided",
+            str(response.data["errors"]),
+        )
+
+    def test_unauthenticated_request(self):
+        """Test registration check without authentication"""
+        self.client.force_authenticate(user=None)
+
+        data = {"opportunity_id": self.opportunity.id}
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_check_different_volunteer_registration(self):
+        """Test registration check for a different volunteer's registration"""
+        # Create another user and volunteer
+        other_user = User.objects.create_user(
+            username="otheruser", email="other@example.com", password="testpass123"
+        )
+        other_volunteer = Volunteer.objects.create(  # noqa
+            user=other_user, volunteer_role="General"
+        )  # noqa
+        self.client.force_authenticate(user=other_user)
+
+        data = {"opportunity_id": self.opportunity.id}
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])
+        self.assertIn("not registered for this event", str(response.data["errors"]))
+
+    def test_invalid_id_format(self):
+        """Test registration check with invalid ID format"""
+        data = {"opportunity_id": "invalid"}  # String instead of integer
+
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["registered"])

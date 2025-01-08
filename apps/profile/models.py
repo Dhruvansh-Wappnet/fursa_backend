@@ -9,10 +9,12 @@ from django.core.files.base import ContentFile
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from .constants import FeedbackRating
 from .constants import Gender
 from apps.achievement.models import Achievement
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
+from apps.base.utils import get_certificate_path
 from apps.base.utils import get_volunteer_qr_code_path
 from apps.collaboration.models import Role
 from apps.event.models import Opportunity
@@ -111,6 +113,23 @@ class VolunteerRegistration(BaseModel):
 
     attendance = models.BooleanField(default=False)
     attendance_time = models.DateTimeField(null=True, blank=True)
+
+    certificate = models.FileField(
+        upload_to=get_certificate_path,
+        null=True,
+        blank=True,
+    )
+    is_certificate = models.BooleanField(default=False)
+
+    feedback_rating = models.IntegerField(
+        choices=FeedbackRating.choices,
+        null=True,
+        blank=True,
+    )
+    feedback_comment = models.TextField(null=True, blank=True)
+    feedback_shared = models.BooleanField(
+        default=False
+    )  # Whether the feedback is shared publicly
 
     # class Meta:
     #     constraints = [
