@@ -10,6 +10,7 @@ from .views import MarkAttendanceAPIView
 from .views import RegistrationCheckAPIView
 from .views import TotalVolunteerHoursByDateRangeAPIView
 from .views import VolunteerDetailsAPIView
+from .views import VolunteerEventsAPIView
 from .views import VolunteerRegistrationViewSet
 from .views import VolunteerStatsViewSet
 from .views import VolunteerViewSet
@@ -49,4 +50,9 @@ urlpatterns = [
         name="check-registration",
     ),
     path("generate-qr-code/", GenerateQRCodeAPIView.as_view(), name="generate_qr_code"),
+    path(
+        "volunteer-events/",
+        VolunteerEventsAPIView.as_view(),
+        name="volunteer-events",
+    ),
 ]

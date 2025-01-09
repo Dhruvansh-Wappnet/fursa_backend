@@ -628,3 +628,113 @@ class OrganizationHoursAPITestCase(APITestCase):
         self.assertEqual(response.data["page_number"], 1)
         self.assertEqual(response.data["count"], 7)  # 2 original + 5 new organizations
         self.assertEqual(response.data["page_count"], 7)
+
+
+class OrganizationEventsAPIViewTestCase(APITestCase):
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            username="testuser", email="test@example", password="testpass"
+        )
+        self.client = APIClient()
+
+        self.client.force_authenticate(user=self.user)
+
+        # Setup: Create an Organization
+        self.organization = Organization.objects.create(
+            name="Test Organization", creator=self.user
+        )
+
+        # Create Opportunities linked to this Organization
+        self.opportunity1 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity 1",
+            start_datetime="2025-01-01T00:00:00Z",
+            end_datetime="2025-01-10T00:00:00Z",
+        )
+        self.opportunity2 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity 2",
+            start_datetime="2025-01-05T00:00:00Z",
+            end_datetime="2025-01-15T00:00:00Z",
+        )
+        self.opportunity3 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Special Event",
+            start_datetime="2025-02-01T00:00:00Z",
+            end_datetime="2025-02-10T00:00:00Z",
+        )
+
+        # Define the URL for the endpoint
+        self.url = reverse("organization-events", args=[self.organization.id])
+
+    def test_get_organization_events(self):
+        """Test the retrieval of events for a specific organization"""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 3)
+
+    def test_organization_not_found(self):
+        """Test when the organization does not exist"""
+        invalid_url = reverse("organization-events", args=[999])
+        response = self.client.get(invalid_url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data, {"error": "Organization not found"})
+
+    def test_start_date_filter(self):
+        """Test filtering by start_date"""
+        response = self.client.get(self.url, {"start_date": "2025-01-05"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_end_date_filter(self):
+        """Test filtering by end_date"""
+        response = self.client.get(self.url, {"end_date": "2025-01-10"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_date_range_filter(self):
+        """Test filtering by both start_date and end_date"""
+        response = self.client.get(
+            self.url, {"start_date": "2025-01-01", "end_date": "2025-01-10"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_search_filter(self):
+        """Test filtering by opportunity title"""
+        response = self.client.get(self.url, {"search": "Special"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_combined_filters(self):
+        """Test combining date and search filters"""
+        response = self.client.get(
+            self.url,
+            {"start_date": "2025-01-01", "end_date": "2025-01-15", "search": "Test"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_invalid_start_date_format(self):
+        """Test invalid date format"""
+        response = self.client.get(self.url, {"start_date": "01-01-2025"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_invalid_end_date_format(self):
+        """Test invalid date format"""
+        response = self.client.get(self.url, {"end_date": "01-01-2025"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagination_with_no_results(self):
+        """Test pagination when no events match the filter"""
+        response = self.client.get(self.url, {"start_date": "2026-01-01"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 0)
+
+    def test_pagination_empty_results(self):
+        """Test pagination when no opportunities exist for the organization"""
+        empty_org = Organization.objects.create(name="Empty Organization")
+        empty_url = reverse("organization-events", args=[empty_org.id])
+        response = self.client.get(empty_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 0)

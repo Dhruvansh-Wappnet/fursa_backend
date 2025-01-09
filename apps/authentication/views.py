@@ -19,7 +19,6 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
-from apps.authentication.serializers import ProfilePictureSerializer
 from apps.authentication.serializers import ResendOtpSerializer
 from apps.authentication.serializers import UserProfileSerializer
 from apps.authentication.serializers import UserSerializer
@@ -235,23 +234,6 @@ class VerifyOtpApiView(APIView):
             },
             status=status.HTTP_200_OK,
         )
-
-
-class ProfilePictureUpdateViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for updating the profile picture of the authenticated user.
-    """
-
-    serializer_class = ProfilePictureSerializer
-    parser_classes = (MultiPartParser,)
-    http_method_names = ["get", "patch"]
-    lookup_field = "id"
-
-    def get_queryset(self):
-        """
-        Return the authenticated user's instance as a queryset.
-        """
-        return User.objects.filter(id=self.request.user.id)
 
 
 class UserProfileViewSet(viewsets.ModelViewSet):

@@ -14,8 +14,10 @@ from rest_framework.filters import SearchFilter
 from rest_framework.parsers import FormParser
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .constants import EventStatus as es
+from .constants import EventType as et
 from .models import Opportunity
 from .models import Workshop
 from .models import WorkshopInstructor
@@ -329,3 +331,83 @@ class WorkshopInstructorViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save()
+
+
+class EventListView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        operation_description=(
+            "Retrieve a list of events, "
+            "optionally filtered by the `event_type` query parameter."
+        ),
+        manual_parameters=[
+            openapi.Parameter(
+                "event_type",
+                openapi.IN_QUERY,
+                description="Filter events by type (opportunity or workshop).",
+                type=openapi.TYPE_STRING,
+                enum=["opportunity", "workshop"],
+            ),
+        ],
+    )
+    def get(self, request):
+        # Fetch event_type filter if present
+        event_type = request.query_params.get("event_type", None)
+
+        # Fetch all opportunities and workshops
+        opportunities = Opportunity.objects.filter(is_published=True).distinct()
+        workshops = Workshop.objects.filter(is_published=True).distinct()
+
+        # Apply filter for event_type if present
+        if event_type == et.OPPORTUNITY:
+            workshops = []  # No workshops, only opportunities
+        elif event_type == et.WORKSHOP:
+            opportunities = []  # No opportunities, only workshops
+
+        # Serialize data
+        opportunity_data = OpportunitySerializer(opportunities, many=True).data
+        workshop_data = WorkshopSerializer(workshops, many=True).data
+
+        # Combine both types of events into a single list with type identifier
+        combined_events = []
+
+        for opportunity in opportunity_data:
+            combined_events.append(
+                {
+                    "type": "opportunity",
+                    "data": opportunity,
+                    "start_datetime": opportunity["start_datetime"],
+                    "end_datetime": opportunity["end_datetime"],
+                    "created_at": opportunity[
+                        "created_at"
+                    ],  # Assuming you want to order by created_at
+                }
+            )
+
+        for workshop in workshop_data:
+            combined_events.append(
+                {
+                    "type": "workshop",
+                    "data": workshop,
+                    "start_datetime": workshop["start_datetime"],
+                    "end_datetime": workshop["end_datetime"],
+                    "created_at": workshop[
+                        "created_at"
+                    ],  # Assuming you want to order by created_at
+                }
+            )
+
+        # Sort combined events by start_datetime in descending order
+        combined_events.sort(
+            key=lambda x: (x["start_datetime"], x["created_at"]), reverse=True
+        )
+
+        # Initialize paginator
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(combined_events, request)
+
+        if page is not None:
+            return paginator.get_paginated_response(page)
+
+        return Response([])

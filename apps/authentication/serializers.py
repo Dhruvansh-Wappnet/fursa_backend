@@ -407,12 +407,6 @@ class ResendOtpSerializer(serializers.Serializer):
         send_account_activate_mail(user)
 
 
-class ProfilePictureSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ["profile_picture"]
-
-
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -424,4 +418,4 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "identity_verified",
             "profile_picture",
         ]
-        read_only_fields = ["user_type", "identity_verified"]
+        read_only_fields = ["id", "user_type", "identity_verified"]

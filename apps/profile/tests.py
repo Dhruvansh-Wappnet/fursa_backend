@@ -1102,3 +1102,136 @@ class RegistrationCheckAPITestCase(TestCase):
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(response.data["registered"])
+
+
+class VolunteerEventsAPIViewTestCase(APITestCase):
+    def setUp(self):
+        # Create a user and a volunteer profile
+        self.user = User.objects.create_user(username="volunteer", password="testpassword")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        self.volunteer = Volunteer.objects.create(user=self.user)
+
+        self.organization = Organization.objects.create(name="Test Org", creator=self.user)
+
+        # Create sample opportunities and workshops
+        self.opportunity1 = Opportunity.objects.create(
+            title="Opportunity 1",
+            start_datetime="2025-02-01T09:00:00",
+            end_datetime="2025-02-01T12:00:00",
+            organizer=self.organization,
+        )
+        self.opportunity2 = Opportunity.objects.create(
+            title="Opportunity 2",
+            start_datetime="2025-02-05T09:00:00",
+            end_datetime="2025-02-05T12:00:00",
+            organizer=self.organization,
+        )
+        self.workshop1 = Workshop.objects.create(
+            title="Workshop 1",
+            start_datetime="2025-02-02T09:00:00",
+            end_datetime="2025-02-02T12:00:00",
+            organizer=self.volunteer,
+        )
+        self.workshop2 = Workshop.objects.create(
+            title="Workshop 2",
+            start_datetime="2025-02-06T09:00:00",
+            end_datetime="2025-02-06T12:00:00",
+            organizer=self.volunteer,
+        )
+        self.volunteer_registration1 = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, opportunity=self.opportunity1
+        )
+        self.volunteer_registration2 = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, opportunity=self.opportunity2
+        )
+        self.volunteer_registration3 = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, workshop=self.workshop1
+        )
+        self.volunteer_registration4 = VolunteerRegistration.objects.create(
+            volunteer=self.volunteer, workshop=self.workshop2
+        )
+
+        self.url = reverse("volunteer-events")
+
+    def test_successful_get_events(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("workshops", response.data["results"])
+        self.assertIn("opportunities", response.data["results"])
+        self.assertEqual(len(response.data["results"]["workshops"]), 2)
+        self.assertEqual(len(response.data["results"]["opportunities"]), 2)
+
+    def test_invalid_start_date_format(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"start_date": "01-02-2025"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"],
+            "Invalid start_date format. Expected format: YYYY-MM-DD",
+        )
+
+    def test_invalid_end_date_format(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"end_date": "05-02-2025"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"],
+            "Invalid start_date format. Expected format: YYYY-MM-DD",
+        )
+
+    def test_filter_by_start_date(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"start_date": "2025-02-02"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]["opportunities"]), 1)
+        self.assertEqual(len(response.data["results"]["workshops"]), 2)
+
+    def test_filter_by_end_date(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"end_date": "2025-02-05"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]["opportunities"]), 2)
+        self.assertEqual(len(response.data["results"]["workshops"]), 1)
+
+    def test_search_by_title(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"search": "Opportunity"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]["opportunities"]), 2)
+        self.assertEqual(len(response.data["results"]["workshops"]), 0)
+
+    def test_no_events_found(self):
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url, {"search": "Non-existent event"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"]["opportunities"], [])
+        self.assertEqual(response.data["results"]["workshops"], [])
+
+    def test_volunteer_not_found(self):
+        # Test case when volunteer profile is not found
+        self.user.volunteer_profile = None  # Simulate volunteer not existing
+        self.user.save()
+
+        # self.client.login(username="volunteer", password="testpassword")
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["detail"], "Volunteer not found.")

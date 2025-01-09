@@ -60,6 +60,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "publish_datetime",
             "high_visibility",
             "opportunity_images",
+            "created_at",
         ]
 
     def to_representation(self, instance):
@@ -197,6 +198,7 @@ class WorkshopSerializer(serializers.ModelSerializer):
             "event_type",
             "start_datetime",
             "end_datetime",
+            "created_at",
         ]
 
     def to_representation(self, instance):
@@ -211,8 +213,8 @@ class WorkshopSerializer(serializers.ModelSerializer):
         organizer = instance.organizer
         if organizer:
             # Serialize the 'organizer' field using OrganizationSerializer
-            organization_serializer = VolunteerSerializer(organizer)
-            representation["organizer"] = organization_serializer.data
+            volunteer_serializer = VolunteerSerializer(organizer)
+            representation["organizer"] = volunteer_serializer.data
 
         # Add the full details of the tags
         tags = instance.tags.all()  # Retrieve all related tags

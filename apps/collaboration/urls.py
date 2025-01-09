@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import OrganizationEventsAPIView
 from .views import OrganizationHoursAPIView
 from .views import OrganizationViewSet
 from .views import RoleViewSet
@@ -23,5 +24,10 @@ urlpatterns = [
         "organization-hours/",
         OrganizationHoursAPIView.as_view(),
         name="organization-hours",
+    ),
+    path(
+        "organization/<str:organization_id>/events/",
+        OrganizationEventsAPIView.as_view(),
+        name="organization-events",
     ),
 ]

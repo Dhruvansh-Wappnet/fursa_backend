@@ -10,7 +10,9 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
+from rest_framework.test import APITestCase
 
+from .constants import UserType as ut
 from .models import CustomUser
 from .models import OTPVerification
 from .models import TokenVerification
@@ -593,3 +595,75 @@ class AuthenticationTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(new_password))
+
+
+class UserProfileViewSetTestCase(APITestCase):
+    def setUp(self):
+        # Create a test user
+        self.user = CustomUser.objects.create_user(
+            email="testuser@example.com",
+            username="testuser",
+            password="password123",
+            phone_number="1234567890",
+            user_type=ut.PUBLIC_USERS,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.profile_url = reverse("user-profile-detail", kwargs={"id": self.user.id})
+
+    def test_get_user_profile(self):
+        """Test retrieving the authenticated user's profile."""
+        response = self.client.get(self.profile_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["email"], self.user.email)
+        self.assertEqual(response.data["phone_number"], self.user.phone_number)
+        self.assertEqual(response.data["user_type"], self.user.user_type)
+
+    def test_update_user_profile(self):
+        """Test updating the user's profile."""
+        payload = {
+            "phone_number": "0987654321",
+        }
+        response = self.client.patch(self.profile_url, payload)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.phone_number, payload["phone_number"])
+
+    # @patch("django.core.files.storage.default_storage.save")
+    # def test_update_profile_picture(self, mock_save):
+    #     # Mocking the storage save method
+    #     mock_save.return_value = "mocked/path/to/image.jpg"
+
+    #     # Creating a mock image file
+    #     mock_image = SimpleUploadedFile(
+    #         name="test_image.jpg",
+    #         content=b"test_image_content",
+    #         content_type="image/jpeg",
+    #     )
+
+    #     response = self.client.patch(
+    #         reverse("user-profile-detail", kwargs={"pk": self.user.pk}),
+    #         data={"profile_picture": mock_image},
+    #         format="multipart",
+    #     )
+
+    #     print(f"Response status code: {response.status_code}")
+    #     print(f"Response content: {response.content}")
+
+    def test_read_only_fields(self):
+        """Test that read-only fields cannot be updated."""
+        payload = {
+            "identity_verified": True,
+            "user_type": "Admin",
+        }
+        response = self.client.patch(self.profile_url, payload)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.identity_verified)  # Should remain unchanged
+        self.assertEqual(self.user.user_type, ut.PUBLIC_USERS)  # Should remain unchanged
+
+    def test_unauthorized_access(self):
+        """Test accessing the API without authentication."""
+        self.client.force_authenticate(user=None)
+        response = self.client.get(self.profile_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)

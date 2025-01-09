@@ -16,6 +16,7 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework import serializers
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
@@ -32,6 +33,8 @@ from apps.event.constants import EventStatus as es
 from apps.event.constants import EventType
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
+from apps.event.serializers import OpportunitySerializer
+from apps.event.serializers import WorkshopSerializer
 from apps.profile.serializers import VolunteerRegistrationSerializer
 
 
@@ -739,3 +742,133 @@ class GenerateQRCodeAPIView(APIView):
                 {"error": "Volunteer profile not found for the user."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+
+class VolunteerEventsAPIView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "search",
+                openapi.IN_QUERY,
+                description="Search by opportunity/workshop title",
+                type=openapi.TYPE_STRING,
+            ),
+        ]
+    )
+    def get(self, request):
+        try:
+            volunteer = Volunteer.objects.get(id=request.user.volunteer_profile.id)
+        except Volunteer.DoesNotExist:
+            raise NotFound("Volunteer not found.")
+
+        # Date filter parameters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+
+        # Get search filter if present
+        search = request.query_params.get("search", None)
+
+        # Base query for workshops and opportunities
+        opportunities = Opportunity.objects.filter(
+            Q(volunteer_registrations__volunteer=volunteer)
+        ).distinct()
+
+        workshops = Workshop.objects.filter(
+            Q(volunteer_registrations__volunteer=volunteer) | Q(organizer=volunteer)
+        ).distinct()
+
+        # Apply date filters if provided
+        if start_date:
+            try:
+                start_datetime = datetime.strptime(start_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(start_datetime__date__gte=start_datetime)
+                workshops = workshops.filter(start_datetime__date__gte=start_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid start_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        if end_date:
+            try:
+                end_datetime = datetime.strptime(end_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(end_datetime__date__lte=end_datetime)
+                workshops = workshops.filter(end_datetime__date__lte=end_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid start_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Apply search filter if present
+        if search:
+            opportunities = opportunities.filter(title__icontains=search)
+            workshops = workshops.filter(title__icontains=search)
+
+        # Serialize data
+        opportunity_data = OpportunitySerializer(opportunities, many=True).data
+        workshop_data = WorkshopSerializer(workshops, many=True).data
+
+        # Combine both types of events into a single list with type identifier
+        combined_events = []
+
+        for opportunity in opportunity_data:
+            combined_events.append(
+                {
+                    "type": "opportunity",
+                    "data": opportunity,
+                    "start_datetime": opportunity["start_datetime"],
+                    "end_datetime": opportunity["end_datetime"],
+                }
+            )
+
+        for workshop in workshop_data:
+            combined_events.append(
+                {
+                    "type": "workshop",
+                    "data": workshop,
+                    "start_datetime": workshop["start_datetime"],
+                    "end_datetime": workshop["end_datetime"],
+                }
+            )
+
+        # Sort combined events by start_datetime
+        combined_events.sort(key=lambda x: x["start_datetime"])
+
+        # Initialize paginator
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(combined_events, request)
+
+        if page is not None:
+            # Split the paginated data back into opportunities and workshops
+            paginated_opportunities = []
+            paginated_workshops = []
+
+            for event in page:
+                if event["type"] == "opportunity":
+                    paginated_opportunities.append(event["data"])
+                else:
+                    paginated_workshops.append(event["data"])
+
+            return paginator.get_paginated_response(
+                {
+                    "opportunities": paginated_opportunities,
+                    "workshops": paginated_workshops,
+                }
+            )
+
+        return Response({"opportunities": [], "workshops": []})

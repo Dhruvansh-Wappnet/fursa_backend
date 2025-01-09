@@ -19,4 +19,5 @@ router.register(
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("events/", views.EventListView.as_view(), name="event-list"),
 ]

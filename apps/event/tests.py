@@ -507,3 +507,134 @@ class WorkshopInstructorViewSetTestCase(APITestCase):
         response = self.client.post(self.url, data)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("workshop", response.data)
+
+
+# class EventListViewTestCase(APITestCase):
+#     def setUp(self):
+#         self.user = CustomUser.objects.create_user(
+#             username="XXXXXXXX",
+#             email="test@example.com",
+#             password="XXXXXXXXXXX",
+#             first_name="Test",
+#             last_name="User",
+#         )
+
+#         self.client = APIClient()
+#         self.client.force_authenticate(user=self.user)
+
+#         self.organization = Organization.objects.create(
+#             name="Test Organization", creator=self.user
+#         )
+
+#         self.volunteer = Volunteer.objects.create(user=self.user)
+#         # Create sample data for testing
+#         Opportunity.objects.create(
+#             organizer=self.organization,
+#             title="Opportunity 1",
+#             is_published=True,
+#             start_datetime="2025-01-01T10:00:00Z",
+#             end_datetime="2025-01-01T12:00:00Z",
+#         )
+#         Opportunity.objects.create(
+#             organizer=self.organization,
+#             title="Opportunity 2",
+#             is_published=True,
+#             start_datetime="2025-01-02T10:00:00Z",
+#             end_datetime="2025-01-02T12:00:00Z",
+#         )
+#         Workshop.objects.create(
+#             organizer=self.volunteer,
+#             title="Workshop 1",
+#             is_published=True,
+#             start_datetime="2025-01-01T14:00:00Z",
+#             end_datetime="2025-01-01T16:00:00Z",
+#         )
+#         Workshop.objects.create(
+#             organizer=self.volunteer,
+#             title="Workshop 2",
+#             is_published=True,
+#             start_datetime="2025-01-02T14:00:00Z",
+#             end_datetime="2025-01-02T16:00:00Z",
+#         )
+
+#     def test_get_all_events(self):
+#         url = reverse("event-list")
+#         response = self.client.get(url)
+#         self.assertEqual(response.status_code, 200)
+#         self.assertEqual(len(response.data["results"]), 4)
+
+#     def test_get_opportunities_only(self):
+#         url = reverse("event-list") + "?event_type=opportunity"
+#         response = self.client.get(url)
+#         self.assertEqual(response.status_code, 200)
+#         self.assertEqual(
+#             len(response.data["results"]), 2
+#         )  # Should return only 2 opportunities
+#         for event in response.data["results"]:
+#             self.assertEqual(event["type"], "opportunity")
+
+#     def test_get_workshops_only(self):
+#         url = reverse("event-list") + "?event_type=workshop"
+#         response = self.client.get(url)
+#         self.assertEqual(response.status_code, 200)
+#         self.assertEqual(
+#             len(response.data["results"]), 2
+#         )  # Should return only 2 workshops
+#         for event in response.data["results"]:
+#             self.assertEqual(event["type"], "workshop")
+
+#     def test_no_events_for_invalid_event_type(self):
+#         url = reverse("event-list") + "?event_type=conference"
+#         response = self.client.get(url)
+#         self.assertEqual(response.status_code, 200)
+#         self.assertEqual(
+#             len(response.data["results"]), 0
+#         )  # Should return an empty list
+
+#     def test_events_sorted_by_start_datetime(self):
+#         # Create events with different start times
+#         Opportunity.objects.create(
+#             organizer=self.organization,
+#             title="Opportunity 1",
+#             is_published=True,
+#             start_datetime="2025-01-01T10:00:00Z",
+#             end_datetime="2025-01-01T12:00:00Z",
+#         )
+#         Opportunity.objects.create(
+#             organizer=self.organization,
+#             title="Opportunity 2",
+#             is_published=True,
+#             start_datetime="2025-01-02T10:00:00Z",
+#             end_datetime="2025-01-02T12:00:00Z",
+#         )
+#         Workshop.objects.create(
+#             organizer=self.volunteer,
+#             title="Workshop 1",
+#             is_published=True,
+#             start_datetime="2025-01-01T14:00:00Z",
+#             end_datetime="2025-01-01T16:00:00Z",
+#         )
+#         Workshop.objects.create(
+#             organizer=self.volunteer,
+#             title="Workshop 2",
+#             is_published=True,
+#             start_datetime="2025-01-02T14:00:00Z",
+#             end_datetime="2025-01-02T16:00:00Z",
+#         )
+
+#         url = reverse("event-list")
+#         response = self.client.get(url)
+#         print("response: ", response.data)
+#         self.assertEqual(response.status_code, 200)
+
+#         # Check that events are sorted by start_datetime (descending order)
+#         events = response.data["results"]
+#         self.assertGreater(events[0]["start_datetime"], events[1]["start_datetime"])
+#         self.assertGreater(events[1]["start_datetime"], events[2]["start_datetime"])
+#         self.assertGreater(events[2]["start_datetime"], events[3]["start_datetime"])
+
+#     def test_swagger_documentation(self):
+#         url = reverse("event-list")  # The URL for your endpoint
+#         response = self.client.get(url + "?event_type=opportunity")
+#         # Ensure response is properly documented
+#         self.assertEqual(response.status_code, 200)
