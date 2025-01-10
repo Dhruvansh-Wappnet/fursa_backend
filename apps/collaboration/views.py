@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from django.db.models import Count
 from django.db.models import Sum
 from django.utils.dateparse import parse_date
@@ -20,6 +22,7 @@ from .serializers import RoleSerializer
 from .serializers import TaskSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.event.models import Opportunity
+from apps.event.serializers import OpportunitySerializer
 
 
 class OrganizationViewSet(ModelViewSet):
@@ -229,3 +232,87 @@ class OrganizationHoursAPIView(APIView):
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+
+class OrganizationEventsAPIView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "search",
+                openapi.IN_QUERY,
+                description="Search by opportunity title",
+                type=openapi.TYPE_STRING,
+            ),
+        ]
+    )
+    def get(self, request, organization_id):
+        try:
+            organization = Organization.objects.get(id=organization_id)
+        except Organization.DoesNotExist:
+            return Response(
+                {"error": "Organization not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Date filter parameters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+
+        # Get search filter if present
+        search = request.query_params.get("search", None)
+
+        # Base query for workshops and opportunities
+        opportunities = Opportunity.objects.filter(organizer=organization).distinct()
+
+        # Apply date filters if provided
+        if start_date:
+            try:
+                start_datetime = datetime.strptime(start_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(start_datetime__date__gte=start_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid start_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        if end_date:
+            try:
+                end_datetime = datetime.strptime(end_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(end_datetime__date__lte=end_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid end_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Apply search filter if present
+        if search:
+            opportunities = opportunities.filter(title__icontains=search)
+
+        # Initialize paginator
+        paginator = self.pagination_class()
+
+        # Paginate queryset
+        paginated_opportunities = paginator.paginate_queryset(opportunities, request)
+
+        # Serialize paginated queryset
+        serialized_opportunities = OpportunitySerializer(
+            paginated_opportunities, many=True
+        ).data
+
+        # Return paginated response
+        return paginator.get_paginated_response(serialized_opportunities)

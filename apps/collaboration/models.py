@@ -56,7 +56,7 @@ class Task(models.Model):
     description = models.TextField(null=True, blank=True)
     deadline = models.DateTimeField(null=True, blank=True)
     task_status = models.CharField(
-        max_length=20, choices=StatusChoices.choices, default=StatusChoices.TODO
+        max_length=20, choices=StatusChoices.choices, default=StatusChoices.TO_DO
     )
     task_priority = models.CharField(
         max_length=20, choices=PriorityChoices.choices, default=PriorityChoices.LOW

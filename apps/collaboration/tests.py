@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timedelta
+
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.timezone import make_aware
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
+from .constants import PriorityChoices as pc
+from .constants import StatusChoices as sc
 from .models import Role
 from .models import Task
+from apps.authentication.constants import UserType
 from apps.authentication.models import CustomUser
 from apps.collaboration.constants import OrgType
 from apps.collaboration.models import Organization
+from apps.event.models import Opportunity
 
 
 class BaseTestCase(APITestCase):
@@ -205,8 +214,8 @@ class TaskViewSetTest(BaseTestCase):
         self.task_data = {
             "title": "Test Task",
             "description": "This is a test task.",
-            "task_status": "TODO",
-            "task_priority": "LOW",
+            "task_status": sc.TO_DO,
+            "task_priority": pc.LOW,
         }
         self.task = Task.objects.create(**self.task_data)
         self.url = reverse("task-list")  # URL for the task list endpoint
@@ -218,8 +227,8 @@ class TaskViewSetTest(BaseTestCase):
         data = {
             "title": "New Task",
             "description": "This is a new task.",
-            "task_status": "TODO",
-            "task_priority": "LOW",
+            "task_status": sc.TO_DO,
+            "task_priority": pc.LOW,
         }
         response = self.client.post(self.url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -258,8 +267,8 @@ class TaskViewSetTest(BaseTestCase):
         updated_data = {
             "title": "Updated Task Title",
             "description": "Updated description for the task.",
-            "task_status": "IN_PROGRESS",
-            "task_priority": "MEDIUM",
+            "task_status": sc.IN_PROGRESS,
+            "task_priority": pc.MEDIUM,
         }
         response = self.client.put(task_url, updated_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -274,13 +283,13 @@ class TaskViewSetTest(BaseTestCase):
         Ensure we can partially update an existing task.
         """
         task_url = reverse("task-detail", args=[self.task.id])
-        updated_data = {"task_priority": "HIGH"}
+        updated_data = {"task_priority": pc.HIGH}
         response = self.client.patch(task_url, updated_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
         # Ensure the task was partially updated in the database
         self.task.refresh_from_db()
-        self.assertEqual(self.task.task_priority, "HIGH")
+        self.assertEqual(self.task.task_priority, pc.HIGH)
 
     def test_delete_task(self):
         """
@@ -370,3 +379,362 @@ class TaskViewSetTest(BaseTestCase):
         response = self.client.patch(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(response.data["error"], "Some roles not found.")
+
+
+class OrganizationHoursAPITestCase(APITestCase):
+    def setUp(self):
+        # Create test user
+        self.user = CustomUser.objects.create_user(
+            username="testuser",
+            email="test@example.com",
+            password="testpass123",
+            user_type=UserType.ORGANIZATIONS,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        # Create test organizations
+        self.org1 = Organization.objects.create(
+            name="Test Org 1",
+            org_type=OrgType.CORPORATE,
+            creator=self.user,
+            email="org1@test.com",
+        )
+
+        self.org2 = Organization.objects.create(
+            name="Test Org 2",
+            org_type=OrgType.CORPORATE,
+            creator=self.user,
+            email="org2@test.com",
+        )
+
+        # Current year
+        self.current_year = timezone.now().year
+
+        # Create opportunities with different volunteering times
+        self.opportunity1 = Opportunity.objects.create(
+            title="Opportunity 1",
+            organizer=self.org1,
+            start_datetime=make_aware(datetime(self.current_year, 1, 1)),
+            end_datetime=make_aware(datetime(self.current_year, 1, 2)),
+            volunteering_time=timedelta(hours=5),
+        )
+
+        self.opportunity2 = Opportunity.objects.create(
+            title="Opportunity 2",
+            organizer=self.org1,
+            start_datetime=make_aware(datetime(self.current_year, 2, 1)),
+            end_datetime=make_aware(datetime(self.current_year, 2, 2)),
+            volunteering_time=timedelta(hours=3),
+        )
+
+        self.opportunity3 = Opportunity.objects.create(
+            title="Opportunity 3",
+            organizer=self.org2,
+            start_datetime=make_aware(datetime(self.current_year, 3, 1)),
+            end_datetime=make_aware(datetime(self.current_year, 3, 2)),
+            volunteering_time=timedelta(hours=4),
+        )
+
+        # Previous year opportunity
+        self.past_opportunity = Opportunity.objects.create(
+            title="Past Opportunity",
+            organizer=self.org1,
+            start_datetime=make_aware(datetime(self.current_year - 1, 1, 1)),
+            end_datetime=make_aware(datetime(self.current_year - 1, 1, 2)),
+            volunteering_time=timedelta(hours=2),
+        )
+
+        self.url = reverse("organization-hours")
+
+    def test_get_organization_hours_current_year(self):
+        """Test getting organization hours for current year without parameters"""
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data["results"]
+
+        # Org1 should be first with 8 hours total (5 + 3)
+        self.assertEqual(results[0]["organization"]["email"], "org1@test.com")
+        self.assertEqual(results[0]["total_volunteering_time"], "08:00:00")
+        self.assertEqual(results[0]["event_count"], 2)
+
+        # Org2 should be second with 4 hours
+        self.assertEqual(results[1]["organization"]["email"], "org2@test.com")
+        self.assertEqual(results[1]["total_volunteering_time"], "04:00:00")
+        self.assertEqual(results[1]["event_count"], 1)
+
+    def test_get_organization_hours_specific_year(self):
+        """Test getting organization hours for a specific year"""
+        response = self.client.get(f"{self.url}?year={self.current_year - 1}")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data["results"]
+
+        # Only past opportunity should be included
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["organization"]["email"], "org1@test.com")
+        self.assertEqual(results[0]["total_volunteering_time"], "02:00:00")
+        self.assertEqual(results[0]["event_count"], 1)
+
+    def test_get_organization_hours_date_range(self):
+        """Test getting organization hours for a specific date range"""
+        start_date = f"{self.current_year}-01-01"
+        end_date = f"{self.current_year}-02-28"
+
+        response = self.client.get(f"{self.url}?start_date={start_date}&end_date={end_date}")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data["results"]
+
+        # Should only include opportunities 1 and 2
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["organization"]["email"], "org1@test.com")
+        self.assertEqual(results[0]["total_volunteering_time"], "08:00:00")
+        self.assertEqual(results[0]["event_count"], 2)
+
+    def test_invalid_date_format(self):
+        """Test response with invalid date format"""
+        response = self.client.get(f"{self.url}?start_date=01-01-2023&end_date=02-28-2023")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Invalid date format", response.data["error"])
+
+    def test_invalid_year(self):
+        """Test response with invalid year"""
+        response = self.client.get(f"{self.url}?year=invalid")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_no_opportunities_found(self):
+        """Test response when no opportunities found for given filters"""
+        response = self.client.get(f"{self.url}?year={self.current_year + 1}")
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn("No opportunities found", response.data["error"])
+
+    def test_pagination(self):
+        """Test pagination of results with custom pagination class"""
+        # Create more organizations and opportunities to test pagination
+        for i in range(15):
+            org = Organization.objects.create(
+                name=f"Test Org {i+3}",
+                org_type=OrgType.CORPORATE,
+                creator=self.user,
+                email=f"org{i+3}@test.com",
+            )
+            Opportunity.objects.create(
+                title=f"Opportunity {i+4}",
+                organizer=org,
+                start_datetime=make_aware(datetime(self.current_year, 1, 1)),
+                end_datetime=make_aware(datetime(self.current_year, 1, 2)),
+                volunteering_time=timedelta(hours=1),
+            )
+
+        # Test first page
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["page_size"], 10)
+        self.assertEqual(response.data["page_number"], 1)
+        self.assertEqual(len(response.data["results"]), 10)
+        self.assertEqual(response.data["count"], 17)
+        self.assertEqual(response.data["page_count"], 10)
+
+        # Test second page
+        response = self.client.get(f"{self.url}?page=2")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["page_size"], 10)
+        self.assertEqual(response.data["page_number"], 2)
+        self.assertEqual(len(response.data["results"]), 7)
+        self.assertEqual(response.data["count"], 17)
+        self.assertEqual(response.data["page_count"], 7)
+
+    def test_pagination_custom_page_size(self):
+        """Test pagination with custom page size"""
+        # Create test data
+        for i in range(15):
+            org = Organization.objects.create(
+                name=f"Test Org {i+3}",
+                org_type=OrgType.CORPORATE,
+                creator=self.user,
+                email=f"org{i+3}@test.com",
+            )
+            Opportunity.objects.create(
+                title=f"Opportunity {i+4}",
+                organizer=org,
+                start_datetime=make_aware(datetime(self.current_year, 1, 1)),
+                end_datetime=make_aware(datetime(self.current_year, 1, 2)),
+                volunteering_time=timedelta(hours=1),
+            )
+
+        # Test with custom page size
+        response = self.client.get(f"{self.url}?page_size=5")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["page_size"], 5)
+        self.assertEqual(response.data["page_number"], 1)
+        self.assertEqual(len(response.data["results"]), 5)
+        self.assertEqual(response.data["count"], 17)
+        self.assertEqual(response.data["page_count"], 5)
+
+    def test_pagination_invalid_page(self):
+        """Test pagination with invalid page number"""
+        # Create some test data
+        for i in range(5):
+            org = Organization.objects.create(
+                name=f"Test Org {i+3}",
+                org_type=OrgType.CORPORATE,
+                creator=self.user,
+                email=f"org{i+3}@test.com",
+            )
+            Opportunity.objects.create(
+                title=f"Opportunity {i+4}",
+                organizer=org,
+                start_datetime=make_aware(datetime(self.current_year, 1, 1)),
+                end_datetime=make_aware(datetime(self.current_year, 1, 2)),
+                volunteering_time=timedelta(hours=1),
+            )
+
+        # Test with invalid page number
+        response = self.client.get(f"{self.url}?page=999")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 0)
+        self.assertEqual(response.data["page_size"], 10)
+        self.assertEqual(response.data["page_number"], 999)
+        self.assertEqual(response.data["page_count"], 0)
+        self.assertEqual(response.data["results"], [])
+
+    def test_pagination_max_page_size(self):
+        """Test pagination with page size exceeding max limit"""
+        # Create test data
+        for i in range(5):
+            org = Organization.objects.create(
+                name=f"Test Org {i+3}",
+                org_type=OrgType.CORPORATE,
+                creator=self.user,
+                email=f"org{i+3}@test.com",
+            )
+            Opportunity.objects.create(
+                title=f"Opportunity {i+4}",
+                organizer=org,
+                start_datetime=make_aware(datetime(self.current_year, 1, 1)),
+                end_datetime=make_aware(datetime(self.current_year, 1, 2)),
+                volunteering_time=timedelta(hours=1),
+            )
+
+        # Test with page size exceeding max_page_size
+        response = self.client.get(f"{self.url}?page_size=150")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["page_size"], 100)
+        self.assertEqual(response.data["page_number"], 1)
+        self.assertEqual(response.data["count"], 7)
+        self.assertEqual(response.data["page_count"], 7)
+
+
+class OrganizationEventsAPIViewTestCase(APITestCase):
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            username="testuser", email="test@example", password="testpass"
+        )
+        self.client = APIClient()
+
+        self.client.force_authenticate(user=self.user)
+
+        # Setup: Create an Organization
+        self.organization = Organization.objects.create(
+            name="Test Organization", creator=self.user
+        )
+
+        # Create Opportunities linked to this Organization
+        self.opportunity1 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity 1",
+            start_datetime="2025-01-01T00:00:00Z",
+            end_datetime="2025-01-10T00:00:00Z",
+        )
+        self.opportunity2 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Test Opportunity 2",
+            start_datetime="2025-01-05T00:00:00Z",
+            end_datetime="2025-01-15T00:00:00Z",
+        )
+        self.opportunity3 = Opportunity.objects.create(
+            organizer=self.organization,
+            title="Special Event",
+            start_datetime="2025-02-01T00:00:00Z",
+            end_datetime="2025-02-10T00:00:00Z",
+        )
+
+        # Define the URL for the endpoint
+        self.url = reverse("organization-events", args=[self.organization.id])
+
+    def test_get_organization_events(self):
+        """Test the retrieval of events for a specific organization"""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 3)
+
+    def test_organization_not_found(self):
+        """Test when the organization does not exist"""
+        invalid_url = reverse("organization-events", args=[999])
+        response = self.client.get(invalid_url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data, {"error": "Organization not found"})
+
+    def test_start_date_filter(self):
+        """Test filtering by start_date"""
+        response = self.client.get(self.url, {"start_date": "2025-01-05"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_end_date_filter(self):
+        """Test filtering by end_date"""
+        response = self.client.get(self.url, {"end_date": "2025-01-10"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_date_range_filter(self):
+        """Test filtering by both start_date and end_date"""
+        response = self.client.get(
+            self.url, {"start_date": "2025-01-01", "end_date": "2025-01-10"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_search_filter(self):
+        """Test filtering by opportunity title"""
+        response = self.client.get(self.url, {"search": "Special"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
+    def test_combined_filters(self):
+        """Test combining date and search filters"""
+        response = self.client.get(
+            self.url,
+            {"start_date": "2025-01-01", "end_date": "2025-01-15", "search": "Test"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 2)
+
+    def test_invalid_start_date_format(self):
+        """Test invalid date format"""
+        response = self.client.get(self.url, {"start_date": "01-01-2025"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_invalid_end_date_format(self):
+        """Test invalid date format"""
+        response = self.client.get(self.url, {"end_date": "01-01-2025"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagination_with_no_results(self):
+        """Test pagination when no events match the filter"""
+        response = self.client.get(self.url, {"start_date": "2026-01-01"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 0)
+
+    def test_pagination_empty_results(self):
+        """Test pagination when no opportunities exist for the organization"""
+        empty_org = Organization.objects.create(name="Empty Organization")
+        empty_url = reverse("organization-events", args=[empty_org.id])
+        response = self.client.get(empty_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 0)

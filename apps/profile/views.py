@@ -8,6 +8,7 @@ from django.db.models import Sum
 from django.db.models.functions import ExtractMonth
 from django.db.models.functions import ExtractYear
 from django.db.models.functions import TruncYear
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from drf_yasg import openapi
@@ -15,6 +16,7 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework import serializers
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
@@ -22,11 +24,17 @@ from rest_framework.viewsets import ModelViewSet
 from .models import Volunteer
 from .models import VolunteerRegistration
 from .models import VolunteerYearlyHour
+from .serializers import FeedbackSerializer
+from .serializers import RegistrationCheckSerializer
 from .serializers import VolunteerSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.collaboration.models import Role
+from apps.event.constants import EventStatus as es
+from apps.event.constants import EventType
 from apps.event.models import Opportunity
 from apps.event.models import Workshop
+from apps.event.serializers import OpportunitySerializer
+from apps.event.serializers import WorkshopSerializer
 from apps.profile.serializers import VolunteerRegistrationSerializer
 
 
@@ -44,6 +52,7 @@ class VolunteerRegistrationViewSet(ModelViewSet):
 
     queryset = VolunteerRegistration.objects.all()
     serializer_class = VolunteerRegistrationSerializer
+    pagination_class = CustomPageNumberPagination
 
     def perform_create(self, serializer):
         """
@@ -68,6 +77,10 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         volunteer = Volunteer.objects.get(user=self.request.user)
 
         if opportunity:
+            if opportunity.event_status != es.UPCOMING:
+                raise serializers.ValidationError(
+                    "This opportunity is not open for registration."
+                )
             if opportunity.volunteers_needed <= opportunity.volunteer_registrations.count():
                 raise serializers.ValidationError(
                     "This opportunity has reached its volunteer limit."
@@ -81,6 +94,18 @@ class VolunteerRegistrationViewSet(ModelViewSet):
                 )
 
         if workshop:
+            if workshop.event_status != es.UPCOMING:
+                raise serializers.ValidationError(
+                    "This workshop is not open for registration."
+                )
+            # Check if the volunteer is the creator of the workshop
+            if workshop.organizer == volunteer:
+                raise serializers.ValidationError("You cannot register for your own workshop.")
+
+            if workshop.max_attendees <= workshop.volunteer_registrations.count():
+                raise serializers.ValidationError(
+                    "This workshop has reached its attendee limit."
+                )
             if VolunteerRegistration.objects.filter(
                 workshop=workshop, volunteer=volunteer
             ).exists():
@@ -138,6 +163,20 @@ class VolunteerRegistrationViewSet(ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+# def validate_date_format(date_str):
+#     """
+#     Validates if the provided date string matches the format YYYY-MM-DD.
+#     Raises a ValidationError if the format is invalid.
+#     """
+#     try:
+#         # Try to parse the date with the expected format
+#         datetime.strptime(date_str, "%Y-%m-%d")
+#     except ValueError:
+#         raise ValidationError(
+#             f"Invalid date format: {date_str}. Expected format is YYYY-MM-DD."
+#         )
+
+
 class VolunteerStatsViewSet(APIView):
     """
     API View for displaying volunteer statistics.
@@ -171,8 +210,10 @@ class VolunteerStatsViewSet(APIView):
 
         # Convert the start and end dates to datetime if provided
         if start_date:
+            # validate_date_format(start_date)
             start_date = parse_date(start_date)
         if end_date:
+            # validate_date_format(end_date)
             end_date = parse_date(end_date)
 
         registration_filter = Q()
@@ -193,8 +234,6 @@ class VolunteerStatsViewSet(APIView):
             .count()
         )
 
-        print("total_volunteers: ", total_volunteers)
-
         # Total number of opportunities with date filtering
         # if start_date and end_date are provided
         opportunity_filter = {}
@@ -202,7 +241,6 @@ class VolunteerStatsViewSet(APIView):
             opportunity_filter["start_datetime__date__gte"] = start_date
         if end_date:
             opportunity_filter["end_datetime__date__lte"] = end_date
-        print("opportunity_filter: ", opportunity_filter)
 
         total_opportunities = Opportunity.objects.filter(**opportunity_filter).count()
 
@@ -435,6 +473,15 @@ class VolunteerDetailsAPIView(APIView):
         # If no year is provided, use the current year
         if not year:
             year = now().year
+        else:
+            # Ensure that the year is an integer
+            try:
+                year = int(year)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid year format. Use YYYY."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         try:
             volunteer_hours = VolunteerYearlyHour.objects.all()
@@ -504,3 +551,324 @@ class VolunteerDetailsAPIView(APIView):
                 {"error": str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class MarkAttendanceAPIView(APIView):
+    """
+    API view to mark attendance for a volunteer based on QR code scan data and event.
+    """
+
+    @swagger_auto_schema(
+        operation_description="Mark the attendance of a volunteer for a specific event",
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "qr_data": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="QR code data with volunteer UUID",
+                    default="sample-qr-code-data:12345-UUID-sample",
+                ),
+                "event_type": openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description="Type of the event ('opportunity' or 'workshop')",
+                ),
+                "event_id": openapi.Schema(
+                    type=openapi.TYPE_INTEGER,
+                    description="ID of the event the volunteer is attending",
+                ),
+            },
+        ),
+        responses={
+            200: VolunteerRegistrationSerializer,
+            400: openapi.Response("Invalid or missing data"),
+            404: openapi.Response("Volunteer or Registration not found"),
+            500: openapi.Response("Internal Server Error"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        # Extract data from the request body
+        qr_data = request.data.get("qr_data")  # QR code data containing volunteer UUID
+        event_type = request.data.get(
+            "event_type"
+        )  # Type of event ('opportunity' or 'workshop')
+        event_id = request.data.get("event_id")  # ID of the event the volunteer is attending
+
+        if not qr_data or not event_type or not event_id:
+            return Response(
+                {"detail": "Missing required fields."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Extract volunteer UUID from QR code data
+            volunteer_uuid = qr_data.split(":")[
+                1
+            ]  # Assuming the format is something like 'qr_code_data:uuid'
+
+            # Try to get the volunteer, handle case if not found
+            volunteer = Volunteer.objects.get(volunteer_uuid=volunteer_uuid)
+
+            # Find the registration for the volunteer and the event
+            registration = None
+            if event_type == EventType.OPPORTUNITY:
+                registration = VolunteerRegistration.objects.get(
+                    volunteer=volunteer, opportunity_id=event_id
+                )
+            elif event_type == EventType.WORKSHOP:
+                registration = VolunteerRegistration.objects.get(
+                    volunteer=volunteer, workshop_id=event_id
+                )
+            else:
+                return Response(
+                    {"detail": "Invalid event type."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Check if the volunteer is already marked as attended
+            if registration.attendance:
+                return Response(
+                    {"detail": "Attendance already marked."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Mark attendance
+            registration.attendance = True
+            registration.attendance_time = timezone.now()
+            registration.save()
+
+            # Serialize and return registration data
+            serializer = VolunteerRegistrationSerializer(registration)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+        except Volunteer.DoesNotExist:
+            # Volunteer not found, return a 404 response
+            return Response(
+                {"detail": "Volunteer not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        except VolunteerRegistration.DoesNotExist:
+            # Volunteer registration for the event not found, return a 404 response
+            return Response(
+                {"detail": "Registration not found for this event."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        except Exception as e:
+            # Handle any other exceptions
+            return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class FeedbackAPIView(APIView):
+    @swagger_auto_schema(
+        operation_description="Add feedback for a volunteer",
+        request_body=FeedbackSerializer,
+        responses={
+            201: openapi.Response("Feedback added successfully"),
+            400: openapi.Response("Invalid or missing data"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        # Check if the user has a volunteer_profile
+        try:
+            volunteer_id = request.user.volunteer_profile.id
+        except AttributeError:
+            raise serializers.ValidationError(
+                "The logged-in user does not have a volunteer profile."
+            )
+        data = request.data.copy()
+        data["volunteer_id"] = volunteer_id
+
+        serializer = FeedbackSerializer(data=data, context={"request": request})
+        if serializer.is_valid():
+            serializer.save()
+            return Response(
+                {"message": "Feedback added successfully."},
+                status=status.HTTP_201_CREATED,
+            )
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RegistrationCheckAPIView(APIView):
+    @swagger_auto_schema(
+        request_body=RegistrationCheckSerializer,
+        responses={
+            200: openapi.Response("Registration check result"),
+            400: openapi.Response("Invalid or missing data"),
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = RegistrationCheckSerializer(
+            data=request.data, context={"request": request}
+        )
+        if serializer.is_valid():
+            return Response({"registered": True}, status=status.HTTP_200_OK)
+        return Response(
+            {"registered": False, "errors": serializer.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class GenerateQRCodeAPIView(APIView):
+    """
+    This API checks if a volunteer already has a QR code, and if not,
+    generates a new QR code and saves it. It uses the authenticated user to find the volunteer.
+    """
+
+    def get(self, request, *args, **kwargs):
+        try:
+            # Get the authenticated user
+            user = request.user
+
+            # Find the volunteer profile associated with the user
+            volunteer = Volunteer.objects.get(user=user)
+
+            # Check if the QR code already exists
+            if volunteer.qr_code:
+                return Response(
+                    {"message": "QR code already exists."}, status=status.HTTP_200_OK
+                )
+
+            # If QR code does not exist, generate and save it
+            volunteer.generate_qr_code()
+            volunteer.save()
+
+            return Response(
+                {"message": "QR code generated and saved."},
+                status=status.HTTP_201_CREATED,
+            )
+
+        except Volunteer.DoesNotExist:
+            return Response(
+                {"error": "Volunteer profile not found for the user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+
+class VolunteerEventsAPIView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                "start_date",
+                openapi.IN_QUERY,
+                description="Start date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "end_date",
+                openapi.IN_QUERY,
+                description="End date (YYYY-MM-DD)",
+                type=openapi.TYPE_STRING,
+            ),
+            openapi.Parameter(
+                "search",
+                openapi.IN_QUERY,
+                description="Search by opportunity/workshop title",
+                type=openapi.TYPE_STRING,
+            ),
+        ]
+    )
+    def get(self, request):
+        try:
+            volunteer = Volunteer.objects.get(id=request.user.volunteer_profile.id)
+        except Volunteer.DoesNotExist:
+            raise NotFound("Volunteer not found.")
+
+        # Date filter parameters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+
+        # Get search filter if present
+        search = request.query_params.get("search", None)
+
+        # Base query for workshops and opportunities
+        opportunities = Opportunity.objects.filter(
+            Q(volunteer_registrations__volunteer=volunteer)
+        ).distinct()
+
+        workshops = Workshop.objects.filter(
+            Q(volunteer_registrations__volunteer=volunteer) | Q(organizer=volunteer)
+        ).distinct()
+
+        # Apply date filters if provided
+        if start_date:
+            try:
+                start_datetime = datetime.strptime(start_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(start_datetime__date__gte=start_datetime)
+                workshops = workshops.filter(start_datetime__date__gte=start_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid start_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        if end_date:
+            try:
+                end_datetime = datetime.strptime(end_date, "%Y-%m-%d")
+                opportunities = opportunities.filter(end_datetime__date__lte=end_datetime)
+                workshops = workshops.filter(end_datetime__date__lte=end_datetime)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid start_date format. Expected format: YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Apply search filter if present
+        if search:
+            opportunities = opportunities.filter(title__icontains=search)
+            workshops = workshops.filter(title__icontains=search)
+
+        # Serialize data
+        opportunity_data = OpportunitySerializer(opportunities, many=True).data
+        workshop_data = WorkshopSerializer(workshops, many=True).data
+
+        # Combine both types of events into a single list with type identifier
+        combined_events = []
+
+        for opportunity in opportunity_data:
+            combined_events.append(
+                {
+                    "type": "opportunity",
+                    "data": opportunity,
+                    "start_datetime": opportunity["start_datetime"],
+                    "end_datetime": opportunity["end_datetime"],
+                }
+            )
+
+        for workshop in workshop_data:
+            combined_events.append(
+                {
+                    "type": "workshop",
+                    "data": workshop,
+                    "start_datetime": workshop["start_datetime"],
+                    "end_datetime": workshop["end_datetime"],
+                }
+            )
+
+        # Sort combined events by start_datetime
+        combined_events.sort(key=lambda x: x["start_datetime"])
+
+        # Initialize paginator
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(combined_events, request)
+
+        if page is not None:
+            # Split the paginated data back into opportunities and workshops
+            paginated_opportunities = []
+            paginated_workshops = []
+
+            for event in page:
+                if event["type"] == "opportunity":
+                    paginated_opportunities.append(event["data"])
+                else:
+                    paginated_workshops.append(event["data"])
+
+            return paginator.get_paginated_response(
+                {
+                    "opportunities": paginated_opportunities,
+                    "workshops": paginated_workshops,
+                }
+            )
+
+        return Response({"opportunities": [], "workshops": []})

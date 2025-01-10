@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "apps.marketing",
     "apps.achievement",
     "apps.community",
+    "apps.support",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -222,6 +223,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.event.tasks.check_and_update_event_status",
         "schedule": 300.0,  # Every 5 minutes
     },
+    "generate-certificates-every-day": {
+        "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
+        "schedule": crontab(minute=0, hour=0),  # This runs every day at midnight
+    },
 }
 
 
@@ -289,7 +294,7 @@ JAZZMIN_UI_TWEAKS = {
     "navbar_fixed": False,
     "layout_boxed": False,
     "footer_fixed": False,
-    "sidebar_fixed": False,
+    "sidebar_fixed": True,
     "sidebar": "sidebar-dark-warning",
     "sidebar_nav_small_text": False,
     "sidebar_disable_expand": False,

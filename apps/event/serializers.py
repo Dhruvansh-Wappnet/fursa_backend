@@ -23,6 +23,8 @@ class OpportunityImageSerializer(serializers.ModelSerializer):
 
 
 class OpportunitySerializer(serializers.ModelSerializer):
+    start_datetime = serializers.DateTimeField(required=True)
+    end_datetime = serializers.DateTimeField(required=True)
     organizer = serializers.PrimaryKeyRelatedField(queryset=Organization.objects.all())
     tags = serializers.PrimaryKeyRelatedField(
         queryset=Tag.objects.all(), many=True, required=False
@@ -60,6 +62,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "publish_datetime",
             "high_visibility",
             "opportunity_images",
+            "created_at",
         ]
 
     def to_representation(self, instance):
@@ -145,7 +148,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
 class WorkshopImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkshopImage
-        fields = ["id", "title", "image"]
+        fields = ["id", "workshop", "title", "image", "file"]
 
 
 class WorkshopInstructorSerializer(serializers.ModelSerializer):
@@ -164,6 +167,8 @@ class WorkshopInstructorSerializer(serializers.ModelSerializer):
 
 
 class WorkshopSerializer(serializers.ModelSerializer):
+    start_datetime = serializers.DateTimeField(required=True)
+    end_datetime = serializers.DateTimeField(required=True)
     tags = serializers.PrimaryKeyRelatedField(
         queryset=Tag.objects.all(), many=True, required=False
     )
@@ -197,6 +202,7 @@ class WorkshopSerializer(serializers.ModelSerializer):
             "event_type",
             "start_datetime",
             "end_datetime",
+            "created_at",
         ]
 
     def to_representation(self, instance):
@@ -211,8 +217,8 @@ class WorkshopSerializer(serializers.ModelSerializer):
         organizer = instance.organizer
         if organizer:
             # Serialize the 'organizer' field using OrganizationSerializer
-            organization_serializer = VolunteerSerializer(organizer)
-            representation["organizer"] = organization_serializer.data
+            volunteer_serializer = VolunteerSerializer(organizer)
+            representation["organizer"] = volunteer_serializer.data
 
         # Add the full details of the tags
         tags = instance.tags.all()  # Retrieve all related tags
@@ -234,49 +240,58 @@ class WorkshopSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         request = self.context.get("request")
-
-        # Extract images and instructors from the request and validated_data
         images_data = request.FILES.getlist("workshop_images") if request else []
+        files_data = request.FILES.getlist("workshop_files") if request else []
+
         tags_data = validated_data.pop("tags", [])
         sponsors_data = validated_data.pop("sponsors", [])
 
-        # Create the Workshop instance
+        # Create Workshop instance
         workshop = Workshop.objects.create(**validated_data)
 
-        # Handle tags
+        # Handle tags and sponsors
         if tags_data:
             workshop.tags.set(tags_data)
-
-        # Handle sponsors
         if sponsors_data:
             workshop.sponsors.set(sponsors_data)
 
-        # Handle images
+        # Handle image uploads
         for image_file in images_data:
             WorkshopImage.objects.create(workshop=workshop, image=image_file)
+
+        # Handle file uploads
+        for file in files_data:
+            WorkshopImage.objects.create(workshop=workshop, file=file)
 
         return workshop
 
     def update(self, instance, validated_data):
-        # Extract and update images, instructor, tags, and sponsors
-        images_data = validated_data.pop("workshop_images", [])
+        request = self.context.get("request")
+
+        # Extract and update images, files, tags, and sponsors
+        images_data = request.FILES.getlist("workshop_images") if request else []
+        files_data = request.FILES.getlist("workshop_files") if request else []
         tags_data = validated_data.pop("tags", [])
         sponsors_data = validated_data.pop("sponsors", [])
 
+        # Update base instance fields
         instance = super().update(instance, validated_data)
 
-        # Update tags
+        # Update tags and sponsors
         if tags_data:
             instance.tags.set(tags_data)
-
-        # Update sponsors
         if sponsors_data:
             instance.sponsors.set(sponsors_data)
 
-        # Delete existing images if needed (optional)
+        # Clear existing images and files if required (optional)
         instance.workshop_images.all().delete()
-        # Handle images
+
+        # Handle new image uploads
         for image_file in images_data:
             WorkshopImage.objects.create(workshop=instance, image=image_file)
+
+        # Handle new file uploads
+        for file in files_data:
+            WorkshopImage.objects.create(workshop=instance, file=file)
 
         return instance

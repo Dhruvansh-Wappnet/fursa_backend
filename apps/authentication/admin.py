@@ -12,7 +12,13 @@ class CustomUserAdmin(admin.ModelAdmin):
     Ensures passwords are hashed before saving.
     """
 
-    list_display = ("email", "username", "user_type", "identity_verified")
+    list_display = (
+        "get_full_name",
+        "email",
+        "username",
+        "user_type",
+        "identity_verified",
+    )
     list_filter = ("user_type", "identity_verified")
     search_fields = ("email", "username")
     readonly_fields = (
@@ -21,6 +27,15 @@ class CustomUserAdmin(admin.ModelAdmin):
         "user_type",
         "password",
     )
+
+    def get_full_name(self, obj):
+        """
+        Returns the full name of the user. If the full name is not available, returns a hyphen.
+        """
+        full_name = obj.get_full_name()
+        return full_name if full_name else "-"  # Returns "-" if the full name is empty or None
+
+    get_full_name.short_description = "Name"
 
     def has_add_permission(self, request):
         """

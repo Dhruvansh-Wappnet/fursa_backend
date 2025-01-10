@@ -75,7 +75,7 @@ class ReplySerializer(serializers.ModelSerializer):
     reply_to = serializers.SlugRelatedField(
         slug_field="id", queryset=Reply.objects.all(), required=False
     )
-    replies_to = serializers.SerializerMethodField()
+    nested_replies = serializers.SerializerMethodField()
     reply_count = serializers.SerializerMethodField()
     post_reply_count = serializers.SerializerMethodField()
     media = PostMediaSerializer(many=True, required=False)
@@ -99,7 +99,7 @@ class ReplySerializer(serializers.ModelSerializer):
             "reply_to",
             "content",
             "created_at",
-            "replies_to",
+            "nested_replies",
             "reply_count",
             "post_reply_count",
             "media",
@@ -108,7 +108,7 @@ class ReplySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at"]
 
-    def get_replies_to(self, obj):
+    def get_nested_replies(self, obj):
         # Recursively retrieve all replies to this reply
         replies = Reply.objects.filter(reply_to=obj)
         return ReplySerializer(replies, many=True).data
@@ -124,14 +124,14 @@ class ReplySerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         representation = super().to_representation(instance)
 
-        # # Remove unnecessary fields
-        # representation.pop("user", None)
+        # Remove unnecessary fields
+        representation.pop("user", None)
 
         # Include serialized details for Post and User
         if instance.post:
             representation["post"] = PostSerializer(instance.post).data
         if instance.user:
-            representation["user"] = UserBasicSerializer(instance.user).data
+            representation["author"] = UserBasicSerializer(instance.user).data
 
         # Add the 'id' of the reply_to if it exists
         if instance.reply_to:

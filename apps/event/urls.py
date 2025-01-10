@@ -10,6 +10,7 @@ from . import views
 router = DefaultRouter()
 router.register(r"opportunities", views.OpportunityViewSet, basename="opportunity")
 router.register(r"workshops", views.WorkshopViewSet, basename="workshop")
+router.register(r"workshop-images", views.WorkshopImageViewSet, basename="workshop-image")
 router.register(
     r"workshop-instructors",
     views.WorkshopInstructorViewSet,
@@ -19,4 +20,5 @@ router.register(
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("events/", views.EventListView.as_view(), name="event-list"),
 ]

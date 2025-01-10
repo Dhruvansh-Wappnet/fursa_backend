@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import uuid
+from io import BytesIO
+
+import qrcode
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from .constants import FeedbackRating
 from .constants import Gender
 from apps.achievement.models import Achievement
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
+from apps.base.utils import get_certificate_path
 from apps.base.utils import get_volunteer_qr_code_path
 from apps.collaboration.models import Role
 from apps.event.models import Opportunity
@@ -19,6 +26,7 @@ class Volunteer(BaseModel):
     Volunteer model stores details about volunteer-specific users.
     """
 
+    volunteer_uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     user = models.OneToOneField(
         User,
         on_delete=models.CASCADE,
@@ -57,7 +65,24 @@ class Volunteer(BaseModel):
     skill = models.TextField(blank=True, null=True)
 
     def __str__(self):
-        return f"{self.user.email}"
+        return f"{self.user.first_name} {self.user.last_name}"
+
+    def generate_qr_code(self):
+        """
+        Generate a QR code for the volunteer profile using the volunteer's UUID.
+        """
+        # Create the QR code using the volunteer UUID (no need to include email)
+        qr_data = f"Volunteer-UUID:{self.volunteer_uuid}"
+        qr = qrcode.make(qr_data)
+
+        # Save QR code to a BytesIO object
+        img_io = BytesIO()
+        qr.save(img_io, format="PNG")
+        img_io.seek(0)
+
+        # Create a file-like object and save it to the model
+        qr_code_name = f"volunteer_{self.volunteer_uuid}_qr.png"
+        self.qr_code.save(qr_code_name, ContentFile(img_io.read()), save=False)
 
 
 class VolunteerRegistration(BaseModel):
@@ -86,6 +111,26 @@ class VolunteerRegistration(BaseModel):
         blank=True,
     )
 
+    attendance = models.BooleanField(default=False)
+    attendance_time = models.DateTimeField(null=True, blank=True)
+
+    certificate = models.FileField(
+        upload_to=get_certificate_path,
+        null=True,
+        blank=True,
+    )
+    is_certificate = models.BooleanField(default=False)
+
+    feedback_rating = models.IntegerField(
+        choices=FeedbackRating.choices,
+        null=True,
+        blank=True,
+    )
+    feedback_comment = models.TextField(null=True, blank=True)
+    feedback_shared = models.BooleanField(
+        default=False
+    )  # Whether the feedback is shared publicly
+
     # class Meta:
     #     constraints = [
     #         models.UniqueConstraint(
@@ -110,7 +155,7 @@ class VolunteerRegistration(BaseModel):
             )
         if self.opportunity and self.workshop:
             raise ValidationError(
-                "Registration cannot be linked to both an Opportunity and a Workshop."
+                "Registration cannot be linked to   both an Opportunity and a Workshop."
             )
 
     def __str__(self):

@@ -4,12 +4,12 @@ from datetime import datetime
 from datetime import timedelta
 
 from celery import shared_task
-from django.core.mail import send_mail
 from django.utils.timezone import now
 
 from .constants import EventStatus as es
 from .models import Opportunity
 from .models import Workshop
+from apps.authentication.tasks import send_email_task
 from apps.notification.models import Notification
 from apps.profile.models import VolunteerRegistration
 from apps.profile.models import VolunteerYearlyHour
@@ -40,13 +40,12 @@ def send_event_reminders():
     for opportunity in upcoming_opportunities:
         registrations = VolunteerRegistration.objects.filter(opportunity=opportunity)
         for registration in registrations:
-            send_mail(
+            send_email_task.delay(
                 subject=f"Reminder: {opportunity.title} in 3 days",
                 message=f"Dear {registration.volunteer.user.first_name}, "
                 " \n\nThis is a reminder that you have registered for the event "
                 f"'{opportunity.title}' happening on {opportunity.start_datetime}"
                 f" at {opportunity.location}.\n\nBest regards,\nEvent Team",
-                from_email="events@example.com",
                 recipient_list=[registration.volunteer.user.email],
             )
 
@@ -54,13 +53,12 @@ def send_event_reminders():
     for workshop in upcoming_workshops:
         registrations = VolunteerRegistration.objects.filter(workshop=workshop)
         for registration in registrations:
-            send_mail(
+            send_email_task.delay(
                 subject=f"Reminder: {workshop.title} in 3 days",
                 message=f"Dear {registration.volunteer.user.first_name}, "
                 "\n\nThis is a reminder that you have registered for the workshop "
                 f"'{workshop.title}' happening on {workshop.start_datetime} "
                 f"at {workshop.location}.\n\nBest regards,\nEvent Team",
-                from_email="events@example.com",
                 recipient_list=[registration.volunteer.user.email],
             )
 
@@ -170,8 +168,23 @@ def check_and_update_event_status():
         workshop.save()
 
         # Update Volunteer Statistics for Workshops
-        volunteer_regs = VolunteerRegistration.objects.filter(workshop=workshop)
+        volunteer_regs = VolunteerRegistration.objects.filter(
+            workshop=workshop,
+            attendance=True,
+        )
         for reg in volunteer_regs:
+            if not reg.is_certificate:
+                # Generate certificate for the volunteer
+                try:
+                    certificate_file = generate_certificate_for_volunteer(
+                        workshop, reg.volunteer
+                    )
+                    reg.certificate = certificate_file
+                    reg.is_certificate = True
+                    reg.save()
+                except Exception as e:
+                    print(f"Failed to generate certificate for {reg.volunteer}: {e}")
+
             volunteer = reg.volunteer
             volunteer.attended_workshops += 1
             volunteer.save()
@@ -237,3 +250,52 @@ def check_and_publish_opportunities():
         publish_datetime__date=current_time.date(),  # Check if the publish_datetime is today
         is_published=False,  # Only check workshops that are not yet published
     ).update(is_published=True)
+
+
+@shared_task
+def generate_certificates_for_completed_workshops():
+    # Find all workshops that are completed
+    workshops_to_generate_certificates = Workshop.objects.filter(
+        event_status=es.COMPLETED,  # Ensure that the event is completed
+    )
+
+    for workshop in workshops_to_generate_certificates:
+        # Find all volunteer registrations for the workshop
+        # where the certificate is not generated yet
+        volunteer_regs = VolunteerRegistration.objects.filter(
+            workshop=workshop,
+            attendance=True,
+            is_certificate=False,  # Only process volunteers without certificates
+        )
+
+        for reg in volunteer_regs:
+            try:
+                # Attempt to generate certificate
+                certificate_file = generate_certificate_for_volunteer(workshop, reg.volunteer)
+                reg.certificate = certificate_file
+                reg.is_certificate = True  # Mark as certificate generated
+                reg.save()
+
+                # Log success
+                print(
+                    f"Certificate generated successfully for {reg.volunteer} "
+                    f"in workshop {workshop.title}"
+                )
+
+            except Exception as e:
+                # In case of failure, log the error
+                print(
+                    f"Failed to generate certificate for {reg.volunteer} "
+                    f"in workshop {workshop.title}: {e}"
+                )
+
+
+def generate_certificate_for_volunteer(workshop, volunteer):
+    """
+    Generate a certificate for the volunteer after event completion.
+    """
+    # Generate certificate logic here
+    # You can use a library like reportlab to create a PDF certificate
+    # and save it to the VolunteerRegistration model's certificate field
+    # Return the path to the generated certificate file
+    pass

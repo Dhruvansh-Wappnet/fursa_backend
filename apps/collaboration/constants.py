@@ -11,7 +11,7 @@ class OrgType(models.TextChoices):
 
 
 class StatusChoices(models.TextChoices):
-    TODO = "TODO", "To Do"
+    TO_DO = "TO_DO", "To Do"
     IN_PROGRESS = "IN_PROGRESS", "In Progress"
     COMPLETED = "COMPLETED", "Completed"
     ON_HOLD = "ON_HOLD", "On Hold"

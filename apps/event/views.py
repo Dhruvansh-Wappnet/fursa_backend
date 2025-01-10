@@ -9,17 +9,23 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import status
 from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
 from rest_framework.parsers import FormParser
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .constants import EventStatus as es
+from .constants import EventType as et
 from .models import Opportunity
 from .models import Workshop
+from .models import WorkshopImage
 from .models import WorkshopInstructor
 from .serializers import OpportunitySerializer
+from .serializers import WorkshopImageSerializer
 from .serializers import WorkshopInstructorSerializer
 from .serializers import WorkshopSerializer
 from apps.base.paginator import CustomPageNumberPagination
@@ -329,3 +335,153 @@ class WorkshopInstructorViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save()
+
+
+class EventListView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    @swagger_auto_schema(
+        operation_description=(
+            "Retrieve a list of events, "
+            "optionally filtered by the `event_type` query parameter."
+        ),
+        manual_parameters=[
+            openapi.Parameter(
+                "event_type",
+                openapi.IN_QUERY,
+                description="Filter events by type (opportunity or workshop).",
+                type=openapi.TYPE_STRING,
+                enum=["opportunity", "workshop"],
+            ),
+        ],
+    )
+    def get(self, request):
+        # Fetch event_type filter if present
+        event_type = request.query_params.get("event_type", None)
+
+        # Fetch all opportunities and workshops
+        opportunities = Opportunity.objects.filter(is_published=True).distinct()
+        workshops = Workshop.objects.filter(is_published=True).distinct()
+
+        # Apply filter for event_type if present
+        if event_type == et.OPPORTUNITY:
+            workshops = []  # No workshops, only opportunities
+        elif event_type == et.WORKSHOP:
+            opportunities = []  # No opportunities, only workshops
+
+        # Serialize data
+        opportunity_data = OpportunitySerializer(opportunities, many=True).data
+        workshop_data = WorkshopSerializer(workshops, many=True).data
+
+        # Combine both types of events into a single list with type identifier
+        combined_events = []
+
+        for opportunity in opportunity_data:
+            combined_events.append(
+                {
+                    "type": "opportunity",
+                    "data": opportunity,
+                    "start_datetime": opportunity["start_datetime"],
+                    "end_datetime": opportunity["end_datetime"],
+                    "created_at": opportunity[
+                        "created_at"
+                    ],  # Assuming you want to order by created_at
+                }
+            )
+
+        for workshop in workshop_data:
+            combined_events.append(
+                {
+                    "type": "workshop",
+                    "data": workshop,
+                    "start_datetime": workshop["start_datetime"],
+                    "end_datetime": workshop["end_datetime"],
+                    "created_at": workshop[
+                        "created_at"
+                    ],  # Assuming you want to order by created_at
+                }
+            )
+
+        # Sort combined events by start_datetime in descending order
+        combined_events.sort(
+            key=lambda x: (x["start_datetime"], x["created_at"]), reverse=True
+        )
+
+        # Initialize paginator
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(combined_events, request)
+
+        if page is not None:
+            return paginator.get_paginated_response(page)
+
+        return Response([])
+
+
+class WorkshopImageViewSet(viewsets.ModelViewSet):
+    serializer_class = WorkshopImageSerializer
+    pagination_class = CustomPageNumberPagination
+
+    def get_queryset(self):
+        """
+        Optionally restricts the returned workshop images to a given workshop
+        by filtering against a `workshop` query parameter in the URL.
+        """
+        workshop_id = self.kwargs.get("workshop_id")
+        queryset = WorkshopImage.objects.filter(workshop_id=workshop_id)
+        if not queryset.exists():
+            raise NotFound("Workshop images not found for this workshop.")
+        return queryset
+
+    @action(detail=False, methods=["get"], url_path=r"workshop-images/(?P<workshop_id>\d+)")
+    def workshop_images(self, request, workshop_id=None):
+        """
+        A custom action that retrieves all 'image' fields for a specific workshop,
+        excluding None or empty fields. Includes pagination.
+        """
+        images = (
+            WorkshopImage.objects.filter(workshop_id=workshop_id)
+            .exclude(image=None)
+            .exclude(image="")
+        )
+
+        if not images.exists():
+            raise NotFound("No images found for this workshop.")
+
+        # Apply pagination
+        paginator = self.pagination_class()
+        paginated_images = paginator.paginate_queryset(images, request)
+
+        if paginated_images is not None:
+            serialized_images = self.get_serializer(paginated_images, many=True)
+            return paginator.get_paginated_response(serialized_images.data)
+
+        # Serialize the result
+        image_data = images.values("image")
+        return Response({"images": image_data}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["get"], url_path=r"workshop-files/(?P<workshop_id>\d+)")
+    def workshop_files(self, request, workshop_id=None):
+        """
+        A custom action that retrieves all 'file' fields for a specific workshop,
+        excluding None or empty fields. Includes pagination.
+        """
+        files = (
+            WorkshopImage.objects.filter(workshop_id=workshop_id)
+            .exclude(file=None)
+            .exclude(file="")
+        )
+
+        if not files.exists():
+            raise NotFound("No files found for this workshop.")
+
+        # Apply pagination
+        paginator = self.pagination_class()
+        paginated_files = paginator.paginate_queryset(files, request)
+
+        if paginated_files is not None:
+            serialized_files = self.get_serializer(paginated_files, many=True)
+            return paginator.get_paginated_response(serialized_files.data)
+
+        # Serialize the result
+        file_data = files.values("file")
+        return Response({"files": file_data}, status=status.HTTP_200_OK)

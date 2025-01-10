@@ -284,7 +284,7 @@ class ChangePasswordSerializer(BaseEmailSerializer):
 
         if token:
             if not instance or instance.is_expired():
-                raise ValidationError(f"Token is expired, please try again")
+                raise ValidationError("Token is expired, please try again")
 
             # Mark the OTP or token as used
             instance.is_used = True
@@ -309,6 +309,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
 
     # attribute to hold the token value for the forgot password
     token: str = ""
+    user_id: int
 
     def validate(self, attrs):
         """
@@ -323,6 +324,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         otp = attrs.get("otp")
 
         user = User.objects.filter(email=email).last()
+        self.user_id = user.id
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
 
@@ -405,12 +407,6 @@ class ResendOtpSerializer(serializers.Serializer):
         send_account_activate_mail(user)
 
 
-class ProfilePictureSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ["profile_picture"]
-
-
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -422,4 +418,4 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "identity_verified",
             "profile_picture",
         ]
-        read_only_fields = ["user_type", "identity_verified"]
+        read_only_fields = ["id", "user_type", "identity_verified"]
