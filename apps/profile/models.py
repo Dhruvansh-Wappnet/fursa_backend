@@ -65,7 +65,7 @@ class Volunteer(BaseModel):
     skill = models.TextField(blank=True, null=True)
 
     def __str__(self):
-        return f"{self.user.email} - {self.volunteer_uuid}"
+        return f"{self.user.first_name} {self.user.last_name}"
 
     def generate_qr_code(self):
         """

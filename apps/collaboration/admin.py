@@ -7,10 +7,39 @@ from django.utils.translation import gettext_lazy as _
 from apps.collaboration.models import Organization
 from apps.collaboration.models import Role
 from apps.collaboration.models import Task
+from apps.event.models import Opportunity
+
+
+class OpportunityInline(admin.StackedInline):
+    """
+    Inline display for opportunities organized by an organization.
+    """
+
+    model = Opportunity
+    extra = 1
+    fields = (
+        "title",
+        "event_type",
+        "event_status",
+        "start_datetime",
+        "end_datetime",
+        "location",
+        "volunteers_needed",
+        "is_published",
+        "high_visibility",
+    )
+    readonly_fields = ("publish_datetime",)
+    show_change_link = True
+    verbose_name = "Organized Event"
+    verbose_name_plural = "Organized Events"
 
 
 @admin.register(Organization)
 class OrganizationAdmin(admin.ModelAdmin):
+    """
+    Admin configuration for managing Organizations.
+    """
+
     list_display = (
         "name",
         "org_type",
@@ -42,10 +71,11 @@ class OrganizationAdmin(admin.ModelAdmin):
         ("Additional Information", {"fields": ("about",)}),
     )
     readonly_fields = ("creator",)
+    inlines = [OpportunityInline]
 
 
 # Inline for Task associated with a Role
-class TaskInline(admin.TabularInline):
+class TaskInline(admin.StackedInline):
     model = Task.roles.through  # This represents the many-to-many relationship
     extra = 1  # Number of empty rows to display in the inline form
     verbose_name = _("Task")

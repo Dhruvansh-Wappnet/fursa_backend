@@ -488,7 +488,7 @@ class OrganizationHoursAPITestCase(APITestCase):
         results = response.data["results"]
 
         # Should only include opportunities 1 and 2
-        self.assertEqual(len(results), 1)  # One organization
+        self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["organization"]["email"], "org1@test.com")
         self.assertEqual(results[0]["total_volunteering_time"], "08:00:00")
         self.assertEqual(results[0]["event_count"], 2)
@@ -516,7 +516,7 @@ class OrganizationHoursAPITestCase(APITestCase):
     def test_pagination(self):
         """Test pagination of results with custom pagination class"""
         # Create more organizations and opportunities to test pagination
-        for i in range(15):  # Create 15 more organizations (total 17 with existing ones)
+        for i in range(15):
             org = Organization.objects.create(
                 name=f"Test Org {i+3}",
                 org_type=OrgType.CORPORATE,
@@ -534,18 +534,18 @@ class OrganizationHoursAPITestCase(APITestCase):
         # Test first page
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["page_size"], 10)  # Default page size
-        self.assertEqual(response.data["page_number"], 1)  # First page
-        self.assertEqual(len(response.data["results"]), 10)  # 10 items on first page
-        self.assertEqual(response.data["count"], 17)  # Total items
-        self.assertEqual(response.data["page_count"], 10)  # Items on current page
+        self.assertEqual(response.data["page_size"], 10)
+        self.assertEqual(response.data["page_number"], 1)
+        self.assertEqual(len(response.data["results"]), 10)
+        self.assertEqual(response.data["count"], 17)
+        self.assertEqual(response.data["page_count"], 10)
 
         # Test second page
         response = self.client.get(f"{self.url}?page=2")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["page_size"], 10)
         self.assertEqual(response.data["page_number"], 2)
-        self.assertEqual(len(response.data["results"]), 7)  # Remaining 7 items
+        self.assertEqual(len(response.data["results"]), 7)
         self.assertEqual(response.data["count"], 17)
         self.assertEqual(response.data["page_count"], 7)
 
@@ -624,9 +624,9 @@ class OrganizationHoursAPITestCase(APITestCase):
         # Test with page size exceeding max_page_size
         response = self.client.get(f"{self.url}?page_size=150")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["page_size"], 100)  # Should be capped at max_page_size
+        self.assertEqual(response.data["page_size"], 100)
         self.assertEqual(response.data["page_number"], 1)
-        self.assertEqual(response.data["count"], 7)  # 2 original + 5 new organizations
+        self.assertEqual(response.data["count"], 7)
         self.assertEqual(response.data["page_count"], 7)
 
 

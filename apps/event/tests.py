@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import io
 from datetime import datetime
 from datetime import timedelta
+from unittest.mock import patch
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
@@ -19,9 +23,8 @@ from .models import WorkshopInstructor
 from apps.authentication.models import CustomUser
 from apps.profile.models import Volunteer
 
-# import io
-# from django.core.files.uploadedfile import SimpleUploadedFile
-# from PIL import Image
+# from unittest.mock import MagicMock
+# from .models import WorkshopImage
 
 
 class OpportunityViewSetTestCase(APITestCase):
@@ -82,6 +85,92 @@ class OpportunityViewSetTestCase(APITestCase):
 
         # API URL
         self.url = reverse("opportunity-list")
+
+    def test_opportunity_create_authenticated(self):
+        """
+        Test creating a new opportunity as an authenticated user.
+        """
+        data = {
+            "title": "New Volunteer Opportunity",
+            "event_type": et.OPPORTUNITY,
+            "event_status": es.UPCOMING,
+            "start_datetime": (datetime.now() + timedelta(hours=1)).isoformat(),
+            "end_datetime": (datetime.now() + timedelta(hours=3)).isoformat(),
+            "location": "New Location",
+            "organizer": self.organization.id,
+            "skills_required": "JavaScript",
+            "causes": "Tech for good",
+            "volunteers_needed": 3,
+            "is_published": True,
+            "volunteering_time": "1:30:00",
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        # Check response status
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        # Check the new opportunity in the response data
+        self.assertEqual(response.data["title"], "New Volunteer Opportunity")
+        self.assertEqual(response.data["location"], "New Location")
+        self.assertEqual(response.data["skills_required"], "JavaScript")
+        self.assertEqual(response.data["volunteers_needed"], 3)
+
+    def test_opportunity_update_authenticated(self):
+        """
+        Test updating an existing opportunity as an authenticated user.
+        """
+        # Update opportunity data
+        update_data = {
+            "title": "Updated Volunteer Opportunity",
+            "event_type": et.OPPORTUNITY,
+            "event_status": es.COMPLETED,
+            "start_datetime": (datetime.now() + timedelta(hours=1)).isoformat(),
+            "end_datetime": (datetime.now() + timedelta(hours=3)).isoformat(),
+            "organizer": self.organization.id,
+            "location": "Updated Location",
+            "skills_required": "Python, Django",
+            "volunteers_needed": 10,
+            "is_published": False,
+        }
+
+        # Set URL for updating specific opportunity
+        update_url = reverse("opportunity-detail", kwargs={"pk": self.opportunity.id})
+
+        response = self.client.put(update_url, update_data, format="json")
+
+        # Check response status
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Check that the opportunity is updated
+        self.opportunity.refresh_from_db()
+        self.assertEqual(self.opportunity.title, "Updated Volunteer Opportunity")
+        self.assertEqual(self.opportunity.location, "Updated Location")
+        self.assertEqual(self.opportunity.skills_required, "Python, Django")
+        self.assertEqual(self.opportunity.volunteers_needed, 10)
+        self.assertFalse(self.opportunity.is_published)
+        self.assertEqual(self.opportunity.event_status, es.COMPLETED)
+
+    def test_opportunity_update_invalid_event_status(self):
+        """
+        Test updating an opportunity with an invalid event_status.
+        """
+        # Update data with invalid event status
+        invalid_data = {
+            "title": "Invalid Opportunity Update",
+            "event_status": "INVALID_STATUS",  # Invalid status
+        }
+
+        update_url = reverse("opportunity-detail", kwargs={"pk": self.opportunity.id})
+
+        response = self.client.put(update_url, invalid_data, format="json")
+
+        # Check response status
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Ensure the opportunity has not been updated
+        self.opportunity.refresh_from_db()
+        self.assertNotEqual(self.opportunity.title, "Invalid Opportunity Update")
 
     def test_opportunity_list_authenticated(self):
         """
@@ -292,6 +381,41 @@ class WorkshopViewSetListTestCase(APITestCase):
         )
         self.workshop2.tags.add(self.tag2)
 
+    def test_create_workshop(self):
+        """Test creating a new workshop."""
+        data = {
+            "title": "New Workshop",
+            "location": "San Francisco",
+            "is_published": True,
+            "event_type": et.WORKSHOP,
+            "event_status": es.UPCOMING,
+            "start_datetime": datetime.now().isoformat(),
+            "end_datetime": (datetime.now() + timedelta(hours=2)).isoformat(),
+            "tags": [self.tag1.id],
+            "organizer": self.volunteer_profile.id,
+        }
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Workshop.objects.count(), 3)
+        self.assertEqual(Workshop.objects.last().title, "New Workshop")
+
+    def test_update_workshop(self):
+        """Test updating an existing workshop."""
+        update_url = reverse("workshop-detail", kwargs={"pk": self.workshop1.pk})
+        data = {
+            "title": "Updated Tech Workshop",
+            "location": "Boston",
+            "is_published": False,
+            "event_status": es.COMPLETED,
+        }
+        response = self.client.patch(update_url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.workshop1.refresh_from_db()
+        self.assertEqual(self.workshop1.title, "Updated Tech Workshop")
+        self.assertEqual(self.workshop1.location, "Boston")
+        self.assertFalse(self.workshop1.is_published)
+        self.assertEqual(self.workshop1.event_status, es.COMPLETED)
+
     def test_retrieve_all_workshops(self):
         """Test retrieving all workshops."""
         response = self.client.get(self.url)
@@ -427,28 +551,43 @@ class WorkshopInstructorViewSetTestCase(APITestCase):
         self.assertEqual(response.data["name"], data["name"])
         self.assertEqual(response.data["workshop"], data["workshop"])
 
-    # def test_create_workshop_instructor_with_profile_picture(self):
-    #     """Test creating a workshop instructor with a profile picture."""
-    #     # Create a valid image file
-    #     image = Image.new("RGB", (100, 100), color="blue")
-    #     buffer = io.BytesIO()
-    #     image.save(buffer, format="JPEG")
-    #     buffer.seek(0)
+    @patch("django.core.files.storage.default_storage.save")
+    def test_create_workshop_instructor_with_profile_picture(self, mock_save):
+        """Test creating a workshop instructor with a mocked profile picture upload."""
 
-    #     profile_picture = SimpleUploadedFile(
-    #         "profile.jpg", buffer.read(), content_type="image/jpeg"
-    #     )
-    #     data = {
-    #         "name": "Jane Doe",
-    #         "qualifications": "Master in AI",
-    #         "qualifications_links": "http://example.com",
-    #         "workshop": self.workshop.id,
-    #         "profile_picture": profile_picture,
-    #     }
-    #     response = self.client.post(self.url, data, format="multipart")
-    #     self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-    #     self.assertEqual(response.data["name"], data["name"])
-    #     self.assertIn("profile_picture", response.data)
+        # Mocking the file save method
+        mock_save.return_value = "mocked/path/to/profile_picture.jpg"
+
+        # Create a valid in-memory image
+        image = Image.new("RGB", (100, 100), color="blue")
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG")
+        buffer.seek(0)
+
+        # Mock image file upload
+        profile_picture = SimpleUploadedFile(
+            "profile.jpg", buffer.read(), content_type="image/jpeg"
+        )
+
+        data = {
+            "name": "Jane Doe",
+            "qualifications": "Master in AI",
+            "qualifications_links": "http://example.com",
+            "workshop": self.workshop.id,
+            "profile_picture": profile_picture,
+        }
+
+        # Make the POST request
+        response = self.client.post(self.url, data, format="multipart")
+
+        # Assert response and data integrity
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["name"], data["name"])
+        self.assertIn("profile_picture", response.data)
+        self.assertIn("mocked/path/to/profile_picture.jpg", response.data["profile_picture"])
+
+        # Verify that the save method was called
+        mock_save.assert_called_once()
 
     def test_list_workshop_instructors(self):
         """Test retrieving a list of workshop instructors."""
@@ -638,3 +777,145 @@ class WorkshopInstructorViewSetTestCase(APITestCase):
 #         response = self.client.get(url + "?event_type=opportunity")
 #         # Ensure response is properly documented
 #         self.assertEqual(response.status_code, 200)
+
+
+# class WorkshopImageViewSetTestCase(APITestCase):
+#     def setUp(self):
+#         """
+#         Set up some initial data for testing.
+#         """
+#         self.user = CustomUser.objects.create_user(
+#             email="test@example", username="XXXXXXXX", password="XXXXXXXXXXXX"
+#         )
+#         self.client = APIClient()
+#         self.client.force_authenticate(user=self.user)
+#         self.volunteer = Volunteer.objects.create(user=self.user)
+
+#         # Create a workshop
+#         self.workshop = Workshop.objects.create(
+#             organizer=self.volunteer,
+#             title="Test Workshop",
+#             description="Test Description",
+#         )
+
+#         # Create some WorkshopImage objects with and without images and files
+#         self.image_with_file = WorkshopImage.objects.create(
+#             workshop=self.workshop,
+#             title="Image with file",
+#             image="image_with_file.jpg",  # mock file path or real file in media folder
+#             file="workshop_file.pdf",  # mock file path or real file in media folder
+#         )
+#         self.image_without_file = WorkshopImage.objects.create(
+#             workshop=self.workshop,
+#             title="Image without file",
+#             image="image_without_file.jpg",  # mock file path
+#             file=None,
+#         )
+#         self.image_without_image = WorkshopImage.objects.create(
+#             workshop=self.workshop,
+#             title="Image without image",
+#             image=None,
+#             file="workshop_file2.pdf",  # mock file path
+#         )
+#         self.image_empty = WorkshopImage.objects.create(
+#             workshop=self.workshop,
+#             title="Empty image and file",
+#             image=None,
+#             file=None,
+#         )
+
+#     @patch("apps.event.models.WorkshopImage.image", new_callable=MagicMock)
+#     @patch("apps.event.models.WorkshopImage.file", new_callable=MagicMock)
+#     def test_get_workshop_images(self, mock_image, mock_file):
+#         """
+#         Test that the workshop_images action returns only images with non-None values.
+#         """
+#         # Mock the image and file URLs to return just the file name
+#         mock_image.url = "image_with_file.jpg"
+#         mock_file.url = "workshop_file.pdf"
+
+#         url = reverse(
+#             "workshop-image-workshop-images", kwargs={"workshop_id": self.workshop.id}
+#         )
+#         response = self.client.get(url)
+#         print("response: ", response.data)
+
+#         # Check for successful response
+#         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+#         # Ensure the response contains valid image data
+#         self.assertEqual(
+#             len(response.data["results"]), 2
+#         )  # Should include images with files or valid paths
+#         self.assertEqual(response.data["results"][0]["image"], "image_with_file.jpg")
+#         self.assertEqual(response.data["results"][1]["image"], "image_without_file.jpg")
+
+#     @patch("apps.event.models.WorkshopImage.file", new_callable=MagicMock)
+#     def test_get_workshop_files(self, mock_file):
+#         """
+#         Test that the workshop_files action returns only files with non-None values.
+#         """
+#         # Mock the file URL to return just the file name
+#         mock_file.url = "workshop_file.pdf"
+
+#         url = reverse(
+#             "workshop-image-workshop-files", kwargs={"workshop_id": self.workshop.id}
+#         )
+#         response = self.client.get(url)
+
+#         # Check for successful response
+#         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+#         # Ensure the response contains valid file data
+#         self.assertIn("files", response.data)
+#         self.assertEqual(
+#             len(response.data["files"]), 3
+#         )  # Should include files with valid paths
+#         self.assertEqual(response.data["files"][0]["file"], "workshop_file.pdf")
+#         self.assertEqual(response.data["files"][1]["file"], "workshop_file2.pdf")
+
+#     @patch("apps.event.models.WorkshopImage.image.url", new_callable=MagicMock)
+#     @patch("apps.event.models.WorkshopImage.file.url", new_callable=MagicMock)
+#     def test_get_workshop_images_no_images(self, mock_image_url, mock_file_url):
+#         """
+#         Test that if no images are found (i.e., all are None or empty),
+#         a NotFound exception is raised.
+#         """
+#         # Mock the image and file URLs to return None
+#         mock_image_url.return_value = None
+#         mock_file_url.return_value = None
+
+#         # Delete all images and files
+#         WorkshopImage.objects.filter(workshop=self.workshop).update(
+#             image=None, file=None
+#         )
+
+#         url = reverse(
+#             "workshop-image-workshop-images", kwargs={"workshop_id": self.workshop.id}
+#         )
+#         response = self.client.get(url)
+
+#         # Check that the response status is 404 Not Found
+#         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+#         self.assertEqual(response.data["detail"], "No images found for this workshop.")
+
+#     @patch("apps.event.models.WorkshopImage.file.url", new_callable=MagicMock)
+#     def test_get_workshop_files_no_files(self, mock_file_url):
+#         """
+#         Test that if no files are found (i.e., all are None or empty),
+#         a NotFound exception is raised.
+#         """
+#         # Mock the file URL to return None
+#         mock_file_url.return_value = None
+
+#         # Delete all files
+#         WorkshopImage.objects.filter(workshop=self.workshop).update(file=None)
+
+#         url = reverse(
+#             "workshop-image-workshop-files", kwargs={"workshop_id": self.workshop.id}
+#         )
+#         response = self.client.get(url)
+
+#         # Check that the response status is 404 Not Found
+#         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+#         self.assertEqual(response.data["detail"], "No files found for this workshop.")

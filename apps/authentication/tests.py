@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import io
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import F
 from django.test import TestCase
 from django.urls import reverse
+from PIL import Image
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -629,26 +632,40 @@ class UserProfileViewSetTestCase(APITestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.phone_number, payload["phone_number"])
 
-    # @patch("django.core.files.storage.default_storage.save")
-    # def test_update_profile_picture(self, mock_save):
-    #     # Mocking the storage save method
-    #     mock_save.return_value = "mocked/path/to/image.jpg"
+    @patch("django.core.files.storage.default_storage.save")
+    def test_update_profile_picture(self, mock_save):
+        """Test updating the profile picture by mocking file storage."""
 
-    #     # Creating a mock image file
-    #     mock_image = SimpleUploadedFile(
-    #         name="test_image.jpg",
-    #         content=b"test_image_content",
-    #         content_type="image/jpeg",
-    #     )
+        # Mocking the save method to return a mock file path
+        mock_save.return_value = "mocked/path/to/profile_picture.jpg"
 
-    #     response = self.client.patch(
-    #         reverse("user-profile-detail", kwargs={"pk": self.user.pk}),
-    #         data={"profile_picture": mock_image},
-    #         format="multipart",
-    #     )
+        # Create an in-memory image using Pillow
+        image = Image.new("RGB", (100, 100), color="red")
+        image_io = io.BytesIO()
+        image.save(image_io, format="JPEG")
+        image_io.seek(0)
 
-    #     print(f"Response status code: {response.status_code}")
-    #     print(f"Response content: {response.content}")
+        # Creating a mock image file for the upload
+        mock_image = SimpleUploadedFile(
+            name="test_profile_picture.jpg",
+            content=image_io.read(),
+            content_type="image/jpeg",
+        )
+
+        # Sending the patch request to update the profile picture
+        response = self.client.patch(
+            self.profile_url,
+            data={"profile_picture": mock_image},
+            format="multipart",
+        )
+
+        # Assert the response status and check the mock behavior
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertIn("mocked/path/to/profile_picture.jpg", self.user.profile_picture.name)
+
+        # Ensure the save method was called to store the file
+        mock_save.assert_called_once()
 
     def test_read_only_fields(self):
         """Test that read-only fields cannot be updated."""

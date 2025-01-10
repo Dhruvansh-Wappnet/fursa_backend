@@ -111,7 +111,8 @@ class WorkshopImage(BaseModel):
         Workshop, on_delete=models.CASCADE, related_name="workshop_images"
     )
     title = models.CharField(max_length=255, null=True, blank=True)
-    image = models.ImageField(upload_to=get_event_image_path)
+    image = models.ImageField(upload_to=get_event_image_path, null=True, blank=True)
+    file = models.FileField(upload_to=get_workshop_file_path, null=True, blank=True)
 
     def __str__(self):
         return self.title if self.title else f"Image {self.id}"

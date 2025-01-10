@@ -15,6 +15,10 @@ class ContactFormSubmission(BaseModel):
     def __str__(self):
         return f"Contact form by {self.user.email} on {self.created_at}"
 
+    class Meta:
+        verbose_name = "Contact Us"
+        verbose_name_plural = "Contact Us"
+
 
 # Contact Attachment Model
 class ContactAttachment(BaseModel):

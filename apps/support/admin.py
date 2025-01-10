@@ -1,43 +1,47 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from django.utils.html import format_html
 
 from .models import ContactAttachment
 from .models import ContactFormSubmission
 
 
-# Custom admin for ContactAttachment to show file details
-class ContactAttachmentAdmin(admin.ModelAdmin):
-    list_display = ("file_name", "contact_form", "created_at")
-    search_fields = (
-        "file",
-        "contact_form__user__email",
-    )  # Allow search by file name and user's email
+class ContactAttachmentInline(admin.StackedInline):
+    """
+    Inline display for attachments in Contact Form Submissions.
+    """
 
-    def file_name(self, obj):
-        return format_html('<a href="{}">{}</a>', obj.file.url, obj.file.name)
+    model = ContactAttachment
+    extra = 1  # Extra empty forms for adding new attachments
+    fields = ("file", "uploaded_at_display")
+    readonly_fields = ("uploaded_at_display",)
 
-    file_name.admin_order_field = "file"
-    file_name.short_description = "File"
+    def uploaded_at_display(self, obj):
+        return obj.created_at.strftime("%Y-%m-%d %H:%M:%S")
+
+    uploaded_at_display.short_description = "Uploaded At"
 
 
-# Custom admin for ContactFormSubmission to show user email and message
 class ContactFormSubmissionAdmin(admin.ModelAdmin):
-    list_display = ("user_email", "message", "created_at")
-    search_fields = (
-        "user__email",
-        "message",
-    )  # Allow search by user's email and message content
-    list_filter = ("created_at",)
+    """
+    Admin configuration for managing Contact Form Submissions.
+    """
 
-    def user_email(self, obj):
-        return obj.user.email
+    list_display = ("user_display", "message_snippet", "created_at", "updated_at")
+    list_filter = ("created_at", "updated_at")
+    search_fields = ("user__email", "message")
+    readonly_fields = ("created_at", "updated_at")
+    inlines = [ContactAttachmentInline]
 
-    user_email.admin_order_field = "user__email"
-    user_email.short_description = "User Email"
+    def user_display(self, obj):
+        return f"{obj.user.get_full_name()} ({obj.user.email})"
+
+    user_display.short_description = "User"
+
+    def message_snippet(self, obj):
+        return obj.message[:75] + "..." if len(obj.message) > 75 else obj.message
+
+    message_snippet.short_description = "Message Snippet"
 
 
-# Register the models with the customized admin views
 admin.site.register(ContactFormSubmission, ContactFormSubmissionAdmin)
-admin.site.register(ContactAttachment, ContactAttachmentAdmin)

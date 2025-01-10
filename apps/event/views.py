@@ -9,6 +9,8 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import status
 from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
 from rest_framework.parsers import FormParser
@@ -20,8 +22,10 @@ from .constants import EventStatus as es
 from .constants import EventType as et
 from .models import Opportunity
 from .models import Workshop
+from .models import WorkshopImage
 from .models import WorkshopInstructor
 from .serializers import OpportunitySerializer
+from .serializers import WorkshopImageSerializer
 from .serializers import WorkshopInstructorSerializer
 from .serializers import WorkshopSerializer
 from apps.base.paginator import CustomPageNumberPagination
@@ -411,3 +415,73 @@ class EventListView(APIView):
             return paginator.get_paginated_response(page)
 
         return Response([])
+
+
+class WorkshopImageViewSet(viewsets.ModelViewSet):
+    serializer_class = WorkshopImageSerializer
+    pagination_class = CustomPageNumberPagination
+
+    def get_queryset(self):
+        """
+        Optionally restricts the returned workshop images to a given workshop
+        by filtering against a `workshop` query parameter in the URL.
+        """
+        workshop_id = self.kwargs.get("workshop_id")
+        queryset = WorkshopImage.objects.filter(workshop_id=workshop_id)
+        if not queryset.exists():
+            raise NotFound("Workshop images not found for this workshop.")
+        return queryset
+
+    @action(detail=False, methods=["get"], url_path=r"workshop-images/(?P<workshop_id>\d+)")
+    def workshop_images(self, request, workshop_id=None):
+        """
+        A custom action that retrieves all 'image' fields for a specific workshop,
+        excluding None or empty fields. Includes pagination.
+        """
+        images = (
+            WorkshopImage.objects.filter(workshop_id=workshop_id)
+            .exclude(image=None)
+            .exclude(image="")
+        )
+
+        if not images.exists():
+            raise NotFound("No images found for this workshop.")
+
+        # Apply pagination
+        paginator = self.pagination_class()
+        paginated_images = paginator.paginate_queryset(images, request)
+
+        if paginated_images is not None:
+            serialized_images = self.get_serializer(paginated_images, many=True)
+            return paginator.get_paginated_response(serialized_images.data)
+
+        # Serialize the result
+        image_data = images.values("image")
+        return Response({"images": image_data}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["get"], url_path=r"workshop-files/(?P<workshop_id>\d+)")
+    def workshop_files(self, request, workshop_id=None):
+        """
+        A custom action that retrieves all 'file' fields for a specific workshop,
+        excluding None or empty fields. Includes pagination.
+        """
+        files = (
+            WorkshopImage.objects.filter(workshop_id=workshop_id)
+            .exclude(file=None)
+            .exclude(file="")
+        )
+
+        if not files.exists():
+            raise NotFound("No files found for this workshop.")
+
+        # Apply pagination
+        paginator = self.pagination_class()
+        paginated_files = paginator.paginate_queryset(files, request)
+
+        if paginated_files is not None:
+            serialized_files = self.get_serializer(paginated_files, many=True)
+            return paginator.get_paginated_response(serialized_files.data)
+
+        # Serialize the result
+        file_data = files.values("file")
+        return Response({"files": file_data}, status=status.HTTP_200_OK)
