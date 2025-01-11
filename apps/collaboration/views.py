@@ -4,6 +4,7 @@ from datetime import datetime
 
 from django.db.models import Count
 from django.db.models import Sum
+from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from drf_yasg import openapi
@@ -23,6 +24,8 @@ from .serializers import TaskSerializer
 from apps.base.paginator import CustomPageNumberPagination
 from apps.event.models import Opportunity
 from apps.event.serializers import OpportunitySerializer
+from apps.profile.models import VolunteerRegistration
+from apps.profile.serializers import VolunteerSerializer
 
 
 class OrganizationViewSet(ModelViewSet):
@@ -316,3 +319,41 @@ class OrganizationEventsAPIView(APIView):
 
         # Return paginated response
         return paginator.get_paginated_response(serialized_opportunities)
+
+
+class OrganizationOpportunityVolunteersAPIView(APIView):
+    pagination_class = CustomPageNumberPagination
+
+    def get(self, request, organization_id):
+        # Get the organization and check permissions
+        organization = get_object_or_404(Organization, id=organization_id)
+        if organization.creator != request.user:
+            return Response(
+                {
+                    "detail": "You do not have permission to view "
+                    "this organization's opportunities."
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Count total organized opportunities
+        total_opportunities = Opportunity.objects.filter(organizer=organization).count()
+
+        # Retrieve all volunteers for the organization's opportunities
+        volunteer_registrations = VolunteerRegistration.objects.filter(
+            opportunity__organizer=organization
+        ).select_related("volunteer")
+
+        volunteers = {registration.volunteer for registration in volunteer_registrations}
+
+        # Serialize volunteer data
+        serializer = VolunteerSerializer(volunteers, many=True)
+
+        # Apply pagination
+        paginator = CustomPageNumberPagination()
+        paginated_volunteers = paginator.paginate_queryset(list(volunteers), request)  # noqa
+
+        # Paginated response with opportunity count
+        return paginator.get_paginated_response(
+            {"total_opportunities": total_opportunities, "volunteers": serializer.data}
+        )

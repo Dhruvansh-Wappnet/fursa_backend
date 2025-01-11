@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 from __future__ import annotations
 
 import os
-from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -152,15 +151,16 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
+# FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
-STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
+STATIC_URL = "/static/"
+STATIC_ROOT = os.path.join(BASE_DIR, "static")
 # STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
-STATICFILES_DIRS = [
-    BASE_DIR / "static",
-    os.getenv("STATIC_ROOT"),
-]
+# STATICFILES_DIRS = [
+#     BASE_DIR / "static",
+#     os.getenv("STATIC_ROOT"),
+# ]
 
 CORS_ALLOW_ALL_ORIGINS = True
 
@@ -213,7 +213,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "check-and-send-reminders-every-day": {
         "task": "apps.event.tasks.send_event_reminders",
-        "schedule": timedelta(days=1),  # Schedule to run once a day
+        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
     },
     "send-event-day-notifications-every-day": {
         "task": "apps.event.tasks.send_event_day_notifications",
@@ -225,7 +225,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "generate-certificates-every-day": {
         "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
-        "schedule": crontab(minute=0, hour=0),  # This runs every day at midnight
+        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
     },
 }
 
@@ -264,13 +264,13 @@ JAZZMIN_SETTINGS = {
     "site_logo": "images/logo.png",  # Path to logo image (optional)
     "site_icon": "fa fa-cogs",  # Font Awesome icon for the admin site (optional)
     "welcome_sign": "Welcome to the Fursa Admin",  # Welcome message on the dashboard
-    "show_ui_builder": True,  # Option to display the UI builder tool (default: False)
+    "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
     "hide_apps": [],  # List of apps to hide in the sidebar
     "hide_models": [],  # List of models to hide in the sidebar
     "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
     "search_model": False,  # Disable the search bar (default: False)
-    "custom_css": "css/custom.css",  # Path to custom CSS (optional)
-    "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+    # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
+    # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
     "copyright": "fursa",
     # Whether to display the side menu
     "show_sidebar": True,

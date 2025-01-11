@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.urls import reverse  # noqa
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
@@ -8,6 +9,7 @@ from apps.collaboration.models import Organization
 from apps.collaboration.models import Role
 from apps.collaboration.models import Task
 from apps.event.models import Opportunity
+from apps.profile.models import VolunteerRegistration  # noqa
 
 
 class OpportunityInline(admin.StackedInline):
@@ -61,6 +63,9 @@ class OrganizationAdmin(admin.ModelAdmin):
         "postal_code",
     )
     ordering = ("name",)
+    readonly_fields = ("creator",)  # "total_opportunities", "volunteer_list_html"
+    inlines = [OpportunityInline]
+
     fieldsets = (
         (None, {"fields": ("name", "org_type", "creator")}),
         ("Contact Information", {"fields": ("email", "phone_number", "website")}),
@@ -69,9 +74,54 @@ class OrganizationAdmin(admin.ModelAdmin):
             {"fields": ("address", "country", "state", "city", "postal_code")},
         ),
         ("Additional Information", {"fields": ("about",)}),
+        # ("Statistics", {"fields": ("total_opportunities", "volunteer_list_html")}),
     )
-    readonly_fields = ("creator",)
-    inlines = [OpportunityInline]
+
+    # def total_opportunities(self, obj):
+    #     """Count the total organized events by the organization."""
+    #     return Opportunity.objects.filter(organizer=obj).count()
+
+    # total_opportunities.short_description = "Total Organized Events"
+
+    # def volunteer_count(self, obj):
+    #     """Count unique volunteers registered for the organization's events."""
+    #     return (
+    #         VolunteerRegistration.objects.filter(opportunity__organizer=obj)
+    #         .values("volunteer")
+    #         .distinct()
+    #         .count()
+    #     )
+
+    # volunteer_count.short_description = "Total Volunteers"
+
+    # def volunteer_list_html(self, obj):
+    #     """Display list of volunteers as an HTML formatted
+    #        list with links to their details."""
+    #     volunteers = (
+    #         VolunteerRegistration.objects.filter(opportunity__organizer=obj)
+    #         .select_related("volunteer")
+    #         .values_list(
+    #             "volunteer__id",
+    #             "volunteer__user__first_name",
+    #             "volunteer__user__last_name",
+    #         )
+    #         .distinct()
+    #     )
+
+    #     # Generate the HTML list with links to volunteer's admin detail page
+    #     volunteer_links = [
+    #         format_html(
+    #             "<li><a href='{}'>{} {}</a></li>",
+    #             reverse("admin:collaboration_volunteer_change", args=[volunteer_id]),
+    #             volunteer_first_name,
+    #             volunteer_last_name,
+    #         )
+    #         for volunteer_id, volunteer_first_name, volunteer_last_name in volunteers
+    #     ]
+
+    #     return format_html("<ul>{}</ul>", "".join(volunteer_links))
+
+    # volunteer_list_html.short_description = "Registered Volunteers"
 
 
 # Inline for Task associated with a Role
