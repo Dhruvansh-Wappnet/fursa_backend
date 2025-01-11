@@ -151,15 +151,16 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
+# FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
-STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
+STATIC_URL = "/static/"
+STATIC_ROOT = os.path.join(BASE_DIR, "static")
 # STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
-STATICFILES_DIRS = [
-    BASE_DIR / "static",
-    os.getenv("STATIC_ROOT"),
-]
+# STATICFILES_DIRS = [
+#     BASE_DIR / "static",
+#     os.getenv("STATIC_ROOT"),
+# ]
 
 CORS_ALLOW_ALL_ORIGINS = True
 
@@ -268,8 +269,8 @@ JAZZMIN_SETTINGS = {
     "hide_models": [],  # List of models to hide in the sidebar
     "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
     "search_model": False,  # Disable the search bar (default: False)
-    "custom_css": "css/custom.css",  # Path to custom CSS (optional)
-    "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+    # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
+    # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
     "copyright": "fursa",
     # Whether to display the side menu
     "show_sidebar": True,
