@@ -38,7 +38,7 @@ SECRET_KEY = "django-insecure-w8da7u3&9nby#!js8$o16tj9&j6-^p=1cvp)njdd8psc4g#go3
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env("DEBUG")
 
-ALLOWED_HOSTS = env.list("ALLOWED_HOST")
+ALLOWED_HOSTS = ["*"]
 
 
 # Application definition
@@ -151,7 +151,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-# FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
+FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
 STATIC_URL = "/static/"
@@ -262,7 +262,7 @@ JAZZMIN_SETTINGS = {
     "site_header": "Fursa Admin",  # Header in the admin interface
     "site_brand": "Fursa Admin",  # Brand name in the top left corner
     "site_logo": "images/logo.png",  # Path to logo image (optional)
-    "site_icon": "fa fa-cogs",  # Font Awesome icon for the admin site (optional)
+    "site_icon": "images/logo.png",  # Font Awesome icon for the admin site (optional)
     "welcome_sign": "Welcome to the Fursa Admin",  # Welcome message on the dashboard
     "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
     "hide_apps": [],  # List of apps to hide in the sidebar
