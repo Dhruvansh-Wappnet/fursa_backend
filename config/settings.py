@@ -154,7 +154,7 @@ USE_TZ = True
 FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
-STATIC_URL = "/static/"
+STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
 # STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
 # STATICFILES_DIRS = [
