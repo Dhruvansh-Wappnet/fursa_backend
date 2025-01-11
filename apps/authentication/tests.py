@@ -67,7 +67,7 @@ class AuthenticationTests(TestCase):
 
         self.assertEqual(
             response.json()["email"][0],
-            "custom user with this email address already exists.",
+            "User with this email address already exists.",
         )
 
     @patch("apps.authentication.tasks.send_email_task.delay")

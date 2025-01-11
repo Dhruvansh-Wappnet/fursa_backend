@@ -19,6 +19,9 @@ from apps.authentication.models import CustomUser
 from apps.collaboration.constants import OrgType
 from apps.collaboration.models import Organization
 from apps.event.models import Opportunity
+from apps.profile.models import Volunteer
+from apps.profile.models import VolunteerRegistration
+from apps.profile.serializers import VolunteerSerializer
 
 
 class BaseTestCase(APITestCase):
@@ -738,3 +741,86 @@ class OrganizationEventsAPIViewTestCase(APITestCase):
         response = self.client.get(empty_url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["results"]), 0)
+
+
+class OrganizationOpportunityVolunteersAPITestCase(APITestCase):
+    def setUp(self):
+        # Create test user and organization
+        self.user = CustomUser.objects.create_user(
+            email="test@example.com", username="testuser", password="testpassword"
+        )
+        self.user2 = CustomUser.objects.create_user(
+            email="test2@example.com", username="testuser2", password="testpassword"
+        )
+        self.user3 = CustomUser.objects.create_user(
+            email="test3@example.com", username="testuser3", password="testpassword"
+        )
+        self.client = APIClient()
+        self.organization = Organization.objects.create(
+            name="Test Organization", creator=self.user
+        )
+
+        # Create opportunities and volunteer registrations
+        self.opportunity1 = Opportunity.objects.create(
+            title="Opportunity 1", organizer=self.organization
+        )
+        self.opportunity2 = Opportunity.objects.create(
+            title="Opportunity 2", organizer=self.organization
+        )
+
+        self.volunteer1 = Volunteer.objects.create(user=self.user2)
+        self.volunteer2 = Volunteer.objects.create(user=self.user3)
+
+        VolunteerRegistration.objects.create(
+            volunteer=self.volunteer1, opportunity=self.opportunity1
+        )
+        VolunteerRegistration.objects.create(
+            volunteer=self.volunteer2, opportunity=self.opportunity2
+        )
+
+        self.url = reverse("organization-opportunity-volunteers", args=[self.organization.id])
+        self.client.force_authenticate(user=self.user)
+
+    def test_get_volunteers_success(self):
+        response = self.client.get(self.url)
+
+        # Verify the response contains expected data
+        total_opportunities = Opportunity.objects.filter(organizer=self.organization).count()
+        volunteers = {self.volunteer1, self.volunteer2}
+        serialized_volunteers = VolunteerSerializer(volunteers, many=True).data
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"]["total_opportunities"], total_opportunities)
+        self.assertEqual(response.data["results"]["volunteers"], serialized_volunteers)
+
+    def test_organization_not_found(self):
+        invalid_url = reverse("organization-opportunity-volunteers", args=[999])
+        response = self.client.get(invalid_url)
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["detail"], "No Organization matches the given query.")
+
+    def test_user_without_permission(self):
+        # Create a different user who doesn't own the organization
+        other_user = CustomUser.objects.create_user(
+            username="otheruser", password="otherpassword"
+        )
+        self.client.force_authenticate(user=other_user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            response.data["detail"],
+            "You do not have permission to view this organization's opportunities.",
+        )
+
+    def test_empty_volunteer_list(self):
+        # Clear all Volunteer Registrations
+        VolunteerRegistration.objects.all().delete()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"]["volunteers"], [])
+        self.assertEqual(response.data["results"]["total_opportunities"], 2)
