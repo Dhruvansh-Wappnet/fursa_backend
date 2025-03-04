@@ -1,13 +1,26 @@
+from __future__ import annotations
+
+import os
+
+from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
-from django.conf import settings
+
 from .tasks import send_email_task
-from apps.authentication.models import (
-    CustomUser as User,
-    TokenVerification,
-    OTPVerification,
-)
+from apps.authentication.models import CustomUser as User
+from apps.authentication.models import OTPVerification
+from apps.authentication.models import TokenVerification
 from apps.base.constants import VerificationType as vt
+
+
+# def get_profile_pic_path(instance, filename):
+#     return os.path.join(settings.STORAGE_PATH, "profile_pics", str(instance.id), filename)
+
+# def get_qr_code_path(instance, filename):
+#     return os.path.join(settings.STORAGE_PATH, "qr_codes", str(instance.uuid), filename)
+
+# def get_document_path(instance, filename):
+#     return os.path.join(settings.STORAGE_PATH, "documents", str(instance.organizer_profile.id), filename)
 
 
 def send_account_activate_mail(user: User):
@@ -44,9 +57,9 @@ def send_account_activate_mail(user: User):
             user=user, verification_type=vt.ACCOUNT_ACTIVATION
         )
         # Construct the activation link
-        context["activation_link"] = (
-            f"{settings.BACKEND_HOST}/api/auth/register/verify/{token.token}/"
-        )
+        context[
+            "activation_link"
+        ] = f"{settings.BACKEND_HOST}/api/auth/register/verify/{token.token}/"
 
     # Render the email content
     html_message = render_to_string(
@@ -82,9 +95,7 @@ def send_forgot_password_mail(user: User):
 
     if method == "OTP":
         # Create OTP for password reset
-        otp = OTPVerification.objects.create(
-            user=user, verification_type=vt.FORGOT_PASSWORD
-        )
+        otp = OTPVerification.objects.create(user=user, verification_type=vt.FORGOT_PASSWORD)
         context["otp_code"] = otp.otp
     else:
         # Create token for password reset
@@ -92,14 +103,12 @@ def send_forgot_password_mail(user: User):
             user=user, verification_type=vt.FORGOT_PASSWORD
         )
         # Construct the reset password link
-        context["reset_password_link"] = (
-            f"{settings.FRONTEND_HOST}/login/forgot-password/{token.token}/"
-        )
+        context[
+            "reset_password_link"
+        ] = f"{settings.FRONTEND_HOST}/login/forgot-password/{token.token}/"
 
     # Render the email content
-    html_message = render_to_string(
-        "authentication/forgot_password.html", context=context
-    )
+    html_message = render_to_string("authentication/forgot_password.html", context=context)
     plain_message = strip_tags(html_message)
 
     # Send the email asynchronously

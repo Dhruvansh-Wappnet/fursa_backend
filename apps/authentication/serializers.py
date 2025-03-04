@@ -2,165 +2,167 @@ from __future__ import annotations
 
 import random
 
-from django.conf import settings
 from django.contrib.auth import authenticate
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import ValidationError
 
-from apps.authentication.constants import UserType as ut
+from .constants import UserType
 from apps.authentication.models import CustomUser as User
+from apps.authentication.models import generate_manual_id
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
 from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
-from apps.collaboration.constants import OrgType as ot
-from apps.collaboration.models import Organization
-from apps.profile.models import Volunteer
+from apps.organizationprofile.constants import OrganizerTypeChoices
+from apps.organizationprofile.constants import RegistrationTypeChoices
+from apps.organizationprofile.models import OrganizationDocument
+from apps.organizationprofile.models import OrganizationProfile
+from apps.volunteerprofile.constants import GenderChoices
+from apps.volunteerprofile.models import VolunteerProfile
+
+# from apps.authentication.models import Interest
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """
-    Serializer for the CustomUser model, used for user registration.
-    Handles user creation, including setting the user as inactive,
-    sending an account activation email, and creating an Organization
-    when user_type is ORGANIZATIONS.
-    """
+    # Accept profile_pic in the request and include its absolute URL in the response.
+    profile_pic = serializers.ImageField(required=False)
+    # Include is_social_login from the CustomUser model (read-only)
+    is_social_login = serializers.BooleanField(read_only=True)
 
-    user_type = serializers.ChoiceField(choices=ut.choices, required=True)
+    # Write-only field to optionally accept volunteer's is_verified status
+    volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
+    # Read-only field to output volunteer profile's is_verified status in the response
+    is_verified = serializers.SerializerMethodField(read_only=True)
 
-    # Organization-related fields for the case when user_type is 'ORGANIZATIONS'
-    org_name = serializers.CharField(max_length=255, required=False)
-    org_description = serializers.CharField(required=False, allow_blank=True)
-    org_website = serializers.URLField(required=False, allow_blank=True)
-    org_email = serializers.EmailField(required=False, allow_blank=True)
-    org_phone_number = serializers.CharField(max_length=15, required=False, allow_blank=True)
-    org_address = serializers.CharField(required=False, allow_blank=True)
-    org_country = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    org_state = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    org_city = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    org_postal_code = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    org_type = serializers.ChoiceField(choices=ot.choices, required=False)
+    # Extra fields for volunteer details (write_only)
+    user_type = serializers.ChoiceField(
+        choices=UserType.choices, required=False, write_only=True
+    )
+    nickname = serializers.CharField(required=False, write_only=True)
+    gender = serializers.ChoiceField(
+        choices=GenderChoices.choices, required=False, write_only=True
+    )
+
+    # Extra fields for organizer details (write_only)
+    organizer_type = serializers.ChoiceField(
+        choices=OrganizerTypeChoices.choices, required=False, write_only=True
+    )
+    registration_type = serializers.ChoiceField(
+        choices=RegistrationTypeChoices.choices, required=False, write_only=True
+    )
+    registration_number = serializers.CharField(required=False, write_only=True)
+    license_number = serializers.CharField(required=False, write_only=True)
+    documents = serializers.ListField(
+        child=serializers.FileField(), required=False, write_only=True
+    )
 
     class Meta:
         model = User
         fields = [
+            "id",
             "first_name",
             "last_name",
             "dob",
             "email",
             "password",
+            "phone_number",
+            "profile_pic",
+            "is_social_login",
+            "is_verified",
+            "volunteer_is_verified",
             "user_type",
-            "org_name",
-            "org_description",
-            "org_email",
-            "org_website",
-            "org_phone_number",
-            "org_address",
-            "org_country",
-            "org_state",
-            "org_city",
-            "org_postal_code",
-            "org_type",
+            "nickname",
+            "gender",
+            "organizer_type",
+            "registration_type",
+            "registration_number",
+            "license_number",
+            "documents",
         ]
-        extra_kwargs = {"password": {"write_only": True}}
+        extra_kwargs = {
+            "password": {"write_only": True, "required": False},
+            "first_name": {"required": False},
+            "last_name": {"required": False},
+            "dob": {"required": False},
+            "email": {"required": False},
+            "phone_number": {"required": False},
+            "profile_pic": {"required": False},
+        }
+
+    def to_representation(self, instance):
+        """Override to include absolute URL for profile_pic and conditionally include is_verified."""
+        ret = super().to_representation(instance)
+        request = self.context.get("request")
+        if instance.profile_pic and request:
+            ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url)
+        # Only include is_verified for volunteer users
+        if instance.user_type != UserType.VOLUNTEERS:
+            ret.pop("is_verified", None)
+        return ret
+
+    def get_is_verified(self, obj):
+        """Return the is_verified flag from the volunteer profile if the user is a volunteer."""
+        if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.is_verified
+        return None
 
     def validate(self, attrs):
-        """
-        Validate the user data before creating a new user.
-
-        - Checks if a user with the provided email already exists.
-        - Generates a unique username based on the email prefix.
-        """
+        # Check for duplicate email and generate a unique username if email is provided.
         email = attrs.get("email")
-        if User.objects.filter(email=email).exists():
-            raise serializers.ValidationError(f"User already exists with the email '{email}'")
+        if email and User.objects.filter(email=email).exists():
+            raise ValidationError(f"User already exists with the email '{email}'")
 
-        user_type = attrs.get("user_type")
+        if email:
+            username = email.split("@")[0]
+            rand_digit = ""
+            while True:
+                potential_username = username + rand_digit
+                if not User.objects.filter(username=potential_username).exists():
+                    username = potential_username
+                    break
+                rand_digit = str(random.randint(100, 999))
+            attrs["username"] = username
 
-        if user_type == ut.ORGANIZATIONS:
-            org_email = attrs.get("org_email")
-            if Organization.objects.filter(email=org_email).exists():
-                raise serializers.ValidationError(
-                    f"An organization with the email '{org_email}' already exists."
-                )
-            # Check that required organization fields are provided
-            missing_fields = []
-            required_fields = ["org_name", "org_type", "org_email", "org_phone_number"]
-            for field in required_fields:
-                if not attrs.get(field):
-                    missing_fields.append(field)
-
-            if missing_fields:
-                raise serializers.ValidationError(
-                    f"Missing required organization fields: {', '.join(missing_fields)}"
-                )
-
-        username = email.split("@")[0]
-        rand_digit = ""
-        while True:
-            # Generate a unique username
-            potential_username = username + rand_digit
-            if not User.objects.filter(username=potential_username).exists():
-                username = potential_username
-                break
-            rand_digit = str(random.randint(100, 999))
-
-        attrs["username"] = username
         return super().validate(attrs)
 
     def create(self, validated_data):
-        """
-        Create a new user with the provided validated data.
-        - Sets the user as inactive.
-        - Sends an account activation email.
-        - Creates an Organization if the user_type is ORGANIZATIONS.
-        """
-        user_type = validated_data.get("user_type")
+        # Extract custom fields from validated_data.
+        user_type = validated_data.pop("user_type", None)
+        nickname = validated_data.pop("nickname", None)
+        gender = validated_data.pop("gender", None)
+        organizer_type = validated_data.pop("organizer_type", None)
+        registration_type = validated_data.pop("registration_type", None)
+        registration_number = validated_data.pop("registration_number", None)
+        license_number = validated_data.pop("license_number", None)
+        documents = validated_data.pop("documents", [])
+        # Pop volunteer_is_verified if provided; default to False if not.
+        volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
 
-        # Organization-related fields (only when user_type is ORGANIZATIONS)
-        org_data = {
-            "org_name": validated_data.get("org_name"),
-            "org_description": validated_data.get("org_description", None),
-            "org_website": validated_data.get("org_website", None),
-            "org_email": validated_data.get("org_email", None),
-            "org_phone_number": validated_data.get("org_phone_number", None),
-            "org_address": validated_data.get("org_address", None),
-            "org_country": validated_data.get("org_country", None),
-            "org_state": validated_data.get("org_state", None),
-            "org_city": validated_data.get("org_city", None),
-            "org_postal_code": validated_data.get("org_postal_code", None),
-            "org_type": validated_data.get("org_type"),
-        }
+        # Create the user instance.
+        user = User.objects.create_user(**validated_data, user_type=user_type)
+        user.manual_id = generate_manual_id()
+        user.save()
 
-        for key in org_data:
-            if key in validated_data:
-                validated_data.pop(key)
-
-        validated_data["is_active"] = False
-        user = User.objects.create_user(**validated_data)
-        send_account_activate_mail(user)
-
-        # Conditionally create Volunteer or Organization based on user_type
-        if user_type == ut.VOLUNTEERS:
-            Volunteer.objects.create(user=user)
-        elif user_type == ut.ORGANIZATIONS:
-            # Create the Organization instance with the organization data
-            Organization.objects.create(
-                name=org_data["org_name"],
-                org_type=org_data["org_type"],
-                about=org_data["org_description"],
-                email=org_data["org_email"],
-                website=org_data["org_website"],
-                phone_number=org_data["org_phone_number"],
-                address=org_data["org_address"],
-                country=org_data["org_country"],
-                state=org_data["org_state"],
-                city=org_data["org_city"],
-                postal_code=org_data["org_postal_code"],
-                creator=user,
+        # Create associated profiles based on the user_type.
+        if user_type == UserType.VOLUNTEERS:
+            VolunteerProfile.objects.create(
+                user=user, nickname=nickname, gender=gender, is_verified=volunteer_is_verified
             )
+        elif user_type == UserType.ORGANIZATIONS:
+            organizer_profile = OrganizationProfile.objects.create(
+                user=user,
+                organizer_type=organizer_type,
+                registration_type=registration_type,
+                registration_number=registration_number,
+                license_number=license_number,
+            )
+            # Create OrganizerDocument instances if documents are provided.
+            for document in documents:
+                OrganizationDocument.objects.create(
+                    organizer_profile=organizer_profile, document=document
+                )
 
         return user
 
@@ -183,14 +185,14 @@ class BaseEmailSerializer(serializers.Serializer):
         user = User.objects.filter(email=email).last()
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
-        if not user.is_active:
-            send_account_activate_mail(user)
-            message = (
-                "OTP is sent to the email address."
-                if settings.AUTHENTICATION_METHOD == "OTP"
-                else "Account activation link is sent to the email address."
-            )
-            raise ValidationError(f"User with email '{email}' is not active. {message}")
+        # if not user.is_active:
+        #     send_account_activate_mail(user)
+        #     message = (
+        #         "OTP is sent to the email address."
+        #         if settings.AUTHENTICATION_METHOD == "OTP"
+        #         else "Account activation link is sent to the email address."
+        #     )
+        #     raise ValidationError(f"User with email '{email}' is not active. {message}")
         attrs["user"] = user
         return attrs
 
@@ -212,13 +214,13 @@ class LoginSerializer(BaseEmailSerializer):
         """
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
+        print("user: ", user)
+        print("user.user_type: ", user.user_type)
         password = attrs.get("password")
 
-        # Check if the user's identity is verified
-        if not user.identity_verified:
-            raise ValidationError(
-                "Your identity is not verified. Please verify your identity."
-            )
+        if user.user_type == UserType.VOLUNTEERS:
+            if not user.volunteer_profile.is_verified:
+                raise ValidationError("User is not verified.")
 
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
@@ -241,6 +243,8 @@ class ForgotPasswordSerializer(BaseEmailSerializer):
         """
         attrs = super().validate(attrs)
         user = attrs.pop("user")
+        if user.is_social_login:
+            raise ValidationError("Password reset is not allowed for social media accounts.")
         send_forgot_password_mail(user)
         return attrs
 
@@ -269,6 +273,9 @@ class ChangePasswordSerializer(BaseEmailSerializer):
             raise serializers.ValidationError("Invalid params")
 
         user: User = attrs.get("user")
+        if user.is_social_login:
+            raise ValidationError("Password reset is not allowed for social media accounts.")
+
         if old_password:
             if user.check_password(old_password):
                 user.set_password(password)
@@ -407,15 +414,102 @@ class ResendOtpSerializer(serializers.Serializer):
         send_account_activate_mail(user)
 
 
-class UserProfileSerializer(serializers.ModelSerializer):
+class AccountInfoSerializer(serializers.ModelSerializer):
+    # This field is computed using CustomUser.get_full_name()
+    full_name = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = User
         fields = [
             "id",
+            "profile_pic",
+            "first_name",
+            "last_name",
+            "full_name",
             "email",
             "phone_number",
-            "user_type",
-            "identity_verified",
-            "profile_picture",
+            "password",
+            "manual_id",
         ]
-        read_only_fields = ["id", "user_type", "identity_verified"]
+        extra_kwargs = {
+            # Mark these fields as read-only to prevent editing.
+            "password": {"read_only": True},
+            "manual_id": {"read_only": True},
+        }
+
+    def get_full_name(self, obj):
+        return obj.get_full_name()
+
+
+# class SocialAuthSerializer(serializers.ModelSerializer):
+#     email = serializers.EmailField(validators=[])  # Remove unique validator for email
+#     # Field to indicate if the user is new (created now) or already exists
+#     is_new_user = serializers.SerializerMethodField(read_only=True)
+#     # manual_id is auto-generated, so mark it as read-only
+#     manual_id = serializers.CharField(read_only=True)
+
+#     class Meta:
+#         model = User
+#         fields = (
+#             'first_name',
+#             'last_name',
+#             'email',
+#             'profile_pic',
+#             'social_media_id',
+#             'social_media_provider',
+#             'user_type',
+#             'manual_id',
+#             'is_new_user',
+#         )
+#         extra_kwargs = {
+#             'profile_pic': {'required': False},
+#             'social_media_id': {'required': True},
+#             'social_media_provider': {'required': True},
+#             'user_type': {'required': True},
+#         }
+
+#     def get_is_new_user(self, obj):
+#         return getattr(obj, '_is_new_user', False)
+
+#     def validate_email(self, value):
+#         # Normalize the email.
+#         return value.lower()
+
+#     def create(self, validated_data):
+#         email = validated_data.get('email')
+#         user = User.objects.filter(email=email).first()
+#         if user:
+#             # Update existing user with the provided data.
+#             user.first_name = validated_data.get('first_name', user.first_name)
+#             user.last_name = validated_data.get('last_name', user.last_name)
+#             if 'profile_pic' in validated_data:
+#                 user.profile_pic = validated_data.get('profile_pic')
+#             user.social_media_id = validated_data.get('social_media_id', user.social_media_id)
+#             user.social_media_provider = validated_data.get('social_media_provider', user.social_media_provider)
+#             user.user_type = validated_data.get('user_type', user.user_type)
+#             user.save()
+#             user._is_new_user = False
+#             return user
+#         else:
+#             # Generate a unique username based on email.
+#             base_username = email.split('@')[0]
+#             username = base_username
+#             while User.objects.filter(username=username).exists():
+#                 rand_digit = str(random.randint(100, 999))
+#                 username = f"{base_username}{rand_digit}"
+#             validated_data['username'] = username
+#             # Mark this as a social login user.
+#             validated_data['is_social_login'] = True
+#             # Create the new user.
+#             user = User.objects.create_user(**validated_data)
+#             user._is_new_user = True
+#             return user
+
+
+# class InterestSerializer(serializers.ModelSerializer):
+#     """
+#     Serializer for the Interest model.
+#     """
+#     class Meta:
+#         model = Interest
+#         fields = ["id", "name"]

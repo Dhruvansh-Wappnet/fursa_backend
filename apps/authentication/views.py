@@ -4,25 +4,35 @@ from django.conf import settings
 from django.http.request import QueryDict
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
+from rest_framework import filters
+from rest_framework import generics
 from rest_framework import mixins
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import FormParser
+from rest_framework.parsers import JSONParser
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
+from apps.authentication.models import Interest
+from apps.authentication.serializers import AccountInfoSerializer
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
 from apps.authentication.serializers import ResendOtpSerializer
-from apps.authentication.serializers import UserProfileSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.serializers import VerifyAccountOTPSerializer
+from apps.base.paginator import CustomPagination
+from apps.base.response import CustomResponse
+
+# from apps.authentication.serializers import InterestSerializer
 
 
 class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
@@ -33,6 +43,7 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
     permission_classes = [AllowAny]
     queryset = User.objects.all()
     serializer_class = UserSerializer
+    # parser_classes = [MultiPartParser, FormParser]
 
     @swagger_auto_schema(
         request_body=UserSerializer,
@@ -40,17 +51,24 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
     )
     def create(self, request, *args, **kwargs):
         """
-        Handle user registration and send an OTP
-        or account activation link based on the configured method.
+        Handle user registration and send an OTP or account activation link
+        based on the configured method.
         """
-        response = super().create(request, *args, **kwargs)
-
-        if settings.AUTHENTICATION_METHOD == "OTP":
-            message = "OTP has been sent to the email address."
-        else:
-            message = "Account activation link has been sent to the email address."
-        response.data = {"message": message}
-        return response
+        try:
+            response = super().create(request, *args, **kwargs)
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message="Registration failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        message = "Registration successful."
+        return CustomResponse(
+            data=response.data,
+            message=message,
+            status_code=status.HTTP_201_CREATED,
+        )
 
 
 class LoginViewSet(viewsets.ViewSet):
@@ -72,10 +90,20 @@ class LoginViewSet(viewsets.ViewSet):
         Handle the login process by validating the credentials provided.
 
         Returns:
-            Response: A success message with the user's data and authentication token.
+            Response: A success message with the user's data and authentication token,
+                    or a custom error response on failure.
         """
         serializer = LoginSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            # Return a custom error response with the validation errors.
+            return CustomResponse(
+                data=None,
+                message="Login failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
 
         user = serializer.validated_data["user"]
 
@@ -86,9 +114,9 @@ class LoginViewSet(viewsets.ViewSet):
         user_data = UserSerializer(instance=user).data
         user_data["auth_token"] = auth_token.key
 
-        return Response(
-            {"message": "Login successful.", "data": user_data},
-            status=status.HTTP_200_OK,
+        return CustomResponse(
+            data={"message": "Login successful.", "data": user_data},
+            status_code=status.HTTP_200_OK,
         )
 
     @swagger_auto_schema(request_body=ForgotPasswordSerializer, tags=["Auth"])
@@ -104,14 +132,22 @@ class LoginViewSet(viewsets.ViewSet):
         or OTP to the user's email.
         """
         serializer = ForgotPasswordSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            return CustomResponse(
+                data=None,
+                message="Forgot password failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
 
         if settings.AUTHENTICATION_METHOD == "OTP":
             message = "Please check your email for the OTP."
         else:
             message = "Please check your email for the password reset link."
 
-        return Response({"message": message}, status=status.HTTP_200_OK)
+        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
 
     @swagger_auto_schema(request_body=ChangePasswordSerializer, tags=["Auth"])
     @action(
@@ -129,11 +165,18 @@ class LoginViewSet(viewsets.ViewSet):
             Response: A success message indicating the password was updated successfully.
         """
         serializer = ChangePasswordSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            return CustomResponse(
+                data=None,
+                message="Change password failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
 
-        return Response(
-            {"message": "Password updated successfully."},
-            status=status.HTTP_200_OK,
+        return CustomResponse(
+            message="Password updated successfully.", status_code=status.HTTP_200_OK
         )
 
 
@@ -172,12 +215,20 @@ class ResendOtpApiView(APIView):
 
         data["resend_type"] = data.pop("type")
         serializer = ResendOtpSerializer(data=data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            return CustomResponse(
+                data=None,
+                message="Resend OTP failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
         if settings.AUTHENTICATION_METHOD == "OTP":
             message = "OTP has been sent to the email address."
         else:
             message = "Account activation link has been sent to the email address."
-        return Response({"status": True, "message": message})
+        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
 
 
 class VerifyOtpApiView(APIView):
@@ -200,7 +251,7 @@ class VerifyOtpApiView(APIView):
                 ),
                 "otp": openapi.Schema(type=openapi.TYPE_STRING, description="OTP"),
             },
-            required=["email", "type", "otp"],  # Specify required fields if applicable
+            required=["email", "type", "otp"],
         ),
     )
     def post(self, request, *args, **kwargs):
@@ -208,12 +259,16 @@ class VerifyOtpApiView(APIView):
         Verify the OTP provided by the user and activate their account.
 
         Returns:
-            Response: Returns the user's data and authentication token
-            upon successful verification.
+            Response: Returns the user's data and authentication token upon successful verification,
+                      or a custom error response if validation fails.
         """
-
         if settings.AUTHENTICATION_METHOD != "OTP":
-            raise ValidationError("Invalid Request.")
+            return CustomResponse(
+                data=None,
+                message="Invalid Request.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"detail": "Invalid Request."},
+            )
 
         data = request.data.copy()
         new_data = {
@@ -222,32 +277,102 @@ class VerifyOtpApiView(APIView):
             "otp": data.get("otp"),
         }
         serializer = VerifyAccountOTPSerializer(data=new_data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            return CustomResponse(
+                data=None,
+                message="OTP verification failed.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
 
         response_data = {"token": serializer.token, "user_id": serializer.user_id}
-
-        return Response(
-            {
-                "status": True,
-                "message": "OPT verified successfully.",
-                "data": response_data,
-            },
-            status=status.HTTP_200_OK,
+        return CustomResponse(
+            message="OTP verified successfully.",
+            data=response_data,
+            status_code=status.HTTP_200_OK,
         )
 
 
-class UserProfileViewSet(viewsets.ModelViewSet):
+class AccountInfoView(generics.RetrieveUpdateAPIView):
     """
-    ViewSet for managing user profiles for the authenticated user.
+    API view to retrieve or update account information for the current user.
+    Exposed fields:
+      - profile_pic
+      - first_name
+      - last_name
+      - full_name (computed)
+      - email
+      - phone_number
+    Non-editable fields:
+      - password
+      - manual_id
     """
 
-    serializer_class = UserProfileSerializer
-    parser_classes = (MultiPartParser,)
-    http_method_names = ["get", "put", "patch"]
-    lookup_field = "id"
+    serializer_class = AccountInfoSerializer
 
-    def get_queryset(self):
-        """
-        Return the authenticated user's instance as a queryset.
-        """
-        return User.objects.filter(id=self.request.user.id)
+    def get_object(self):
+        # Returns the currently authenticated user.
+        return self.request.user
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return CustomResponse(
+            data=serializer.data,
+            message="Account information retrieved",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return CustomResponse(
+            data=serializer.data,
+            message="Account information updated",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+# class SocialAuthAPIView(APIView):
+#     """
+#     API endpoint to handle social authentication.
+#     Accepts: first_name, last_name, email, profile_pic,
+#              social_media_id, social_media_provider.
+#     Returns: User details with 'is_new_user' flag and manual_id.
+#     """
+#     permission_classes = [AllowAny]
+#     @swagger_auto_schema(
+#         request_body=SocialAuthSerializer,
+#         tags=["Auth"],
+#     )
+#     def post(self, request, *args, **kwargs):
+#         serializer = SocialAuthSerializer(data=request.data, context={'request': request})
+#         if serializer.is_valid():
+#             user = serializer.save()
+#             return CustomResponse(
+#                 data=serializer.data,
+#                 message="User authenticated successfully.",
+#                 status_code=status.HTTP_200_OK
+#             )
+#         return CustomResponse(
+#             errors=serializer.errors,
+#             message="Validation Error",
+#             status_code=status.HTTP_400_BAD_REQUEST
+#         )
+
+
+# class InterestViewSet(viewsets.ModelViewSet):
+#     """
+#     ViewSet for handling CRUD operations for the Interest model.
+#     """
+#     queryset = Interest.objects.all()
+#     serializer_class = InterestSerializer
+#     permission_classes = [IsAuthenticated]
+#     pagination_class = CustomPagination
+#     filter_backends = [filters.SearchFilter]
+#     search_fields = ['name']

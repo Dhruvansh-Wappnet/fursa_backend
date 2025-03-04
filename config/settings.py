@@ -53,14 +53,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "apps.base",
     "apps.authentication",
-    "apps.profile",
-    "apps.notification",
-    "apps.collaboration",
-    "apps.event",
-    "apps.marketing",
-    "apps.achievement",
-    "apps.community",
-    "apps.support",
+    "apps.volunteerprofile",
+    "apps.organizationprofile",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -205,29 +199,6 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")  # Stores task results in t
 CELERY_CACHE_BACKEND = env(
     "CELERY_CACHE_BACKEND"
 )  # Uses Django cache framework for task state
-
-CELERY_BEAT_SCHEDULE = {
-    "check-and-publish-opportunities": {
-        "task": "apps.event.tasks.check_and_publish_opportunities",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
-    },
-    "check-and-send-reminders-every-day": {
-        "task": "apps.event.tasks.send_event_reminders",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
-    },
-    "send-event-day-notifications-every-day": {
-        "task": "apps.event.tasks.send_event_day_notifications",
-        "schedule": crontab(minute=0, hour=0),
-    },
-    "update_event_status-every-5-minutes": {
-        "task": "apps.event.tasks.check_and_update_event_status",
-        "schedule": 300.0,  # Every 5 minutes
-    },
-    "generate-certificates-every-day": {
-        "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
-    },
-}
 
 
 FRONTEND_HOST = env("FRONTEND_HOST")

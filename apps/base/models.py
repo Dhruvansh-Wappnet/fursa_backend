@@ -1,7 +1,11 @@
+from __future__ import annotations
+
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
-from datetime import timedelta
-from django.conf import settings
+
 from apps.base.constants import VerificationType as vt
 
 
@@ -31,9 +35,7 @@ class VerificationModel(models.Model):
 
     user = models.ForeignKey("authentication.CustomUser", on_delete=models.CASCADE)
     verification_type = models.CharField(
-        choices=vt.choices,
-        default=vt.ACCOUNT_ACTIVATION,
-        max_length=20,
+        choices=vt.choices, default=vt.ACCOUNT_ACTIVATION, max_length=20
     )
     created_at = models.DateTimeField(auto_now_add=True)
     is_used = models.BooleanField(default=False)
@@ -46,7 +48,5 @@ class VerificationModel(models.Model):
             bool: True if the token or OTP has expired, False otherwise.
         """
 
-        expiry_time = self.created_at + timedelta(
-            minutes=settings.OTP_OR_LINK_EXPIRY_TIME
-        )
+        expiry_time = self.created_at + timedelta(minutes=settings.OTP_OR_LINK_EXPIRY_TIME)
         return timezone.now() > expiry_time

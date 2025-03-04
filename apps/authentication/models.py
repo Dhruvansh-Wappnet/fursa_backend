@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import os
 import random
 import secrets
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import BaseUserManager
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from apps.authentication.constants import UserType as ut
+from .constants import SocialMediaProviderChoices
+from .constants import UserType
 from apps.base.models import BaseModel
 from apps.base.models import VerificationModel
-from apps.base.utils import get_profile_path
+
+
+def get_profile_pic_path(instance, filename):
+    return os.path.join(settings.STORAGE_PATH, "profile_pics", str(instance.id), filename)
 
 
 def generate_otp():
@@ -19,9 +26,42 @@ def generate_otp():
 
 
 def generate_token():
-    # Gnerate a new Token of 64 bytes
+    # Generate a new Token of 64 bytes
     token = secrets.token_urlsafe(64)
     return token
+
+
+def generate_manual_id():
+    # Generate a unique manual ID
+    return secrets.token_urlsafe(16)
+
+
+class CustomUserManager(BaseUserManager):
+    def create_user(self, email, password=None, **extra_fields):
+        if not email:
+            raise ValueError("The Email field must be set")
+        email = self.normalize_email(email)
+        user = self.model(email=email, **extra_fields)
+        user.manual_id = generate_manual_id()
+        if password:
+            user.set_password(password)
+        else:
+            # Store password as null for social login users
+            user.password = None
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, email, password=None, **extra_fields):
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("user_type", UserType.ADMIN)  # Assign ADMIN user type
+
+        if extra_fields.get("is_staff") is not True:
+            raise ValueError("Superuser must have is_staff=True.")
+        if extra_fields.get("is_superuser") is not True:
+            raise ValueError("Superuser must have is_superuser=True.")
+
+        return self.create_user(email, password, **extra_fields)
 
 
 class CustomUser(BaseModel, AbstractUser):
@@ -29,27 +69,39 @@ class CustomUser(BaseModel, AbstractUser):
     Custom user model that extends Django's AbstractUser.
     """
 
+    password = models.CharField(_("password"), max_length=128, null=True, blank=True)
+
     email = models.EmailField(_("email address"), unique=True)
     dob = models.DateField(blank=True, null=True)
-    phone_number = models.CharField(max_length=20, blank=True, null=True)
-
-    user_type = models.CharField(
-        max_length=20,
-        choices=ut.choices,
-        default=ut.PUBLIC_USERS,
+    phone_number = models.CharField(max_length=15, blank=True, null=True)
+    is_social_login = models.BooleanField(default=False)
+    social_media_id = models.CharField(max_length=255, blank=True, null=True)
+    social_media_provider = models.CharField(
+        max_length=50, choices=SocialMediaProviderChoices.choices, blank=True, null=True
     )
-
-    identity_verified = models.BooleanField(default=False)  # KYC verified
-
-    profile_picture = models.ImageField(upload_to=get_profile_path, blank=True, null=True)
-    bio = models.TextField(blank=True, null=True)
+    manual_id = models.CharField(max_length=32, unique=True)
+    profile_pic = models.ImageField(
+        max_length=255, upload_to=get_profile_pic_path, blank=True, null=True
+    )
+    instagram_link = models.URLField(blank=True, null=True)
+    whatsapp_link = models.URLField(blank=True, null=True)
+    linkedin_link = models.URLField(blank=True, null=True)
+    facebook_link = models.URLField(blank=True, null=True)
+    twitter_link = models.URLField(blank=True, null=True)
+    user_type = models.CharField(max_length=20, choices=UserType.choices)
+    interests = models.ManyToManyField("Interest", related_name="users", blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]
 
-    class Meta:
-        verbose_name = "User"
-        verbose_name_plural = "Users"
+    objects = CustomUserManager()
+
+
+class Interest(BaseModel):
+    name = models.CharField(max_length=100, unique=True)
+
+    def __str__(self):
+        return self.name
 
 
 class OTPVerification(VerificationModel):
@@ -66,3 +118,19 @@ class TokenVerification(VerificationModel):
     """
 
     token = models.CharField(max_length=90, default=generate_token, editable=False)
+
+
+class UserTypeApproval(BaseModel):
+    """
+    Model to manage the approval requirement for specific user types.
+    """
+
+    USER_TYPE_CHOICES = [
+        (UserType.VOLUNTEERS, "Volunteer"),
+        (UserType.ORGANIZATIONS, "Organization"),
+    ]
+    user_type = models.CharField(max_length=20, choices=USER_TYPE_CHOICES, unique=True)
+    requires_approval = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.user_type} - Requires Approval: {self.requires_approval}"
