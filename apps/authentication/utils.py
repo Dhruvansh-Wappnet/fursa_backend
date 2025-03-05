@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
@@ -11,16 +9,6 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.base.constants import VerificationType as vt
-
-
-# def get_profile_pic_path(instance, filename):
-#     return os.path.join(settings.STORAGE_PATH, "profile_pics", str(instance.id), filename)
-
-# def get_qr_code_path(instance, filename):
-#     return os.path.join(settings.STORAGE_PATH, "qr_codes", str(instance.uuid), filename)
-
-# def get_document_path(instance, filename):
-#     return os.path.join(settings.STORAGE_PATH, "documents", str(instance.organizer_profile.id), filename)
 
 
 def send_account_activate_mail(user: User):
