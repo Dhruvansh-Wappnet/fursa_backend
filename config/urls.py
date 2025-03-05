@@ -50,7 +50,7 @@ urlpatterns = [
     ),
     path("redoc/", schema_view.with_ui("redoc", cache_timeout=0), name="schema-redoc"),
     path("api/", include("apps.authentication.urls")),
-    # path("api/", include("apps.volunteerprofile.urls")),
+    path("api/", include("apps.volunteerprofile.urls")),
     # path("api/", include("apps.organizationprofile.urls")),
     path("admin/", admin.site.urls),
 ]

@@ -73,3 +73,13 @@
 #         user.save()
 #         return instance
 from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.volunteerprofile.models import VolunteerProfile
+
+
+class VolunteerProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VolunteerProfile
+        fields = ["is_verified"]

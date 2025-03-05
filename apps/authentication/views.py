@@ -4,7 +4,6 @@ from django.conf import settings
 from django.http.request import QueryDict
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
-from rest_framework import filters
 from rest_framework import generics
 from rest_framework import mixins
 from rest_framework import status
@@ -12,24 +11,19 @@ from rest_framework import viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.pagination import PageNumberPagination
-from rest_framework.parsers import FormParser
-from rest_framework.parsers import JSONParser
-from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
-from apps.authentication.models import Interest
+from apps.authentication.models import Interest  # noqa
 from apps.authentication.serializers import AccountInfoSerializer
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
 from apps.authentication.serializers import ResendOtpSerializer
+from apps.authentication.serializers import SocialAuthSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.serializers import VerifyAccountOTPSerializer
-from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 
 # from apps.authentication.serializers import InterestSerializer
@@ -259,7 +253,8 @@ class VerifyOtpApiView(APIView):
         Verify the OTP provided by the user and activate their account.
 
         Returns:
-            Response: Returns the user's data and authentication token upon successful verification,
+            Response: Returns the user's data and
+                      authentication token upon successful verification,
                       or a custom error response if validation fails.
         """
         if settings.AUTHENTICATION_METHOD != "OTP":
@@ -338,32 +333,39 @@ class AccountInfoView(generics.RetrieveUpdateAPIView):
         )
 
 
-# class SocialAuthAPIView(APIView):
-#     """
-#     API endpoint to handle social authentication.
-#     Accepts: first_name, last_name, email, profile_pic,
-#              social_media_id, social_media_provider.
-#     Returns: User details with 'is_new_user' flag and manual_id.
-#     """
-#     permission_classes = [AllowAny]
-#     @swagger_auto_schema(
-#         request_body=SocialAuthSerializer,
-#         tags=["Auth"],
-#     )
-#     def post(self, request, *args, **kwargs):
-#         serializer = SocialAuthSerializer(data=request.data, context={'request': request})
-#         if serializer.is_valid():
-#             user = serializer.save()
-#             return CustomResponse(
-#                 data=serializer.data,
-#                 message="User authenticated successfully.",
-#                 status_code=status.HTTP_200_OK
-#             )
-#         return CustomResponse(
-#             errors=serializer.errors,
-#             message="Validation Error",
-#             status_code=status.HTTP_400_BAD_REQUEST
-#         )
+class SocialAuthAPIView(APIView):
+    """
+    API endpoint to handle social authentication.
+    Accepts: first_name, last_name, email, profile_pic,
+             social_media_id, social_media_provider.
+    Returns: User details with 'is_new_user' flag, manual_id, and token.
+    """
+
+    permission_classes = [AllowAny]
+
+    @swagger_auto_schema(
+        request_body=SocialAuthSerializer,
+        tags=["Auth"],
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = SocialAuthSerializer(data=request.data, context={"request": request})
+        if serializer.is_valid():
+            user = serializer.save()
+            token, _ = Token.objects.get_or_create(user=user)  # Get or create token
+            user_data = SocialAuthSerializer(user).data
+            user_data["token"] = token.key
+            return CustomResponse(
+                data={
+                    "user": user_data,
+                },
+                message="User authenticated successfully.",
+                status_code=status.HTTP_200_OK,
+            )
+        return CustomResponse(
+            errors=serializer.errors,
+            message="Validation Error",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 # class InterestViewSet(viewsets.ModelViewSet):

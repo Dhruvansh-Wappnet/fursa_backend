@@ -37,3 +37,76 @@
 #         kwargs["partial"] = True
 #         return self.update(request, *args, **kwargs)
 from __future__ import annotations
+
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
+from rest_framework.status import HTTP_200_OK
+from rest_framework.status import HTTP_400_BAD_REQUEST
+from rest_framework.status import HTTP_403_FORBIDDEN
+from rest_framework.views import APIView
+
+from .serializers import VolunteerProfileSerializer
+from apps.authentication.models import CustomUser as User
+from apps.base.response import CustomResponse
+
+
+class UpdateVolunteerVerificationView(APIView):
+    @swagger_auto_schema(
+        request_body=VolunteerProfileSerializer,
+        responses={
+            200: openapi.Response(
+                "Volunteer verification status updated successfully",
+                VolunteerProfileSerializer,
+            ),
+            400: "Bad Request",
+            403: "Forbidden",
+        },
+    )
+    def post(self, request, *args, **kwargs):
+        user_id = request.data.get("user_id")
+
+        if not user_id:
+            return CustomResponse(
+                message="User ID is required.",
+                status_code=HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return CustomResponse(
+                message="User not found.",
+                status_code=HTTP_400_BAD_REQUEST,
+            )
+
+        if user.user_type != "volunteer":
+            return CustomResponse(
+                message="User is not a volunteer.",
+                status_code=HTTP_403_FORBIDDEN,
+            )
+
+        volunteer_profile = getattr(user, "volunteer_profile", None)
+
+        if not volunteer_profile:
+            return CustomResponse(
+                message="Volunteer profile not found.",
+                status_code=HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = VolunteerProfileSerializer(
+            volunteer_profile, data=request.data, partial=True
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+            return CustomResponse(
+                data=serializer.data,
+                message="Volunteer verification status updated successfully.",
+                status_code=HTTP_200_OK,
+            )
+
+        return CustomResponse(
+            message="Invalid data.",
+            errors=serializer.errors,
+            status_code=HTTP_400_BAD_REQUEST,
+        )

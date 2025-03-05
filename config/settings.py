@@ -160,6 +160,19 @@ CORS_ALLOW_ALL_ORIGINS = True
 
 CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
 
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "accept-encoding",
+    "authorization",
+    "content-type",
+    "dnt",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-lang",
+]
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
@@ -199,6 +212,13 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")  # Stores task results in t
 CELERY_CACHE_BACKEND = env(
     "CELERY_CACHE_BACKEND"
 )  # Uses Django cache framework for task state
+
+CELERY_BEAT_SCHEDULE = {
+    "generate_missing_qr_codes": {
+        "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
+        "schedule": crontab(minute="*/5"),
+    },
+}
 
 
 FRONTEND_HOST = env("FRONTEND_HOST")

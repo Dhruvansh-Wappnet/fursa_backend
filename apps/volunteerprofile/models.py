@@ -64,17 +64,22 @@ class VolunteerProfile(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self.qr_code:
-            # Construct the file path for the QR code image
-            qr_code_path = get_qr_code_path(self, f"{self.uuid}.png")
-            # Generate the QR code as a PIL Image
-            img = generate_qr_code(str(self.uuid))
-            # Save the image to an in-memory buffer
-            buffer = BytesIO()
-            img.save(buffer, format="PNG")
-            buffer.seek(0)
-            # Create a ContentFile from the buffer's content
-            file_content = ContentFile(buffer.read())
-            # Save the file using Django's default storage (which is configured to use Minio/S3)
-            saved_filename = default_storage.save(qr_code_path, file_content)
-            self.qr_code = saved_filename
+            try:
+                # Construct the file path for the QR code image
+                qr_code_path = get_qr_code_path(self, f"{self.uuid}.png")
+                # Generate the QR code as a PIL Image
+                img = generate_qr_code(str(self.uuid))
+                # Save the image to an in-memory buffer
+                buffer = BytesIO()
+                img.save(buffer, format="PNG")
+                buffer.seek(0)
+                # Create a ContentFile from the buffer's content
+                file_content = ContentFile(buffer.read())
+                # Save the file using Django's default storage (Minio/S3)
+                saved_filename = default_storage.save(qr_code_path, file_content)
+                self.qr_code = saved_filename
+            except Exception as e:
+                print(f"Failed to generate QR code for VolunteerProfile {self.uuid}: {e}")
+                # Continue saving the instance without a QR code
+
         super().save(*args, **kwargs)
