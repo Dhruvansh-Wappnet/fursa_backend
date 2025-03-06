@@ -12,6 +12,7 @@ from rest_framework.exceptions import ValidationError
 from .constants import UserType
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import generate_manual_id
+from apps.authentication.models import Interest
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
@@ -23,8 +24,6 @@ from apps.organizationprofile.models import OrganizationDocument
 from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.constants import GenderChoices
 from apps.volunteerprofile.models import VolunteerProfile
-
-# from apps.authentication.models import Interest
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -227,8 +226,6 @@ class LoginSerializer(BaseEmailSerializer):
         """
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
-        print("user: ", user)
-        print("user.user_type: ", user.user_type)
         password = attrs.get("password")
 
         # if user.user_type == UserType.VOLUNTEERS:
@@ -604,10 +601,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         return user
 
 
-# class InterestSerializer(serializers.ModelSerializer):
-#     """
-#     Serializer for the Interest model.
-#     """
-#     class Meta:
-#         model = Interest
-#         fields = ["id", "name"]
+class InterestSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Interest
+        fields = ["id", "name"]

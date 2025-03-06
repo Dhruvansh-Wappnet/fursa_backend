@@ -1,21 +1,13 @@
-# from django.urls import path, include
-# from rest_framework.routers import DefaultRouter
-# from .views import VolunteerProfileViewSet
-# router = DefaultRouter()
-# router.register(r"volunteer-profile", VolunteerProfileViewSet, basename="volunteer-profile")
-# urlpatterns = [
-#     path("", include(router.urls)),
-# ]
 from __future__ import annotations
 
 from django.urls import path
 
-from .views import UpdateVolunteerVerificationView
+from .views import VolunteerProfileView
+from .views import VolunteerQRCodeView
 
 urlpatterns = [
+    path("volunteer-profile/", VolunteerProfileView.as_view(), name="volunteer-profile"),
     path(
-        "volunteer/update-verification/",
-        UpdateVolunteerVerificationView.as_view(),
-        name="update-volunteer-verification",
+        "volunteer-profile/qr-code/", VolunteerQRCodeView.as_view(), name="volunteer_qr_code"
     ),
 ]

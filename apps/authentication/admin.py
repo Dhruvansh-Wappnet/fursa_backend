@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+from django.utils.translation import gettext_lazy as _
+
+from .models import CustomUser
+from .models import Interest
+from .models import UserTypeApproval
+
+
+@admin.register(CustomUser)
+class CustomUserAdmin(UserAdmin):
+    """
+    Admin configuration for CustomUser model.
+    """
+
+    model = CustomUser
+    list_display = (
+        "email",
+        "username",
+        "phone_number",
+        "user_type",
+        "is_active",
+        "is_staff",
+        "is_superuser",
+    )
+    list_filter = ("user_type", "is_active", "is_staff", "is_superuser")
+    search_fields = ("email", "username", "phone_number")
+    ordering = ("email",)
+    filter_horizontal = ("interests",)
+
+    fieldsets = (
+        (
+            _("Personal Info"),
+            {"fields": ("email", "username", "dob", "phone_number", "profile_pic")},
+        ),
+        (
+            _("Social Media"),
+            {"fields": ("is_social_login", "social_media_id", "social_media_provider")},
+        ),
+        (
+            _("Links"),
+            {
+                "fields": (
+                    "instagram_link",
+                    "whatsapp_link",
+                    "linkedin_link",
+                    "facebook_link",
+                    "twitter_link",
+                )
+            },
+        ),
+        (
+            _("Permissions"),
+            {
+                "fields": (
+                    "is_active",
+                    "is_staff",
+                    "is_superuser",
+                    "groups",
+                    "user_permissions",
+                )
+            },
+        ),
+        (_("User Type & Interests"), {"fields": ("user_type", "interests")}),
+        (_("Authentication"), {"fields": ("password",)}),
+    )
+
+    add_fieldsets = (
+        (
+            _("Create User"),
+            {
+                "classes": ("wide",),
+                "fields": ("email", "username", "password1", "password2"),
+            },
+        ),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        """
+        Make `email` read-only after creation to prevent accidental changes.
+        """
+        if obj:  # Editing an existing object
+            return ("email",)
+        return ()
+
+
+@admin.register(Interest)
+class InterestAdmin(admin.ModelAdmin):
+    """
+    Admin configuration for Interest model.
+    """
+
+    list_display = ("name",)
+    search_fields = ("name",)
+
+
+@admin.register(UserTypeApproval)
+class UserTypeApprovalAdmin(admin.ModelAdmin):
+    """
+    Admin configuration for UserTypeApproval model.
+    """
+
+    list_display = ("user_type", "requires_approval")
+    list_filter = ("requires_approval",)
+    search_fields = ("user_type",)
