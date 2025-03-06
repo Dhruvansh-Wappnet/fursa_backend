@@ -115,6 +115,9 @@ class UserSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         # Check for duplicate email and generate a unique username if email is provided.
         email = attrs.get("email")
+        if not email:
+            raise ValidationError("Email is required")
+
         if email and User.objects.filter(email=email).exists():
             raise ValidationError(f"User already exists with the email '{email}'")
 
