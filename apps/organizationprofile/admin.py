@@ -6,6 +6,7 @@ from django.urls import path
 from django.urls import reverse
 from django.utils.html import format_html
 
+from .constants import OrganizationStatusChoices
 from .models import OrganizationDocument
 from .models import OrganizationProfile
 from apps.authentication.tasks import send_email_task
@@ -58,7 +59,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     )
 
     def action_buttons(self, obj):
-        if obj.organization_status == "pending":
+        if obj.organization_status == OrganizationStatusChoices.PENDING:
             approve_url = reverse("admin:approve_profile", args=[obj.id])
             reject_url = reverse("admin:reject_profile", args=[obj.id])
             return format_html(
@@ -87,7 +88,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     def approve_profile(self, request, profile_id):
         """Approve organization profile"""
         profile = OrganizationProfile.objects.get(id=profile_id)
-        profile.organization_status = "approved"
+        profile.organization_status = OrganizationStatusChoices.APPROVED
         profile.rejection_reason = None
         profile.save()
 
@@ -105,7 +106,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         if request.method == "POST":
             rejection_reason = request.POST.get("reason")
             profile = OrganizationProfile.objects.get(id=profile_id)
-            profile.organization_status = "rejected"
+            profile.organization_status = OrganizationStatusChoices.REJECTED
             profile.rejection_reason = rejection_reason
             profile.save()
 
