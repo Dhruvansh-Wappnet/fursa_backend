@@ -22,7 +22,7 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = VolunteerProfileSerializer
 
     # Define the constant message once
-    PROFILE_NOT_FOUND_MESSAGE = "No volunteer profile found for this user."
+    PROFILE_NOT_FOUND_MESSAGE = "Volunteer profile not found."
 
     def get_object(self):
         """Retrieve the authenticated user's volunteer profile,
@@ -43,7 +43,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         if not instance:
             return self.handle_profile_not_found()
         serializer = self.get_serializer(instance)
-        return CustomResponse(data=serializer.data, message="Profile retrieved successfully.")
+        return CustomResponse(
+            data=serializer.data, message="Volunteer profile retrieved successfully."
+        )
 
     def put(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -52,7 +54,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         serializer = self.get_serializer(instance, data=request.data, partial=False)
         serializer.is_valid(raise_exception=True)  # Errors will be caught in handle_exception
         serializer.save()
-        return CustomResponse(data=serializer.data, message="Profile updated successfully.")
+        return CustomResponse(
+            data=serializer.data, message="Volunteer profile updated successfully."
+        )
 
     def patch(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -61,7 +65,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)  # Errors will be caught in handle_exception
         serializer.save()
-        return CustomResponse(data=serializer.data, message="Profile updated successfully.")
+        return CustomResponse(
+            data=serializer.data, message="Volunteer profile updated successfully."
+        )
 
     def handle_exception(self, exc):
         """Ensure all errors are returned in CustomResponse format."""
@@ -86,11 +92,11 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
         try:
             volunteer_profile = user.volunteer_profile
         except VolunteerProfile.DoesNotExist:
-            return CustomResponse(message="Volunteer profile not found", status_code=404)
+            return CustomResponse(message="Volunteer profile not found.", status_code=404)
 
         # Check if the QR code exists
         if not volunteer_profile.qr_code:
-            return CustomResponse(message="QR code not generated", status_code=400)
+            return CustomResponse(message="QR code not generated.", status_code=400)
 
         # Get the QR code file path
         qr_code_path = volunteer_profile.qr_code.name
@@ -99,10 +105,8 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
             qr_code_url = default_storage.url(qr_code_path)
 
             return CustomResponse(
-                message="QR code details fetched successfully",
-                data={
-                    "qr_code_url": qr_code_url,
-                },
+                message="QR code details fetched successfully.",
+                data={"qr_code_url": qr_code_url},
                 status_code=200,
             )
 

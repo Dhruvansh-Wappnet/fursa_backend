@@ -17,7 +17,7 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
     """
 
     serializer_class = OrganizerProfileSerializer
-    PROFILE_NOT_FOUND_MESSAGE = "No organizer profile found for this user."
+    PROFILE_NOT_FOUND_MESSAGE = "Organizer profile not found."
     # parser_classes = (parsers.MultiPartParser, parsers.FormParser)  # Allows file uploads
 
     def get_object(self):
@@ -40,7 +40,9 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
             return self.handle_profile_not_found()
 
         serializer = self.get_serializer(instance)
-        return CustomResponse(data=serializer.data, message="Profile retrieved successfully.")
+        return CustomResponse(
+            data=serializer.data, message="Organizer profile retrieved successfully."
+        )
 
     def put(self, request, *args, **kwargs):
         """Update Organizer Profile (Full Update)"""
@@ -52,10 +54,10 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         if serializer.is_valid():
             serializer.save()
             return CustomResponse(
-                data=serializer.data, message="Profile updated successfully."
+                data=serializer.data, message="Organizer profile updated successfully."
             )
         return CustomResponse(
-            message="Validation Error",
+            message="Validation error occurred.",
             errors=serializer.errors,
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -70,10 +72,10 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         if serializer.is_valid():
             serializer.save()
             return CustomResponse(
-                data=serializer.data, message="Profile updated successfully."
+                data=serializer.data, message="Organizer profile updated successfully."
             )
         return CustomResponse(
-            message="Validation Error",
+            message="Validation error occurred.",
             errors=serializer.errors,
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -83,7 +85,7 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         response = exception_handler(exc, self.get_exception_handler_context())
         if response is not None:
             return CustomResponse(
-                message="An error occurred",
+                message="An error occurred.",
                 errors=response.data,
                 status_code=response.status_code,
             )

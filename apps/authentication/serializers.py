@@ -5,6 +5,7 @@ import random
 import requests
 from django.contrib.auth import authenticate
 from django.core.files.base import ContentFile
+from django.utils.timezone import now
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import ValidationError
@@ -563,6 +564,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 else:
                     user.profile_pic = profile_pic
 
+            user.last_login = now()
+
             user.save()
             user._is_new_user = False
         else:
@@ -572,6 +575,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 username = f"{base_username}{random.randint(100, 999)}"
             validated_data["username"] = username
             validated_data["is_social_login"] = True
+            validated_data["last_login"] = now()
 
             user = User.objects.create_user(**validated_data)
             user._is_new_user = True

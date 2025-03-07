@@ -149,12 +149,9 @@ FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
 STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
-STATIC_ROOT = os.path.join(BASE_DIR, "static")
-# STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
-# STATICFILES_DIRS = [
-#     BASE_DIR / "static",
-#     os.getenv("STATIC_ROOT"),
-# ]
+
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
 
 CORS_ALLOW_ALL_ORIGINS = True
 
