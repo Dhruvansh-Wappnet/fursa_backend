@@ -99,8 +99,16 @@ class UserSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         request = self.context.get("request")
-        if instance.profile_pic and request:
-            ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url)
+        if instance.is_social_login:
+            # For social login: prioritize profile_pic if available, otherwise use social_profile_pic_url
+            if instance.profile_pic:
+                ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url) if request else instance.profile_pic.url
+            elif instance.social_profile_pic_url:
+                ret["profile_pic"] = instance.social_profile_pic_url  # Use social profile URL
+        else:
+            # For normal login, always return profile_pic if available
+            if instance.profile_pic:
+                ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url) if request else instance.profile_pic.url
         # Only include is_verified for volunteer users
         if instance.user_type != UserType.VOLUNTEERS:
             ret.pop("is_verified", None)
@@ -232,6 +240,12 @@ class LoginSerializer(BaseEmailSerializer):
         # if user.user_type == UserType.VOLUNTEERS:
         #     if not user.volunteer_profile.is_verified:
         #         raise ValidationError("User is not verified.")
+
+        # Check if the user signed up via social login
+        if user.is_social_login:
+            raise ValidationError(
+                "This account was created using a social login. Please log in using your social account."
+            )
 
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
@@ -428,6 +442,7 @@ class ResendOtpSerializer(serializers.Serializer):
 class AccountInfoSerializer(serializers.ModelSerializer):
     # This field is computed using CustomUser.get_full_name()
     full_name = serializers.SerializerMethodField(read_only=True)
+    profile_pic = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = User
@@ -453,6 +468,20 @@ class AccountInfoSerializer(serializers.ModelSerializer):
     def get_full_name(self, obj):
         return obj.get_full_name()
 
+    def get_profile_pic(self, obj):
+        """Return profile_pic based on is_social_login condition."""
+        request = self.context.get("request")  # Get request from serializer context
+        if obj.is_social_login:
+            if obj.profile_pic:
+                return request.build_absolute_uri(obj.profile_pic.url) if request else obj.profile_pic.url
+            elif obj.social_profile_pic_url:
+                return obj.social_profile_pic_url  # Use social profile URL
+        else:
+            if obj.profile_pic:
+                return request.build_absolute_uri(obj.profile_pic.url) if request else obj.profile_pic.url
+        return None  # Default return None if no profile pic is found
+
+
 
 class SocialAuthSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(validators=[])  # Remove unique validator for email
@@ -464,6 +493,21 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     # Read-only field to output volunteer profile's is_verified status in the response
     is_verified = serializers.SerializerMethodField(read_only=True)
 
+    # New optional fields for volunteers
+    nickname = serializers.CharField(required=False, allow_blank=True)
+    gender = serializers.ChoiceField(choices=GenderChoices.choices, required=False)
+    dob = serializers.DateField(required=False, allow_null=True)
+    phone_number = serializers.CharField(required=False, allow_blank=True)
+
+    # New optional fields for organizations
+    organizer_type = serializers.CharField(required=False, allow_blank=True)
+    registration_type = serializers.CharField(required=False, allow_blank=True)
+    registration_number = serializers.CharField(required=False, allow_blank=True)
+    license_number = serializers.CharField(required=False, allow_blank=True)
+    documents = serializers.ListField(child=serializers.FileField(), required=False, write_only=True)
+
+    social_profile_pic_url = serializers.URLField(required=False, allow_null=True)
+
     class Meta:
         model = User
         fields = (
@@ -471,19 +515,28 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "email",
-            "profile_pic",
+            "social_profile_pic_url",
             "social_media_id",
             "social_media_provider",
             "user_type",
             "manual_id",
             "is_new_user",
             "organization_id",
-            "is_verified",
+            "nickname",
+            "gender",
+            "dob",
+            "phone_number",
+            "organizer_type",
+            "registration_type",
+            "registration_number",
+            "license_number",
+            "documents",
             "volunteer_is_verified",
+            "is_verified",
         )
         extra_kwargs = {
-            "profile_pic": {"required": False},
-            "social_media_id": {"required": True},
+            "social_profile_pic_url": {"required": False},
+            "social_media_id": {"required": False},
             "social_media_provider": {"required": True},
             "user_type": {"required": True},
         }
@@ -494,8 +547,16 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         ret = super().to_representation(instance)
         request = self.context.get("request")
 
-        if instance.profile_pic and request:
-            ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url)
+        if instance.is_social_login:
+            # For social login: prioritize profile_pic if available, otherwise use social_profile_pic_url
+            if instance.profile_pic:
+                ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url) if request else instance.profile_pic.url
+            elif instance.social_profile_pic_url:
+                ret["profile_pic"] = instance.social_profile_pic_url  # Use social profile URL
+        else:
+            # For normal login, always return profile_pic if available
+            if instance.profile_pic:
+                ret["profile_pic"] = request.build_absolute_uri(instance.profile_pic.url) if request else instance.profile_pic.url
 
         # Include additional details based on user type
         if instance.user_type == UserType.VOLUNTEERS and hasattr(
@@ -540,10 +601,40 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         user_type = validated_data.get("user_type")
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
         organization_id = validated_data.pop("organization_id", None)
-        profile_pic = validated_data.pop("profile_pic", None)
+        profile_pic = validated_data.pop("social_profile_pic_url", None)
+
+        volunteer_data = {
+            "nickname": validated_data.pop("nickname", ""),
+            "gender": validated_data.pop("gender", None),
+            "dob": validated_data.pop("dob", None),
+            "phone_number": validated_data.pop("phone_number", ""),
+        }
+
+        organization_data = {
+            "organizer_type": validated_data.pop("organizer_type", ""),
+            "registration_type": validated_data.pop("registration_type", ""),
+            "registration_number": validated_data.pop("registration_number", ""),
+            "license_number": validated_data.pop("license_number", ""),
+            "documents": validated_data.pop("documents", []),
+            "phone_number": validated_data.pop("phone_number", ""),
+        }
 
         user = User.objects.filter(email=email).first()
         if user:
+            if not user.is_social_login:
+                raise serializers.ValidationError(
+                    {"error": "This email is already registered with password authentication. Please log in with your credentials."}
+                )
+            
+            if user.social_media_id != validated_data.get("social_media_id"):
+                raise serializers.ValidationError(
+                    {"social_media_id": "This social media ID is already registered with another account."}
+                )
+            
+            if user.user_type != user_type:
+                raise serializers.ValidationError(
+                    {"user_type": "You cannot change your user type after registration."}
+                )
             # Update existing user
             user.first_name = validated_data.get("first_name", user.first_name)
             user.last_name = validated_data.get("last_name", user.last_name)
@@ -553,19 +644,11 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             )
             user.user_type = validated_data.get("user_type", user.user_type)
 
-            if profile_pic:
-                if isinstance(profile_pic, str) and profile_pic.startswith("http"):
-                    response = requests.get(profile_pic)
-                    if response.status_code == 200:
-                        file_name = f"profile_pics/{user.id}_profile.jpg"
-                        user.profile_pic.save(
-                            file_name, ContentFile(response.content), save=True
-                        )
-                else:
-                    user.profile_pic = profile_pic
+            if profile_pic: 
+                if not user.profile_pic:
+                    user.social_profile_pic_url = profile_pic
 
             user.last_login = now()
-
             user.save()
             user._is_new_user = False
         else:
@@ -581,26 +664,23 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user._is_new_user = True
 
             if profile_pic:
-                if isinstance(profile_pic, str) and profile_pic.startswith("http"):
-                    response = requests.get(profile_pic)
-                    if response.status_code == 200:
-                        file_name = f"profile_pics/{user.id}_profile.jpg"
-                        user.profile_pic.save(
-                            file_name, ContentFile(response.content), save=True
-                        )
-                else:
-                    user.profile_pic = profile_pic
-                user.save()
+                user.social_profile_pic_url = profile_pic
+            
+            user.save()
 
-        if user_type == UserType.ORGANIZATIONS and not hasattr(user, "organizer_profile"):
-            OrganizationProfile.objects.create(user=user)
-        elif user_type == UserType.VOLUNTEERS and not hasattr(user, "volunteer_profile"):
-            VolunteerProfile.objects.create(
-                user=user,
-                organization=organization_id,
-                is_verified=volunteer_is_verified,
-                is_public=True,
-            )
+        # Create or update VolunteerProfile
+        if user_type == UserType.VOLUNTEERS:
+            volunteer_profile, created = VolunteerProfile.objects.get_or_create(user=user)
+            for attr, value in volunteer_data.items():
+                setattr(volunteer_profile, attr, value)
+            volunteer_profile.organization = organization_id
+            volunteer_profile.save()
+        # Create or update OrganizationProfile
+        elif user_type == UserType.ORGANIZATIONS:
+            org_profile, created = OrganizationProfile.objects.get_or_create(user=user)
+            for attr, value in organization_data.items():
+                setattr(org_profile, attr, value)
+            org_profile.save()
 
         return user
 
@@ -609,3 +689,12 @@ class InterestSerializer(serializers.ModelSerializer):
     class Meta:
         model = Interest
         fields = ["id", "name"]
+
+
+class CheckUserSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        """Check if the email exists in the database."""
+        is_new_user = not User.objects.filter(email=value).exists()
+        return {"email": value, "is_new_user": is_new_user}

@@ -8,6 +8,7 @@ from rest_framework import generics
 from rest_framework import mixins
 from rest_framework import status
 from rest_framework import viewsets
+from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest  # noqa
-from apps.authentication.serializers import AccountInfoSerializer
+from apps.authentication.serializers import AccountInfoSerializer, CheckUserSerializer
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
@@ -349,24 +350,59 @@ class SocialAuthAPIView(APIView):
     )
     def post(self, request, *args, **kwargs):
         serializer = SocialAuthSerializer(data=request.data, context={"request": request})
-        if serializer.is_valid():
-            user = serializer.save()
-            token, _ = Token.objects.get_or_create(user=user)  # Get or create token
-            user_data = SocialAuthSerializer(user).data
-            user_data["token"] = token.key
+
+        try:
+            if serializer.is_valid(raise_exception=True):  # Raises a ValidationError if invalid
+                user = serializer.save()
+                token, _ = Token.objects.get_or_create(user=user)  # Get or create token
+                user_data = SocialAuthSerializer(user).data
+                user_data["token"] = token.key
+                return CustomResponse(
+                    data={"user": user_data},
+                    message="User authenticated successfully.",
+                    status_code=status.HTTP_200_OK,
+                )
+
+        except serializers.ValidationError as e:  # Handles validation errors
             return CustomResponse(
-                data={
-                    "user": user_data,
-                },
-                message="User authenticated successfully.",
+                errors=e.detail,  # Returns the specific validation errors
+                message="Validation Error",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as e:  # Handles any unexpected errors
+            return CustomResponse(
+                errors={"error": str(e)},
+                message="Something went wrong, please try again.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class CheckUserAPIView(APIView):
+    """
+    API to check if a user exists in the database.
+    Accepts: { "email": "user@example.com" }
+    Returns: { "email": "user@example.com", "is_new_user": true/false }
+    """
+
+    permission_classes = [AllowAny]
+
+    @swagger_auto_schema(
+        request_body=CheckUserSerializer,
+        tags=["Auth"],
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = CheckUserSerializer(data=request.data)
+        if serializer.is_valid():
+            return CustomResponse(
+                data=serializer.validated_data,
+                message="User check completed.",
                 status_code=status.HTTP_200_OK,
             )
         return CustomResponse(
             errors=serializer.errors,
-            message="Validation Error",
+            message="Validation error.",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
-
 
 # class InterestViewSet(viewsets.ModelViewSet):
 #     """

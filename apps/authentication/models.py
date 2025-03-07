@@ -79,6 +79,7 @@ class CustomUser(BaseModel, AbstractUser):
     social_media_provider = models.CharField(
         max_length=50, choices=SocialMediaProviderChoices.choices, blank=True, null=True
     )
+    social_profile_pic_url = models.URLField(blank=True, null=True)
     manual_id = models.CharField(max_length=32, unique=True)
     profile_pic = models.ImageField(
         max_length=255, upload_to=get_profile_pic_path, blank=True, null=True

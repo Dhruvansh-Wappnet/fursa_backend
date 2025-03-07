@@ -4,7 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import AccountInfoView
+from .views import AccountInfoView, CheckUserAPIView
 from .views import LoginViewSet
 from .views import RegistrationViewSet
 from .views import ResendOtpApiView
@@ -24,4 +24,5 @@ urlpatterns = [
     path("account/", AccountInfoView.as_view(), name="account-info"),
     path("verify_otp_or_token/", VerifyOtpApiView.as_view(), name="verify_otp_or_token"),
     path("resend_otp_or_token/", ResendOtpApiView.as_view(), name="resend_otp_or_token"),
+    path("check-user/", CheckUserAPIView.as_view(), name="check-user"),
 ]

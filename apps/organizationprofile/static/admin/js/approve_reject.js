@@ -56,8 +56,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
             // First modal: confirmation to verify the profile
             showModal("Organization Approval", "Do you want to verify the organizer?",
-                `<button id="modal-yes" style="margin-right: 10px;">Yes</button>
-                 <button id="modal-no">No</button>`
+                `<button id="modal-no">No</button>
+                <button id="modal-yes" style="margin-right: 10px;">Yes</button>`
             );
 
             document.getElementById("modal-yes").addEventListener("click", function () {
@@ -76,32 +76,70 @@ document.addEventListener("DOMContentLoaded", function () {
                 showModal("Reject Reason", "Please provide a reason for rejection:",
                     `<textarea id="modal-rejection-reason" rows="4" style="width: 100%;"></textarea>
                      <div style="margin-top: 10px; text-align: right;">
-                         <button id="modal-save" style="margin-right: 10px;">Save</button>
                          <button id="modal-cancel">Cancel</button>
+                         <button id="modal-save" style="margin-right: 10px;">Save</button>
                      </div>`
                 );
 
+                // document.getElementById("modal-save").addEventListener("click", function () {
+                //     let reason = document.getElementById("modal-rejection-reason").value;
+                //     if (reason.trim() !== "") {
+                //         fetch(rejectUrl, {
+                //             method: "POST",
+                //             headers: {
+                //                 "Content-Type": "application/x-www-form-urlencoded",
+                //                 "X-CSRFToken": getCookie("csrftoken")
+                //             },
+                //             body: "reason=" + encodeURIComponent(reason)
+                //         })
+                //         .then(response => response.json())
+                //         .then(data => {
+                //             // Remove alert message and simply hide the modal and reload
+                //             hideModal();
+                //             location.reload();
+                //         });
+                //     } else {
+                //         alert("Please provide a rejection reason.");
+                //     }
+                // });
                 document.getElementById("modal-save").addEventListener("click", function () {
-                    let reason = document.getElementById("modal-rejection-reason").value;
-                    if (reason.trim() !== "") {
+                    let reasonInput = document.getElementById("modal-rejection-reason");
+                    let buttonContainer = reasonInput.parentNode.querySelector("div"); // Select the button container
+                    let errorMessage = document.getElementById("error-message");
+                
+                    if (!errorMessage) {
+                        errorMessage = document.createElement("p");
+                        errorMessage.id = "error-message";
+                        errorMessage.style.color = "red";
+                        errorMessage.style.marginTop = "5px";
+                        errorMessage.style.textAlign = "left";
+                        
+                        // Insert the error message before the button container
+                        reasonInput.parentNode.insertBefore(errorMessage, buttonContainer);
+                    }
+                
+                    if (reasonInput.value.trim() === "") {
+                        errorMessage.textContent = "Please provide a rejection reason.";
+                    } else {
+                        errorMessage.textContent = ""; // Clear error message
+                
                         fetch(rejectUrl, {
                             method: "POST",
                             headers: {
                                 "Content-Type": "application/x-www-form-urlencoded",
                                 "X-CSRFToken": getCookie("csrftoken")
                             },
-                            body: "reason=" + encodeURIComponent(reason)
+                            body: "reason=" + encodeURIComponent(reasonInput.value)
                         })
                         .then(response => response.json())
                         .then(data => {
-                            // Remove alert message and simply hide the modal and reload
                             hideModal();
                             location.reload();
                         });
-                    } else {
-                        alert("Please provide a rejection reason.");
                     }
                 });
+                
+                
 
                 document.getElementById("modal-cancel").addEventListener("click", function () {
                     hideModal();
