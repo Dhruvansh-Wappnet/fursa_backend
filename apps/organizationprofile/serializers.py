@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.authentication.models import Interest
+from apps.authentication.serializers import InterestSerializer
+from apps.organizationprofile.models import OrganizationDocument
+from apps.organizationprofile.models import OrganizationProfile
+
+
+class OrganizationDocumentSerializer(serializers.ModelSerializer):
+    """
+    Serializer for Organization Documents.
+    Allows file uploads and updates.
+    """
+
+    class Meta:
+        model = OrganizationDocument
+        fields = ["id", "document", "uploaded_at"]
+
+
+class OrganizerProfileSerializer(serializers.ModelSerializer):
+    instagram_link = serializers.URLField(
+        source="user.instagram_link", required=False, allow_null=True
+    )
+    whatsapp_link = serializers.URLField(
+        source="user.whatsapp_link", required=False, allow_null=True
+    )
+    linkedin_link = serializers.URLField(
+        source="user.linkedin_link", required=False, allow_null=True
+    )
+    facebook_link = serializers.URLField(
+        source="user.facebook_link", required=False, allow_null=True
+    )
+    twitter_link = serializers.URLField(
+        source="user.twitter_link", required=False, allow_null=True
+    )
+
+    # For response: Nested InterestSerializer (id + name)
+    interests = InterestSerializer(source="user.interests", many=True, read_only=True)
+
+    # For request: Accepts only a list of interest names
+    interest_names = serializers.ListField(
+        child=serializers.CharField(), write_only=True, required=False
+    )
+
+    documents = OrganizationDocumentSerializer(many=True, read_only=True)
+
+    new_documents = serializers.ListField(
+        child=serializers.FileField(), write_only=True, required=False
+    )
+
+    class Meta:
+        model = OrganizationProfile
+        fields = [
+            "id",
+            "company_name",
+            "field",
+            "organizer_type",
+            "registration_type",
+            "registration_number",
+            "license_number",
+            "instagram_link",
+            "whatsapp_link",
+            "linkedin_link",
+            "facebook_link",
+            "twitter_link",
+            "interests",  # For response (with ID & name)
+            "interest_names",  # For request (only names)
+            "documents",
+            "new_documents",
+        ]
+
+    def update(self, instance, validated_data):
+        """Update both `OrganizationProfile` and `CustomUser` fields."""
+        user_data = validated_data.pop("user", {})
+        interest_names = validated_data.pop(
+            "interest_names", None
+        )  # Get interest names from request
+        new_documents = validated_data.pop("new_documents", None)
+
+        # Update OrganizationProfile fields
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        # Update User fields
+        user = instance.user
+        for attr, value in user_data.items():
+            setattr(user, attr, value)
+        user.save()
+
+        # Normalize and update interests
+        if interest_names is not None:
+            normalized_names = [
+                name.strip().lower() for name in interest_names
+            ]  # Convert to lowercase
+            interests = [
+                Interest.objects.get_or_create(name=name)[0] for name in normalized_names
+            ]
+            user.interests.set(interests)
+
+        # **Handle Document Uploads**
+        if new_documents:
+            # Delete existing documents
+            instance.documents.all().delete()
+            for doc_file in new_documents:
+                OrganizationDocument.objects.create(
+                    organizer_profile=instance, document=doc_file
+                )
+
+        return instance

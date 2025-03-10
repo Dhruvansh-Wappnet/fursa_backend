@@ -53,14 +53,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "apps.base",
     "apps.authentication",
-    "apps.profile",
+    "apps.volunteerprofile",
+    "apps.organizationprofile",
     "apps.notification",
-    "apps.collaboration",
-    "apps.event",
-    "apps.marketing",
-    "apps.achievement",
-    "apps.community",
-    "apps.support",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -155,16 +150,26 @@ FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
 STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
-STATIC_ROOT = os.path.join(BASE_DIR, "static")
-# STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
-# STATICFILES_DIRS = [
-#     BASE_DIR / "static",
-#     os.getenv("STATIC_ROOT"),
-# ]
+
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
 
 CORS_ALLOW_ALL_ORIGINS = True
 
 CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "accept-encoding",
+    "authorization",
+    "content-type",
+    "dnt",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-lang",
+]
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
@@ -207,25 +212,9 @@ CELERY_CACHE_BACKEND = env(
 )  # Uses Django cache framework for task state
 
 CELERY_BEAT_SCHEDULE = {
-    "check-and-publish-opportunities": {
-        "task": "apps.event.tasks.check_and_publish_opportunities",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
-    },
-    "check-and-send-reminders-every-day": {
-        "task": "apps.event.tasks.send_event_reminders",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
-    },
-    "send-event-day-notifications-every-day": {
-        "task": "apps.event.tasks.send_event_day_notifications",
-        "schedule": crontab(minute=0, hour=0),
-    },
-    "update_event_status-every-5-minutes": {
-        "task": "apps.event.tasks.check_and_update_event_status",
-        "schedule": 300.0,  # Every 5 minutes
-    },
-    "generate-certificates-every-day": {
-        "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
+    "generate_missing_qr_codes": {
+        "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
+        "schedule": crontab(minute="*/5"),
     },
 }
 
@@ -256,6 +245,15 @@ AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
 
 MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+
+SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY")
+SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET")
+
+LINKEDIN_REDIRECT_URI = env("LINKEDIN_REDIRECT_URI")
+
+LINKEDIN_AUTH_URL = env("LINKEDIN_AUTH_URL")
+LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 
 JAZZMIN_SETTINGS = {
     "site_title": "Fursa Admin",  # Title shown in the browser tab

@@ -1,119 +1,130 @@
-from __future__ import annotations
-
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.response import Response
-from rest_framework.viewsets import ModelViewSet
+from apps.notification.models import Notification, UserNotification
+from apps.authentication.models import CustomUser as User
+from apps.notification.serializers import (
+    NotificationSerializer,
+    UserNotificationSerializer,
+    UserNotificationUpdateSerializer,
+)
+from apps.base.response import CustomResponse
+from apps.base.paginator import CustomPagination
 
-from .models import Notification
-from .serializers import BulkUpdateDeleteSerializer
-from .serializers import NotificationSerializer
-from apps.base.paginator import CustomPageNumberPagination
 
-
-class NotificationViewSet(ModelViewSet):
+class NotificationViewSet(viewsets.ModelViewSet):
+    """
+    CRUD operations for Notifications.
+    """
     queryset = Notification.objects.all()
     serializer_class = NotificationSerializer
-    pagination_class = CustomPageNumberPagination
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            # Get the authenticated user from the request
+            user = request.user
+
+            # Create a notification
+            notification = serializer.save()
+
+            # Create a UserNotification only for the authenticated user
+            UserNotification.objects.create(user=user, notification=notification)
+
+            return CustomResponse(
+                data=serializer.data,
+                message="Notification created successfully for the authenticated user.",
+                status_code=status.HTTP_201_CREATED,
+            )
+
+        return CustomResponse(
+            errors=serializer.errors,
+            message="Failed to create notification.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+
+
+class UserNotificationViewSet(viewsets.ModelViewSet):
+    """
+    CRUD operations for User Notifications.
+    """
+    serializer_class = UserNotificationSerializer
+    pagination_class = CustomPagination
 
     def get_queryset(self):
-        """Retrieve notifications for the authenticated user."""
-        user = self.request.user
-        queryset = Notification.objects.filter(users=user)
+        return UserNotification.objects.filter(user=self.request.user).order_by("-created_at")
 
-        # Filter based on the 'is_read' query parameter
-        is_read = self.request.query_params.get("is_read")
-        if is_read is not None:
-            queryset = queryset.filter(is_read=is_read.lower() == "true")
-
-        return queryset
-
-    @swagger_auto_schema(
-        manual_parameters=[
-            openapi.Parameter(
-                "is_read",
-                openapi.IN_QUERY,
-                description="Filter notifications by read status. Use 'true' for read and 'false' for unread.",
-                type=openapi.TYPE_BOOLEAN,
-            )
-        ]
-    )
     def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page, many=True)
+
+        unread_count = queryset.filter(is_read=False).count()
+        response_data = {
+            "notifications": serializer.data,
+            "unread_count": unread_count,
+        }
+
+        return self.get_paginated_response(response_data)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return CustomResponse(
+                data=serializer.data,
+                message="User notification updated successfully.",
+                status_code=status.HTTP_200_OK,
+            )
+        return CustomResponse(
+            errors=serializer.errors,
+            message="Failed to update user notification.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        instance.delete()
+        return CustomResponse(
+            message="User notification deleted successfully.",
+            status_code=status.HTTP_204_NO_CONTENT,
+        )
+
+    @action(detail=False, methods=["PATCH"], url_path="mark-read")
+    def mark_read(self, request):
         """
-        Retrieve a list of notifications for the authenticated user.
-        Also includes the count of unread notifications (where is_read=False).
+        Bulk update the 'is_read' status of notifications.
+        Accepts either a list of notification IDs or the 'mark_all' flag.
         """
-        notifications = self.get_queryset()
-        unread_count = notifications.filter(is_read=False).count()
-
-        # Get the paginated response for notifications
-        page = self.paginate_queryset(notifications)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(
-                {
-                    "notifications": serializer.data,
-                    "unread_count": unread_count,
-                }
+        serializer = UserNotificationUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return CustomResponse(
+                errors=serializer.errors,
+                message="Invalid data provided.",
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        # If not paginated, return the response directly
-        serializer = self.get_serializer(notifications, many=True)
-        return Response(
-            {
-                "notifications": serializer.data,
-                "unread_count": unread_count,
-            }
-        )
+        notification_ids = serializer.validated_data.get("notification_ids", [])
+        is_read = serializer.validated_data["is_read"]
+        mark_all = serializer.validated_data.get("mark_all", False)
 
-    @swagger_auto_schema(
-        operation_description="Mark notifications as read/unread in bulk",
-        request_body=BulkUpdateDeleteSerializer,
-    )
-    @action(detail=False, methods=["patch"], url_path="read-unread")
-    def bulk_read(self, request):
-        """Mark notifications as read/unread in bulk."""
-        notification_ids = request.data.get("ids", [])
-        is_read = request.data.get("is_read", True)
+        user_notifications = UserNotification.objects.filter(user=request.user)
 
-        if not notification_ids:
-            return Response({"error": "Notification IDs are required."}, status=400)
-
-        # Ensure that the notifications belong to the authenticated user
-        notifications = Notification.objects.filter(
-            id__in=notification_ids, users=request.user
-        )
-
-        if notifications.count() != len(notification_ids):
-            return Response(
-                {"error": "Some notifications do not belong to this user."}, status=403
+        if mark_all:
+            user_notifications.update(is_read=is_read)
+        elif notification_ids:
+            user_notifications.filter(id__in=notification_ids).update(is_read=is_read)
+        else:
+            return CustomResponse(
+                message="Provide either 'notification_ids' or set 'mark_all' to True.",
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        notifications.update(is_read=is_read)
-        return Response({"message": "Notifications updated successfully."}, status=200)
-
-    @swagger_auto_schema(
-        operation_description="Delete notifications in bulk",
-        request_body=BulkUpdateDeleteSerializer,
-    )
-    @action(detail=False, methods=["delete"], url_path="delete")
-    def bulk_delete(self, request):
-        """Delete notifications in bulk."""
-        notification_ids = request.data.get("ids", [])
-
-        if not notification_ids:
-            return Response({"error": "Notification IDs are required."}, status=400)
-
-        # Ensure that the notifications belong to the authenticated user
-        notifications = Notification.objects.filter(
-            id__in=notification_ids, users=request.user
+        unread_count = user_notifications.filter(is_read=False).count()
+        return CustomResponse(
+            message="Notifications updated successfully.",
+            data={"unread_count": unread_count},
+            status_code=status.HTTP_200_OK,
         )
-
-        if notifications.count() != len(notification_ids):
-            return Response(
-                {"error": "Some notifications do not belong to this user."}, status=403
-            )
-
-        notifications.delete()
-        return Response({"message": "Notifications deleted successfully."}, status=200)

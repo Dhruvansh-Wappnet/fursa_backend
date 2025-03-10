@@ -18,3 +18,4 @@ boto3==1.35.57
 django-storages==1.14.4
 qrcode==8.0
 django-filter==24.3
+requests==2.32.3

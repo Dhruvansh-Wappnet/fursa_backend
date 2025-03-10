@@ -38,7 +38,7 @@ db.sqlite3-journal
 # Media and static files
 media/
 staticfiles/
-static/
+# static/
 
 # Security and sensitive files
 *.pem
@@ -78,3 +78,6 @@ db.sqlite3-journal
 # others
 celerybeat-schedule
 celerybeat-schedule.db
+celerybeat-schedule.bak
+celerybeat-schedule.dat
+celerybeat-schedule.dir
