@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import requests
 from django.conf import settings
 from django.http.request import QueryDict
+from django.shortcuts import redirect
+from django.utils.http import urlencode
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
@@ -12,12 +15,14 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest  # noqa
 from apps.authentication.serializers import AccountInfoSerializer
 from apps.authentication.serializers import ChangePasswordSerializer
+from apps.authentication.serializers import CheckUserSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
 from apps.authentication.serializers import ResendOtpSerializer
@@ -365,6 +370,118 @@ class SocialAuthAPIView(APIView):
             errors=serializer.errors,
             message="Validation Error",
             status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class CheckUserAPIView(APIView):
+    """
+    API to check if a user exists in the database.
+    Accepts: { "email": "user@example.com" }
+    Returns: { "email": "user@example.com", "is_new_user": true/false }
+    """
+
+    permission_classes = [AllowAny]
+
+    @swagger_auto_schema(
+        request_body=CheckUserSerializer,
+        tags=["Auth"],
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = CheckUserSerializer(data=request.data)
+        if serializer.is_valid():
+            return CustomResponse(
+                data=serializer.validated_data,
+                message="User check completed.",
+                status_code=status.HTTP_200_OK,
+            )
+        return CustomResponse(
+            errors=serializer.errors,
+            message="Validation error.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class LinkedInLoginView(APIView):
+    """
+    Step 1: Redirect users to LinkedIn Authorization URL
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        params = {
+            "response_type": "code",
+            "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
+            "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
+            "scope": "openid profile email w_member_social",
+        }
+        auth_url = f"{settings.LINKEDIN_AUTH_URL}?{urlencode(params)}"
+        return redirect(auth_url)
+
+
+class LinkedInCallbackView(APIView):
+    """
+    Step 2: Handle LinkedIn OAuth 2.0 Callback
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        code = request.GET.get("code")
+        if not code:
+            return Response(
+                {"error": "Authorization code not provided"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Step 3: Exchange Authorization Code for Access Token
+        token_data = {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
+            "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
+            "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
+        }
+
+        token_response = requests.post(
+            settings.LINKEDIN_TOKEN_URL,
+            data=token_data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        token_json = token_response.json()
+
+        if "access_token" not in token_json:
+            return Response(
+                {"error": "Failed to get access token", "details": token_json},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        access_token = token_json["access_token"]
+
+        # Step 4: Fetch LinkedIn User Info (Profile + Email)
+        headers = {"Authorization": f"Bearer {access_token}"}
+        userinfo_response = requests.get(settings.LINKEDIN_USERINFO_URL, headers=headers)
+        userinfo_json = userinfo_response.json()
+
+        if "sub" not in userinfo_json:
+            return Response(
+                {"error": "Failed to fetch user data"}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        return Response(
+            {
+                "message": "Login successful",
+                "linkedin_id": userinfo_json.get("sub", ""),
+                "name": userinfo_json.get("name", ""),
+                "first_name": userinfo_json.get("given_name", ""),
+                "last_name": userinfo_json.get("family_name", ""),
+                "email": userinfo_json.get("email", ""),
+                "email_verified": userinfo_json.get("email_verified", False),
+                "picture": userinfo_json.get("picture", ""),
+                "locale": userinfo_json.get("locale", ""),
+                "access_token": access_token,
+            },
+            status=status.HTTP_200_OK,
         )
 
 
