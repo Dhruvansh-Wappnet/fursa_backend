@@ -604,6 +604,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         return user
 
 
+class CheckUserSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        """Check if the email exists in the database."""
+        is_new_user = not User.objects.filter(email=value).exists()
+        return {"email": value, "is_new_user": is_new_user}
+
+
 # class InterestSerializer(serializers.ModelSerializer):
 #     """
 #     Serializer for the Interest model.
