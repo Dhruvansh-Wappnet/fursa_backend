@@ -55,7 +55,7 @@ INSTALLED_APPS = [
     "apps.authentication",
     "apps.volunteerprofile",
     "apps.organizationprofile",
-    'apps.notification',
+    "apps.notification",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -245,6 +245,15 @@ AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
 
 MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+
+SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY")
+SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET")
+
+LINKEDIN_REDIRECT_URI = env("LINKEDIN_REDIRECT_URI")
+
+LINKEDIN_AUTH_URL = env("LINKEDIN_AUTH_URL")
+LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 
 JAZZMIN_SETTINGS = {
     "site_title": "Fursa Admin",  # Title shown in the browser tab
