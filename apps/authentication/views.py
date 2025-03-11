@@ -16,7 +16,6 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import CustomUser as User
@@ -354,8 +353,8 @@ class SocialAuthAPIView(APIView):
         tags=["Auth"],
     )
     def post(self, request, *args, **kwargs):
+        print(request.data)
         serializer = SocialAuthSerializer(data=request.data, context={"request": request})
-
         try:
             if serializer.is_valid(
                 raise_exception=True
@@ -366,7 +365,7 @@ class SocialAuthAPIView(APIView):
                 user_data["token"] = token.key
                 return CustomResponse(
                     data={"user": user_data},
-                    message="User authenticated successfully.",
+                    message="Social authentication successful. Welcome!",
                     status_code=status.HTTP_200_OK,
                 )
 
@@ -433,17 +432,19 @@ class LinkedInLoginView(APIView):
 
 class LinkedInCallbackView(APIView):
     """
-    Step 2: Handle LinkedIn OAuth 2.0 Callback
+    Step 2: Handle LinkedIn OAuth 2.0 Callback via POST
     """
 
     permission_classes = [AllowAny]
 
-    def get(self, request):
-        code = request.GET.get("code")
+    def post(self, request):
+        code = request.data.get("code")
+        print("code: ", code)
         if not code:
-            return Response(
-                {"error": "Authorization code not provided"},
-                status=status.HTTP_400_BAD_REQUEST,
+            return CustomResponse(
+                message="Authorization code not provided",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"code": "Missing authorization code"},
             )
 
         # Step 3: Exchange Authorization Code for Access Token
@@ -455,34 +456,54 @@ class LinkedInCallbackView(APIView):
             "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
         }
 
+        print("token_data: ", token_data)
         token_response = requests.post(
             settings.LINKEDIN_TOKEN_URL,
             data=token_data,
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        token_json = token_response.json()
+        print("token_response: ", token_response)
 
-        if "access_token" not in token_json:
-            return Response(
-                {"error": "Failed to get access token", "details": token_json},
-                status=status.HTTP_400_BAD_REQUEST,
+        if token_response.status_code != 200:
+            return CustomResponse(
+                message="Failed to get access token",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=token_response.json(),
             )
 
-        access_token = token_json["access_token"]
+        token_json = token_response.json()
+        print("token_json: ", token_json)
+        access_token = token_json.get("access_token")
+        if not access_token:
+            return CustomResponse(
+                message="Access token not received",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"token_response": token_json},
+            )
 
         # Step 4: Fetch LinkedIn User Info (Profile + Email)
         headers = {"Authorization": f"Bearer {access_token}"}
         userinfo_response = requests.get(settings.LINKEDIN_USERINFO_URL, headers=headers)
-        userinfo_json = userinfo_response.json()
 
-        if "sub" not in userinfo_json:
-            return Response(
-                {"error": "Failed to fetch user data"}, status=status.HTTP_400_BAD_REQUEST
+        if userinfo_response.status_code != 200:
+            return CustomResponse(
+                message="Failed to fetch user data",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=userinfo_response.json(),
             )
 
-        return Response(
-            {
-                "message": "Login successful",
+        userinfo_json = userinfo_response.json()
+        if "sub" not in userinfo_json:
+            return CustomResponse(
+                message="Invalid user data received",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"user_info": userinfo_json},
+            )
+
+        return CustomResponse(
+            message="Login successful",
+            status_code=status.HTTP_200_OK,
+            data={
                 "linkedin_id": userinfo_json.get("sub", ""),
                 "name": userinfo_json.get("name", ""),
                 "first_name": userinfo_json.get("given_name", ""),
@@ -493,8 +514,56 @@ class LinkedInCallbackView(APIView):
                 "locale": userinfo_json.get("locale", ""),
                 "access_token": access_token,
             },
-            status=status.HTTP_200_OK,
         )
+
+
+# class LinkedInCallbackView(APIView):
+#     permission_classes = [AllowAny]
+
+#     def get(self, request):
+#         code = request.GET.get("code")
+#         if not code:
+#             return CustomResponse(
+#                 message="Authorization code not provided",
+#                 status_code=status.HTTP_400_BAD_REQUEST,
+#                 errors={"code": "Missing authorization code"},
+#             )
+
+#         token_data = {
+#             "grant_type": "authorization_code",
+#             "code": code,
+#             "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
+#             "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
+#             "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
+#         }
+
+#         token_response = requests.post(
+#             settings.LINKEDIN_TOKEN_URL,
+#             data=token_data,
+#             headers={"Content-Type": "application/x-www-form-urlencoded"},
+#         )
+
+#         if token_response.status_code != 200:
+#             return CustomResponse(
+#                 message="Failed to get access token",
+#                 status_code=status.HTTP_400_BAD_REQUEST,
+#                 errors=token_response.json(),
+#             )
+
+#         token_json = token_response.json()
+#         access_token = token_json.get("access_token")
+#         if not access_token:
+#             return CustomResponse(
+#                 message="Access token not received",
+#                 status_code=status.HTTP_400_BAD_REQUEST,
+#                 errors={"token_response": token_json},
+#             )
+
+#         return CustomResponse(
+#             message="Token retrieved successfully",
+#             status_code=status.HTTP_200_OK,
+#             data={"access_token": access_token},
+#         )
 
 
 # class InterestViewSet(viewsets.ModelViewSet):

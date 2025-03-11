@@ -629,8 +629,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
             "gender": validated_data.pop("gender", None),
-            "dob": validated_data.pop("dob", None),
-            "phone_number": validated_data.pop("phone_number", ""),
         }
 
         organization_data = {
@@ -639,7 +637,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "registration_number": validated_data.pop("registration_number", ""),
             "license_number": validated_data.pop("license_number", ""),
             "documents": validated_data.pop("documents", []),
-            "phone_number": validated_data.pop("phone_number", ""),
         }
 
         user = User.objects.filter(email=email).first()
