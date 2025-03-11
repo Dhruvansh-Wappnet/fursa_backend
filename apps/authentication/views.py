@@ -365,7 +365,7 @@ class SocialAuthAPIView(APIView):
                 user_data["token"] = token.key
                 return CustomResponse(
                     data={"user": user_data},
-                    message="Social authentication successful. Welcome!",
+                    message="Login successful. Welcome!",
                     status_code=status.HTTP_200_OK,
                 )
 
