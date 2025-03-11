@@ -62,7 +62,7 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
-        message = "Registration successful."
+        message = "OTP has been sent to the email address."
         return CustomResponse(
             data=response.data,
             message=message,

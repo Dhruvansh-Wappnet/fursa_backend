@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.utils.timezone import now
 from rest_framework import serializers
@@ -161,6 +162,7 @@ class UserSerializer(serializers.ModelSerializer):
         documents = validated_data.pop("documents", [])
         # Pop volunteer_is_verified if provided; default to False if not.
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
+        validated_data["is_active"] = False
 
         # Create the user instance.
         user = User.objects.create_user(**validated_data, user_type=user_type)
@@ -191,6 +193,8 @@ class UserSerializer(serializers.ModelSerializer):
                     organizer_profile=organizer_profile, document=document
                 )
 
+        send_account_activate_mail(user)
+
         return user
 
 
@@ -212,14 +216,14 @@ class BaseEmailSerializer(serializers.Serializer):
         user = User.objects.filter(email=email).last()
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
-        # if not user.is_active:
-        #     send_account_activate_mail(user)
-        #     message = (
-        #         "OTP is sent to the email address."
-        #         if settings.AUTHENTICATION_METHOD == "OTP"
-        #         else "Account activation link is sent to the email address."
-        #     )
-        #     raise ValidationError(f"User with email '{email}' is not active. {message}")
+        if not user.is_active:
+            send_account_activate_mail(user)
+            message = (
+                "OTP is sent to the email address."
+                if settings.AUTHENTICATION_METHOD == "OTP"
+                else "Account activation link is sent to the email address."
+            )
+            raise ValidationError(f"User with email '{email}' is not active. {message}")
         attrs["user"] = user
         return attrs
 
@@ -698,6 +702,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             for attr, value in volunteer_data.items():
                 setattr(volunteer_profile, attr, value)
             volunteer_profile.organization = organization_id
+            volunteer_profile.is_public = True
             volunteer_profile.save()
         # Create or update OrganizationProfile
         elif user_type == UserType.ORGANIZATIONS:
@@ -705,6 +710,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             for attr, value in organization_data.items():
                 setattr(org_profile, attr, value)
             org_profile.save()
+
+            # Store organization documents
+            for document in organization_data["documents"]:
+                OrganizationDocument.objects.create(
+                    organizer_profile=org_profile, document=document
+                )
 
         return user
 
