@@ -1,130 +1,198 @@
-from rest_framework import status, viewsets
-from rest_framework.decorators import action
-from apps.notification.models import Notification, UserNotification
-from apps.authentication.models import CustomUser as User
-from apps.notification.serializers import (
-    NotificationSerializer,
-    UserNotificationSerializer,
-    UserNotificationUpdateSerializer,
-)
-from apps.base.response import CustomResponse
+from __future__ import annotations
+
+from django.utils.timezone import now
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
+from rest_framework import generics
+from rest_framework import status
+
+from .models import UserNotification
+from .serializers import UserNotificationSerializer
 from apps.base.paginator import CustomPagination
+from apps.base.response import CustomResponse
 
 
-class NotificationViewSet(viewsets.ModelViewSet):
-    """
-    CRUD operations for Notifications.
-    """
-    queryset = Notification.objects.all()
-    serializer_class = NotificationSerializer
+class UserNotificationListView(generics.ListAPIView):
+    """List all notifications for the authenticated user with filtering and unread count."""
 
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        if serializer.is_valid():
-            # Get the authenticated user from the request
-            user = request.user
-
-            # Create a notification
-            notification = serializer.save()
-
-            # Create a UserNotification only for the authenticated user
-            UserNotification.objects.create(user=user, notification=notification)
-
-            return CustomResponse(
-                data=serializer.data,
-                message="Notification created successfully for the authenticated user.",
-                status_code=status.HTTP_201_CREATED,
-            )
-
-        return CustomResponse(
-            errors=serializer.errors,
-            message="Failed to create notification.",
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
-
-
-
-
-class UserNotificationViewSet(viewsets.ModelViewSet):
-    """
-    CRUD operations for User Notifications.
-    """
     serializer_class = UserNotificationSerializer
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        return UserNotification.objects.filter(user=self.request.user).order_by("-created_at")
+        """Filter notifications based on user and `is_deleted` status."""
+        user = self.request.user
+        is_read_filter = self.request.query_params.get("is_read", None)
+
+        queryset = UserNotification.objects.filter(user=user, is_deleted=False)
+
+        if is_read_filter == "false":
+            queryset = queryset.filter(is_read=False)
+        elif is_read_filter == "true":
+            queryset = queryset.filter(is_read=True)
+
+        return queryset.order_by("-created_at")
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                name="is_read",
+                in_=openapi.IN_QUERY,
+                description="Filter notifications by read status ('true' or 'false')",
+                type=openapi.TYPE_STRING,
+                enum=["true", "false"],
+            ),
+            openapi.Parameter(
+                name="page",
+                in_=openapi.IN_QUERY,
+                description="Page number for pagination",
+                type=openapi.TYPE_INTEGER,
+            ),
+            openapi.Parameter(
+                name="limit",
+                in_=openapi.IN_QUERY,
+                description="Number of notifications per page",
+                type=openapi.TYPE_INTEGER,
+            ),
+        ],
+    )
+    def get(self, request, *args, **kwargs):
+        return self.list(request, *args, **kwargs)
 
     def list(self, request, *args, **kwargs):
+        """Return notifications with unread count, handling pagination properly."""
         queryset = self.get_queryset()
+        unread_count = UserNotification.objects.filter(
+            user=request.user, is_read=False, is_deleted=False
+        ).count()
+
         page = self.paginate_queryset(queryset)
-        serializer = self.get_serializer(page, many=True)
 
-        unread_count = queryset.filter(is_read=False).count()
-        response_data = {
-            "notifications": serializer.data,
-            "unread_count": unread_count,
-        }
-
-        return self.get_paginated_response(response_data)
-
-    def update(self, request, *args, **kwargs):
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=True)
-        if serializer.is_valid():
-            serializer.save()
-            return CustomResponse(
-                data=serializer.data,
-                message="User notification updated successfully.",
-                status_code=status.HTTP_200_OK,
+        if page is not None:
+            data = self.get_serializer(page, many=True).data
+            response = self.get_paginated_response(data)
+        else:
+            data = self.get_serializer(queryset, many=True).data
+            response = CustomResponse(
+                data=data,
+                message="Data retrieved successfully",
+                status_code=200,
             )
-        return CustomResponse(
-            errors=serializer.errors,
-            message="Failed to update user notification.",
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
 
-    def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
-        instance.delete()
-        return CustomResponse(
-            message="User notification deleted successfully.",
-            status_code=status.HTTP_204_NO_CONTENT,
-        )
+        response.data["unread_count"] = unread_count
+        return response
 
-    @action(detail=False, methods=["PATCH"], url_path="mark-read")
-    def mark_read(self, request):
-        """
-        Bulk update the 'is_read' status of notifications.
-        Accepts either a list of notification IDs or the 'mark_all' flag.
-        """
-        serializer = UserNotificationUpdateSerializer(data=request.data)
-        if not serializer.is_valid():
+
+class MarkNotificationReadView(generics.UpdateAPIView):
+    """Mark notifications as read (specific IDs or all)."""
+
+    @swagger_auto_schema(
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "notification_ids": openapi.Schema(
+                    type=openapi.TYPE_ARRAY,
+                    items=openapi.Items(type=openapi.TYPE_INTEGER),
+                    description="List of notification IDs to mark as read",
+                ),
+                "mark_all": openapi.Schema(
+                    type=openapi.TYPE_BOOLEAN,
+                    description="If true, mark all notifications as read",
+                ),
+            },
+            required=[],  # Allow either field, but validate in the method
+        )
+    )
+    def patch(self, request, *args, **kwargs):
+        """Mark notifications as read for given IDs or all."""
+        notification_ids = request.data.get("notification_ids", [])
+        mark_all = request.data.get("mark_all", False)
+
+        if not notification_ids and not mark_all:
             return CustomResponse(
-                errors=serializer.errors,
-                message="Invalid data provided.",
+                message="Either 'notification_ids' or 'mark_all' must be provided.",
                 status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": "Either 'notification_ids' or 'mark_all' must be provided."},
             )
 
-        notification_ids = serializer.validated_data.get("notification_ids", [])
-        is_read = serializer.validated_data["is_read"]
-        mark_all = serializer.validated_data.get("mark_all", False)
+        if notification_ids and mark_all:
+            return CustomResponse(
+                message=(
+                    "Only one of 'notification_ids' or 'mark_all' should be provided,"
+                    " not both."
+                ),
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": "Pass either 'notification_ids' or 'mark_all', not both."},
+            )
 
-        user_notifications = UserNotification.objects.filter(user=request.user)
+        user_notifications = UserNotification.objects.filter(
+            user=request.user, is_deleted=False
+        )
 
         if mark_all:
-            user_notifications.update(is_read=is_read)
+            user_notifications.update(is_read=True)
         elif notification_ids:
-            user_notifications.filter(id__in=notification_ids).update(is_read=is_read)
-        else:
+            user_notifications.filter(id__in=notification_ids).update(is_read=True)
+
+        return CustomResponse(
+            message="Notifications marked as read", status_code=status.HTTP_200_OK
+        )
+
+
+class DeleteNotificationView(generics.DestroyAPIView):
+    """Soft delete notifications (specific IDs or all)."""
+
+    @swagger_auto_schema(
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            properties={
+                "notification_ids": openapi.Schema(
+                    type=openapi.TYPE_ARRAY,
+                    items=openapi.Items(type=openapi.TYPE_INTEGER),
+                    description="List of notification IDs to delete",
+                ),
+                "delete_all": openapi.Schema(
+                    type=openapi.TYPE_BOOLEAN,
+                    description="If true, delete all notifications",
+                ),
+            },
+            required=[],
+        )
+    )
+    def delete(self, request, *args, **kwargs):
+        """Soft delete notifications for given IDs or all."""
+        notification_ids = request.data.get("notification_ids", [])
+        delete_all = request.data.get("delete_all", False)
+
+        if not notification_ids and not delete_all:
             return CustomResponse(
-                message="Provide either 'notification_ids' or set 'mark_all' to True.",
+                message="Either 'notification_ids' or 'delete_all' must be provided.",
                 status_code=status.HTTP_400_BAD_REQUEST,
+                errors={
+                    "error": "Either 'notification_ids' or 'delete_all' must be provided."
+                },
             )
 
-        unread_count = user_notifications.filter(is_read=False).count()
+        if notification_ids and delete_all:
+            return CustomResponse(
+                message=(
+                    "Only one of 'notification_ids' or 'delete_all' should be provided,"
+                    " not both."
+                ),
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": "Pass either 'notification_ids' or 'delete_all', not both."},
+            )
+
+        user_notifications = UserNotification.objects.filter(
+            user=request.user, is_deleted=False
+        )
+
+        if delete_all:
+            user_notifications.update(is_deleted=True, deleted_at=now())
+        elif notification_ids:
+            user_notifications.filter(id__in=notification_ids).update(
+                is_deleted=True, deleted_at=now()
+            )
+
         return CustomResponse(
-            message="Notifications updated successfully.",
-            data={"unread_count": unread_count},
-            status_code=status.HTTP_200_OK,
+            message="Notifications deleted successfully", status_code=status.HTTP_200_OK
         )

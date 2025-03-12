@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
 from rest_framework import generics
 from rest_framework import status
@@ -28,9 +27,12 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         """Retrieve the authenticated user's volunteer profile,
         handling missing profile errors."""
         try:
-            return self.request.user.volunteer_profile
-        except ObjectDoesNotExist:
-            return None  # Return None instead of raising an error
+            profile = VolunteerProfile.objects.get(user=self.request.user)
+            if profile.is_deleted:
+                return None
+            return profile
+        except VolunteerProfile.DoesNotExist:
+            return None
 
     def handle_profile_not_found(self):
         """Returns a CustomResponse for a missing volunteer profile."""
@@ -90,7 +92,9 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
 
         # Check if the user has a volunteer profile
         try:
-            volunteer_profile = user.volunteer_profile
+            volunteer_profile = VolunteerProfile.objects.get(user=user)
+            if volunteer_profile.is_deleted:
+                return CustomResponse(message="Volunteer profile not found.", status_code=404)
         except VolunteerProfile.DoesNotExist:
             return CustomResponse(message="Volunteer profile not found.", status_code=404)
 

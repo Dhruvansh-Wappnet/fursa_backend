@@ -256,12 +256,12 @@ LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
 LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 
 JAZZMIN_SETTINGS = {
-    "site_title": "Fursa Admin",  # Title shown in the browser tab
-    "site_header": "Fursa Admin",  # Header in the admin interface
-    "site_brand": "Fursa Admin",  # Brand name in the top left corner
-    "site_logo": "images/logo.png",  # Path to logo image (optional)
-    "site_icon": "images/logo.png",  # Font Awesome icon for the admin site (optional)
-    "welcome_sign": "Welcome to the Fursa Admin",  # Welcome message on the dashboard
+    "site_title": "Forsa Admin",  # Title shown in the browser tab
+    "site_header": "Forsa Admin",  # Header in the admin interface
+    "site_brand": "Forsa Admin",  # Brand name in the top left corner
+    "site_logo": "admin/img/forsa_logo.png",  # Path to logo image (optional)
+    "site_icon": "admin/img/forsa_logo.png",  # Font Awesome icon for the admin site (optional)
+    "welcome_sign": "Welcome to the Forsa Admin",  # Welcome message on the dashboard
     "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
     "hide_apps": [],  # List of apps to hide in the sidebar
     "hide_models": [],  # List of models to hide in the sidebar
@@ -269,7 +269,7 @@ JAZZMIN_SETTINGS = {
     "search_model": False,  # Disable the search bar (default: False)
     # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
     # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
-    "copyright": "fursa",
+    "copyright": "forsa",
     # Whether to display the side menu
     "show_sidebar": True,
     # Whether to aut expand the menu
