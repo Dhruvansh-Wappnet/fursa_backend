@@ -80,6 +80,7 @@ class VolunteerProfile(BaseModel):
                 self.qr_code = saved_filename
             except Exception as e:
                 print(f"Failed to generate QR code for VolunteerProfile {self.uuid}: {e}")
+                self.qr_code = None
                 # Continue saving the instance without a QR code
 
         super().save(*args, **kwargs)
