@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "apps.volunteerprofile",
     "apps.organizationprofile",
     "apps.notification",
+    "apps.sponsors",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",

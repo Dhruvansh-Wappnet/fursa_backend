@@ -18,7 +18,6 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
 
     serializer_class = OrganizerProfileSerializer
     PROFILE_NOT_FOUND_MESSAGE = "Organizer profile not found."
-    # parser_classes = (parsers.MultiPartParser, parsers.FormParser)  # Allows file uploads
 
     def get_object(self):
         """Retrieve the authenticated user's organizer profile."""

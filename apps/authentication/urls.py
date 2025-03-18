@@ -7,7 +7,6 @@ from rest_framework.routers import DefaultRouter
 from .views import AccountInfoView
 from .views import CheckUserAPIView
 from .views import LinkedInCallbackView
-from .views import LinkedInLoginView
 from .views import LoginViewSet
 from .views import RegistrationViewSet
 from .views import ResendOtpApiView
@@ -28,6 +27,5 @@ urlpatterns = [
     path("verify_otp_or_token/", VerifyOtpApiView.as_view(), name="verify_otp_or_token"),
     path("resend_otp_or_token/", ResendOtpApiView.as_view(), name="resend_otp_or_token"),
     path("check-user/", CheckUserAPIView.as_view(), name="check-user"),
-    path("linkedin/login/", LinkedInLoginView.as_view(), name="linkedin-login"),
     path("linkedin/callback/", LinkedInCallbackView.as_view(), name="linkedin-callback"),
 ]
