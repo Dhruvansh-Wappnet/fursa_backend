@@ -49,6 +49,8 @@ def generate_missing_qr_codes():
             logger.info(f"Generated QR code for VolunteerProfile {volunteer.id}")
 
         except Exception as e:
+            volunteer.qr_code = None
+            volunteer.save()
             logger.error(
                 f"Failed to generate QR code for VolunteerProfile {volunteer.id}: {e}"
             )

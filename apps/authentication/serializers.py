@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.utils.timezone import now
 from rest_framework import serializers
@@ -98,7 +99,6 @@ class UserSerializer(serializers.ModelSerializer):
         ret = super().to_representation(instance)
         request = self.context.get("request")
         if instance.is_social_login:
-            # For social login: prioritize profile_pic if available, otherwise use social_profile_pic_url
             if instance.profile_pic:
                 ret["profile_pic"] = (
                     request.build_absolute_uri(instance.profile_pic.url)
@@ -161,6 +161,7 @@ class UserSerializer(serializers.ModelSerializer):
         documents = validated_data.pop("documents", [])
         # Pop volunteer_is_verified if provided; default to False if not.
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
+        validated_data["is_active"] = False
 
         # Create the user instance.
         user = User.objects.create_user(**validated_data, user_type=user_type)
@@ -191,6 +192,8 @@ class UserSerializer(serializers.ModelSerializer):
                     organizer_profile=organizer_profile, document=document
                 )
 
+        send_account_activate_mail(user)
+
         return user
 
 
@@ -212,14 +215,14 @@ class BaseEmailSerializer(serializers.Serializer):
         user = User.objects.filter(email=email).last()
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
-        # if not user.is_active:
-        #     send_account_activate_mail(user)
-        #     message = (
-        #         "OTP is sent to the email address."
-        #         if settings.AUTHENTICATION_METHOD == "OTP"
-        #         else "Account activation link is sent to the email address."
-        #     )
-        #     raise ValidationError(f"User with email '{email}' is not active. {message}")
+        if not user.is_active:
+            send_account_activate_mail(user)
+            message = (
+                "OTP is sent to the email address."
+                if settings.AUTHENTICATION_METHOD == "OTP"
+                else "Account activation link is sent to the email address."
+            )
+            raise ValidationError(f"User with email '{email}' is not active. {message}")
         attrs["user"] = user
         return attrs
 
@@ -250,7 +253,8 @@ class LoginSerializer(BaseEmailSerializer):
         # Check if the user signed up via social login
         if user.is_social_login:
             raise ValidationError(
-                "This account was created using a social login. Please log in using your social account."
+                "This account was created using a social login. "
+                "Please log in using your social account."
             )
 
         credentials = {"username": user.email, "password": password}
@@ -329,6 +333,7 @@ class ChangePasswordSerializer(BaseEmailSerializer):
             instance.save()
 
         # Update user's password
+        user.password_length = len(password)
         user.set_password(password)
         user.save()
 
@@ -448,7 +453,9 @@ class ResendOtpSerializer(serializers.Serializer):
 class AccountInfoSerializer(serializers.ModelSerializer):
     # This field is computed using CustomUser.get_full_name()
     full_name = serializers.SerializerMethodField(read_only=True)
-    profile_pic = serializers.SerializerMethodField(read_only=True)
+    # profile_pic = serializers.SerializerMethodField(read_only=True)
+    profile_pic = serializers.ImageField(allow_empty_file=True, required=False)
+    email = serializers.EmailField(required=False)  # Remove unique validator for email
 
     class Meta:
         model = User
@@ -463,6 +470,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "password",
             "manual_id",
             "user_type",
+            "password_length",
         ]
         extra_kwargs = {
             # Mark these fields as read-only to prevent editing.
@@ -493,7 +501,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
                     if request
                     else obj.profile_pic.url
                 )
-        return None  # Default return None if no profile pic is found
+        return None
 
 
 class SocialAuthSerializer(serializers.ModelSerializer):
@@ -563,7 +571,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
 
         if instance.is_social_login:
-            # For social login: prioritize profile_pic if available, otherwise use social_profile_pic_url
             if instance.profile_pic:
                 ret["profile_pic"] = (
                     request.build_absolute_uri(instance.profile_pic.url)
@@ -644,14 +651,20 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if not user.is_social_login:
                 raise serializers.ValidationError(
                     {
-                        "error": "This email is already registered with password authentication. Please log in with your credentials."
+                        "error": (
+                            "This email is already registered with password authentication."
+                            "Please log in with your credentials."
+                        )
                     }
                 )
 
             if user.social_media_id != validated_data.get("social_media_id"):
                 raise serializers.ValidationError(
                     {
-                        "social_media_id": "This social media ID is already registered with another account."
+                        "social_media_id": (
+                            "This social media ID is already registered "
+                            "with another account."
+                        )
                     }
                 )
 
@@ -698,13 +711,24 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             for attr, value in volunteer_data.items():
                 setattr(volunteer_profile, attr, value)
             volunteer_profile.organization = organization_id
+            volunteer_profile.is_public = True
             volunteer_profile.save()
         # Create or update OrganizationProfile
         elif user_type == UserType.ORGANIZATIONS:
             org_profile, created = OrganizationProfile.objects.get_or_create(user=user)
             for attr, value in organization_data.items():
-                setattr(org_profile, attr, value)
+                if attr != "documents":  # Skip documents field
+                    setattr(org_profile, attr, value)
             org_profile.save()
+
+            # Store organization documents
+            if organization_data["documents"]:
+                OrganizationDocument.objects.bulk_create(
+                    [
+                        OrganizationDocument(organizer_profile=org_profile, document=document)
+                        for document in organization_data["documents"]
+                    ]
+                )
 
         return user
 

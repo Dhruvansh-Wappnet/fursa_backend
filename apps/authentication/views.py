@@ -3,8 +3,6 @@ from __future__ import annotations
 import requests
 from django.conf import settings
 from django.http.request import QueryDict
-from django.shortcuts import redirect
-from django.utils.http import urlencode
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
@@ -62,7 +60,7 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
-        message = "Registration successful."
+        message = "OTP has been sent to the email address."
         return CustomResponse(
             data=response.data,
             message=message,
@@ -412,24 +410,6 @@ class CheckUserAPIView(APIView):
         )
 
 
-class LinkedInLoginView(APIView):
-    """
-    Step 1: Redirect users to LinkedIn Authorization URL
-    """
-
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        params = {
-            "response_type": "code",
-            "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
-            "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
-            "scope": "openid profile email w_member_social",
-        }
-        auth_url = f"{settings.LINKEDIN_AUTH_URL}?{urlencode(params)}"
-        return redirect(auth_url)
-
-
 class LinkedInCallbackView(APIView):
     """
     Step 2: Handle LinkedIn OAuth 2.0 Callback via POST
@@ -439,7 +419,7 @@ class LinkedInCallbackView(APIView):
 
     def post(self, request):
         code = request.data.get("code")
-        print("code: ", code)
+        redirect_uri = request.data.get("redirect_uri")
         if not code:
             return CustomResponse(
                 message="Authorization code not provided",
@@ -447,11 +427,18 @@ class LinkedInCallbackView(APIView):
                 errors={"code": "Missing authorization code"},
             )
 
+        if not redirect_uri:
+            return CustomResponse(
+                message="Redirect URI not provided",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"redirect_uri": "Missing redirect URI"},
+            )
+
         # Step 3: Exchange Authorization Code for Access Token
         token_data = {
             "grant_type": "authorization_code",
             "code": code,
-            "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
+            "redirect_uri": redirect_uri,
             "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
             "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
         }
@@ -515,55 +502,6 @@ class LinkedInCallbackView(APIView):
                 "access_token": access_token,
             },
         )
-
-
-# class LinkedInCallbackView(APIView):
-#     permission_classes = [AllowAny]
-
-#     def get(self, request):
-#         code = request.GET.get("code")
-#         if not code:
-#             return CustomResponse(
-#                 message="Authorization code not provided",
-#                 status_code=status.HTTP_400_BAD_REQUEST,
-#                 errors={"code": "Missing authorization code"},
-#             )
-
-#         token_data = {
-#             "grant_type": "authorization_code",
-#             "code": code,
-#             "redirect_uri": settings.LINKEDIN_REDIRECT_URI,
-#             "client_id": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY,
-#             "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
-#         }
-
-#         token_response = requests.post(
-#             settings.LINKEDIN_TOKEN_URL,
-#             data=token_data,
-#             headers={"Content-Type": "application/x-www-form-urlencoded"},
-#         )
-
-#         if token_response.status_code != 200:
-#             return CustomResponse(
-#                 message="Failed to get access token",
-#                 status_code=status.HTTP_400_BAD_REQUEST,
-#                 errors=token_response.json(),
-#             )
-
-#         token_json = token_response.json()
-#         access_token = token_json.get("access_token")
-#         if not access_token:
-#             return CustomResponse(
-#                 message="Access token not received",
-#                 status_code=status.HTTP_400_BAD_REQUEST,
-#                 errors={"token_response": token_json},
-#             )
-
-#         return CustomResponse(
-#             message="Token retrieved successfully",
-#             status_code=status.HTTP_200_OK,
-#             data={"access_token": access_token},
-#         )
 
 
 # class InterestViewSet(viewsets.ModelViewSet):
