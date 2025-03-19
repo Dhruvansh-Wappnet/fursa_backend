@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from django.utils.timezone import now
+from rest_framework import viewsets
+from rest_framework.permissions import AllowAny
+from rest_framework.views import APIView
+
+from .models import Sponsor
+from .models import SponsorDocument
+from .models import SponsorType
+from .serializers import SponsorSerializer
+from apps.base.paginator import CustomPagination
+from apps.base.response import CustomResponse
+from apps.organizationprofile.constants import OrganizationStatusChoices
+
+
+class SponsorTypeListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        support_types = SponsorType.objects.filter(is_deleted=False).values("id", "name")
+        return CustomResponse(
+            data=list(support_types), message="Support types retrieved successfully"
+        )
+
+
+class SponsorViewSet(viewsets.ModelViewSet):
+    serializer_class = SponsorSerializer
+    permission_classes = [AllowAny]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        """Filter sponsors to only show those with
+        approval_status = 'Approved' and not soft deleted"""
+        return Sponsor.objects.filter(
+            approval_status=OrganizationStatusChoices.APPROVED, is_deleted=False
+        )
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(data=serializer.data, message="Sponsors retrieved successfully")
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return CustomResponse(
+            data=serializer.data, message="Sponsor details retrieved successfully"
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+
+        return CustomResponse(
+            data=serializer.data, message="Sponsor created successfully", status_code=201
+        )
+
+    def perform_create(self, serializer):
+        """Handles document uploads while creating a sponsor"""
+        sponsor = serializer.save()
+        new_sponsor_documents = self.request.FILES.getlist("new_sponsor_documents")
+
+        for document in new_sponsor_documents:
+            SponsorDocument.objects.create(partner=sponsor, document=document)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+
+        return CustomResponse(data=serializer.data, message="Sponsor updated successfully")
+
+    def perform_update(self, serializer):
+        """Handles document uploads while updating a sponsor"""
+        sponsor = serializer.save()
+        new_sponsor_documents = self.request.FILES.getlist("new_sponsor_documents")
+
+        if new_sponsor_documents:
+            # Remove existing documents
+            sponsor.sponsor_documents.all().delete()
+            # Upload new documents
+            for document in new_sponsor_documents:
+                SponsorDocument.objects.create(partner=sponsor, document=document)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        instance.is_deleted = True
+        instance.deleted_at = now()
+        instance.save(update_fields=["is_deleted", "deleted_at"])
+        return CustomResponse(
+            data=None, message="Sponsor soft deleted successfully", status_code=204
+        )

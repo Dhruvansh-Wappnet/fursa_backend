@@ -44,6 +44,7 @@ class CustomUserManager(BaseUserManager):
         user = self.model(email=email, **extra_fields)
         user.manual_id = generate_manual_id()
         if password:
+            user.password_length = len(password)
             user.set_password(password)
         else:
             # Store password as null for social login users
@@ -91,6 +92,7 @@ class CustomUser(BaseModel, AbstractUser):
     twitter_link = models.URLField(blank=True, null=True)
     user_type = models.CharField(max_length=20, choices=UserType.choices)
     interests = models.ManyToManyField("Interest", related_name="users", blank=True)
+    password_length = models.IntegerField(blank=True, null=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]

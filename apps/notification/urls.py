@@ -1,11 +1,19 @@
-from django.urls import path, include
-from rest_framework.routers import DefaultRouter
-from apps.notification.views import NotificationViewSet, UserNotificationViewSet
+from __future__ import annotations
 
-router = DefaultRouter()
-router.register(r"notifications", NotificationViewSet, basename="notifications")
-router.register(r"user-notifications", UserNotificationViewSet, basename="user-notifications")
+from django.urls import path
+
+from .views import DeleteNotificationView
+from .views import MarkNotificationReadView
+from .views import UserNotificationListView
 
 urlpatterns = [
-    path("", include(router.urls)),
+    path("notifications/", UserNotificationListView.as_view(), name="user-notifications"),
+    path(
+        "notifications/mark-read/",
+        MarkNotificationReadView.as_view(),
+        name="mark-notifications-read",
+    ),
+    path(
+        "notifications/delete/", DeleteNotificationView.as_view(), name="delete-notifications"
+    ),
 ]
