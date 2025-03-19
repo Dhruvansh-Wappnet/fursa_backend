@@ -16,9 +16,12 @@ from apps.volunteerprofile.constants import GenderChoices
 
 
 def get_qr_code_path(instance, filename):
-    return os.path.join(
-        settings.STORAGE_PATH, "volunteer_qr_codes", str(instance.uuid), filename
-    )
+    storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
+    return f"{storage_path}/volunteer_qr_codes/{instance.uuid}/{filename}"
+
+    # return os.path.join(
+    #     settings.STORAGE_PATH, "volunteer_qr_codes", str(instance.uuid), filename
+    # )
 
 
 def generate_qr_code(data):
