@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "django_extensions",
     "corsheaders",
     "django_filters",
+    "storages"
 ]
 
 MIDDLEWARE = [
@@ -234,7 +235,23 @@ SWAGGER_SETTINGS = {
     },
 }
 
-DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+STORAGES = {
+    "default": {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "access_key": env("AWS_ACCESS_KEY_ID"),
+            "secret_key": env("AWS_SECRET_ACCESS_KEY"),
+            "bucket_name": env("AWS_STORAGE_BUCKET_NAME"),
+            "region_name": env("AWS_REGION_NAME"),
+            "endpoint_url": env("AWS_ENDPOINT"),
+            "location": env("STORAGE_PATH"),
+            "default_acl": env("AWS_DEFAULT_ACL"),
+            "querystring_auth": False,
+        },
+    },
+}
+
+# DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
 
 # AWS_ACCESS_KEY_ID = env("MINIO_AWS_ACCESS_KEY_ID")
 # AWS_SECRET_ACCESS_KEY = env("MINIO_AWS_SECRET_ACCESS_KEY")
@@ -245,16 +262,16 @@ DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
 # AWS_QUERYSTRING_AUTH = False
 # STORAGE_PATH = env("STORAGE_PATH")
 
-AWS_ACCESS_KEY_ID=env("AWS_ACCESS_KEY_ID")
-AWS_SECRET_ACCESS_KEY=env("AWS_SECRET_ACCESS_KEY")
-AWS_DEFAULT_REGION=env("AWS_REGION_NAME")
-AWS_BUCKET=env("AWS_STORAGE_BUCKET_NAME")
-AWS_URL=env("AWS_URL")
-AWS_ENDPOINT=env("AWS_ENDPOINT")
-S3_LINK=env("S3_LINK")
-STORAGE_PATH=env("STORAGE_PATH")
+# AWS_ACCESS_KEY_ID=env("AWS_ACCESS_KEY_ID")
+# AWS_SECRET_ACCESS_KEY=env("AWS_SECRET_ACCESS_KEY")
+# AWS_DEFAULT_REGION=env("AWS_REGION_NAME")
+# AWS_BUCKET=env("AWS_STORAGE_BUCKET_NAME")
+# AWS_URL=env("AWS_URL")
+# AWS_ENDPOINT=env("AWS_ENDPOINT")
+# S3_LINK=env("S3_LINK")
+# STORAGE_PATH=env("STORAGE_PATH")
 
-AWS_FULL_PATH = f'https://{AWS_BUCKET}.s3.amazonaws.com/{STORAGE_PATH}'
+# AWS_FULL_PATH = f'https://{AWS_BUCKET}.s3.amazonaws.com/{STORAGE_PATH}'
 
 # MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
 
