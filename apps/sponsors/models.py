@@ -11,30 +11,30 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.constants import OrganizerTypeChoices as ORG_TYPES
 
 
-# def get_sponsor_document_path(instance, filename):
-#     return os.path.join(
-#         settings.STORAGE_PATH,
-#         "platform_sponsor_documents",
-#         str(instance.partner.id),
-#         filename,
-#     )
+def get_sponsor_document_path(instance, filename):
+    return os.path.join(
+        settings.STORAGE_PATH,
+        "platform_sponsor_documents",
+        str(instance.partner.id),
+        filename,
+    )
 
-
-# def get_partner_sponsor_logo_path(instance, filename):
-#     return os.path.join(
-#         settings.STORAGE_PATH,
-#         "platform_sponsor_logos",
-#         str(instance.id),
-#         filename,
-#     )
 
 def get_partner_sponsor_logo_path(instance, filename):
-    storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-    return f"{storage_path}/platform_sponsor_logos/{instance.id}/{filename}"
+    return os.path.join(
+        settings.STORAGE_PATH,
+        "platform_sponsor_logos",
+        str(instance.id),
+        filename,
+    )
 
-def get_sponsor_document_path(instance, filename):
-    storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-    return f"{storage_path}/platform_sponsor_documents/{instance.partner.id}/{filename}"
+# def get_partner_sponsor_logo_path(instance, filename):
+#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
+#     return f"{storage_path}/platform_sponsor_logos/{instance.id}/{filename}"
+
+# def get_sponsor_document_path(instance, filename):
+#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
+#     return f"{storage_path}/platform_sponsor_documents/{instance.partner.id}/{filename}"
 
 
 class SponsorType(BaseModel):
