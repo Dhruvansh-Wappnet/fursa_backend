@@ -21,6 +21,7 @@ from apps.base.models import VerificationModel
 
 def get_profile_pic_path(instance, filename):
     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
+    print("storage_path: ", f"{storage_path}/profile_pics/{instance.id}/{filename}")
     return f"{storage_path}/profile_pics/{instance.id}/{filename}"
 
 def generate_otp():
