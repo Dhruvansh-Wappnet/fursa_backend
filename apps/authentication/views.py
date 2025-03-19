@@ -362,9 +362,9 @@ class SocialAuthAPIView(APIView):
                 user = serializer.save()
                 token, _ = Token.objects.get_or_create(user=user)  # Get or create token
                 user_data = SocialAuthSerializer(user).data
-                user_data["token"] = token.key
+                user_data["auth_token"] = token.key
                 return CustomResponse(
-                    data={"user": user_data},
+                    data=user_data,
                     message="Login successful. Welcome!",
                     status_code=status.HTTP_200_OK,
                 )
