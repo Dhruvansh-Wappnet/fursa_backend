@@ -12,17 +12,17 @@ from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
 
 
-# def get_document_path(instance, filename):
-#     return os.path.join(
-#         settings.STORAGE_PATH,
-#         "organizer_documents",
-#         str(instance.organizer_profile.id),
-#         filename,
-#     )
-
 def get_document_path(instance, filename):
-    storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-    return f"{storage_path}/organizer_documents/{instance.organizer_profile.id}/{filename}"
+    return os.path.join(
+        settings.STORAGE_PATH,
+        "organizer_documents",
+        str(instance.organizer_profile.id),
+        filename,
+    )
+
+# def get_document_path(instance, filename):
+#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
+#     return f"{storage_path}/organizer_documents/{instance.organizer_profile.id}/{filename}"
 
 
 
