@@ -105,12 +105,24 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
         # Get the QR code file path
         qr_code_path = volunteer_profile.qr_code.name
 
+        # Ensure full_name is constructed safely
+        first_name = volunteer_profile.user.first_name or ""
+        last_name = volunteer_profile.user.last_name or ""
+        full_name = f"{first_name} {last_name}".strip()
+
+        # Get manual_id safely
+        manual_id = getattr(volunteer_profile.user, "manual_id", None)
+
         try:
             qr_code_url = default_storage.url(qr_code_path)
 
             return CustomResponse(
                 message="QR code details fetched successfully.",
-                data={"qr_code_url": qr_code_url},
+                data={
+                    "qr_code_url": qr_code_url,
+                    "name": full_name,
+                    "manual_id": manual_id,
+                },
                 status_code=200,
             )
 

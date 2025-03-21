@@ -20,11 +20,6 @@ def get_document_path(instance, filename):
         filename,
     )
 
-# def get_document_path(instance, filename):
-#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-#     return f"{storage_path}/organizer_documents/{instance.organizer_profile.id}/{filename}"
-
-
 
 class OrganizationProfile(BaseModel):
     user = models.OneToOneField(

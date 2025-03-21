@@ -25,6 +25,8 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         source="user.twitter_link", required=False, allow_null=True
     )
 
+    socialMedia = serializers.SerializerMethodField()
+
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
 
@@ -53,9 +55,23 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "linkedin_link",
             "facebook_link",
             "twitter_link",
+            "socialMedia",  # For response
+            "user",  # For request (with ID & name)"
             "interests",  # For response (with ID & name)
             "interest_names",  # For request (only names)
         ]
+
+    def get_socialMedia(self, obj):
+        """Aggregate social media links into a list of dictionaries for response."""
+        social_media_links = [
+            {"platform": "instagram", "link": obj.user.instagram_link},
+            {"platform": "whatsapp", "link": obj.user.whatsapp_link},
+            {"platform": "linkedin", "link": obj.user.linkedin_link},
+            {"platform": "facebook", "link": obj.user.facebook_link},
+            {"platform": "twitter", "link": obj.user.twitter_link},
+        ]
+        # Filter out entries where the link is None or empty
+        return [entry for entry in social_media_links if entry["link"]]
 
     def update(self, instance, validated_data):
         """Update both `VolunteerProfile` and `CustomUser` fields."""
