@@ -10,19 +10,19 @@ from apps.volunteerprofile.models import VolunteerProfile
 class VolunteerProfileSerializer(serializers.ModelSerializer):
     dob = serializers.DateField(source="user.dob", required=False)
     instagram_link = serializers.URLField(
-        source="user.instagram_link", required=False, allow_null=True
+        source="user.instagram_link", required=False, allow_null=True, allow_blank=True
     )
     whatsapp_link = serializers.URLField(
-        source="user.whatsapp_link", required=False, allow_null=True
+        source="user.whatsapp_link", required=False, allow_null=True, allow_blank=True
     )
     linkedin_link = serializers.URLField(
-        source="user.linkedin_link", required=False, allow_null=True
+        source="user.linkedin_link", required=False, allow_null=True, allow_blank=True
     )
     facebook_link = serializers.URLField(
-        source="user.facebook_link", required=False, allow_null=True
+        source="user.facebook_link", required=False, allow_null=True, allow_blank=True
     )
     twitter_link = serializers.URLField(
-        source="user.twitter_link", required=False, allow_null=True
+        source="user.twitter_link", required=False, allow_null=True, allow_blank=True
     )
 
     socialMedia = serializers.SerializerMethodField()
@@ -72,6 +72,28 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         ]
         # Filter out entries where the link is None or empty
         return [entry for entry in social_media_links if entry["link"]]
+
+    def to_internal_value(self, data):
+        """Convert empty strings to None for social media link fields."""
+        # Call the parent method to get the initial validated data
+        validated_data = super().to_internal_value(data)
+
+        if "user" in validated_data:
+            user_data = validated_data["user"]
+            # List of fields to check
+            social_media_fields = [
+                "instagram_link",
+                "whatsapp_link",
+                "linkedin_link",
+                "facebook_link",
+                "twitter_link",
+            ]
+            # Replace "" with None for each social media field
+            for field in social_media_fields:
+                if field in user_data and user_data[field] == "":
+                    user_data[field] = None
+
+        return validated_data
 
     def update(self, instance, validated_data):
         """Update both `VolunteerProfile` and `CustomUser` fields."""

@@ -351,7 +351,6 @@ class SocialAuthAPIView(APIView):
         tags=["Auth"],
     )
     def post(self, request, *args, **kwargs):
-        print(request.data)
         serializer = SocialAuthSerializer(data=request.data, context={"request": request})
         try:
             if serializer.is_valid(
@@ -443,13 +442,11 @@ class LinkedInCallbackView(APIView):
             "client_secret": settings.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET,
         }
 
-        print("token_data: ", token_data)
         token_response = requests.post(
             settings.LINKEDIN_TOKEN_URL,
             data=token_data,
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        print("token_response: ", token_response)
 
         if token_response.status_code != 200:
             return CustomResponse(
@@ -459,7 +456,6 @@ class LinkedInCallbackView(APIView):
             )
 
         token_json = token_response.json()
-        print("token_json: ", token_json)
         access_token = token_json.get("access_token")
         if not access_token:
             return CustomResponse(
