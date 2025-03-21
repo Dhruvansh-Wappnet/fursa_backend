@@ -65,7 +65,7 @@ INSTALLED_APPS = [
     "django_extensions",
     "corsheaders",
     "django_filters",
-    "storages"
+    "storages",
 ]
 
 MIDDLEWARE = [
@@ -236,7 +236,7 @@ SWAGGER_SETTINGS = {
 }
 
 
-DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
+DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
 
 AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
 AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
@@ -246,6 +246,7 @@ AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
 AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
 AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
+
 
 MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
 
