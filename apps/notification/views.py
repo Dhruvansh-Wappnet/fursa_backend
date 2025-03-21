@@ -98,6 +98,10 @@ class MarkNotificationReadView(generics.UpdateAPIView):
                     type=openapi.TYPE_BOOLEAN,
                     description="If true, mark all notifications as read",
                 ),
+                "is_read": openapi.Schema(
+                    type=openapi.TYPE_BOOLEAN,
+                    description="Mark notifications as read (true) or unread (false)",
+                ),
             },
             required=[],  # Allow either field, but validate in the method
         )
@@ -106,6 +110,14 @@ class MarkNotificationReadView(generics.UpdateAPIView):
         """Mark notifications as read for given IDs or all."""
         notification_ids = request.data.get("notification_ids", [])
         mark_all = request.data.get("mark_all", False)
+        is_read = request.data.get("is_read", None)
+
+        if is_read is None:
+            return CustomResponse(
+                message="The 'is_read' field must be provided.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": "The 'is_read' field must be provided."},
+            )
 
         if not notification_ids and not mark_all:
             return CustomResponse(
@@ -129,13 +141,16 @@ class MarkNotificationReadView(generics.UpdateAPIView):
         )
 
         if mark_all:
-            user_notifications.update(is_read=True)
+            user_notifications.update(is_read=is_read)
         elif notification_ids:
-            user_notifications.filter(id__in=notification_ids).update(is_read=True)
+            user_notifications.filter(id__in=notification_ids).update(is_read=is_read)
 
-        return CustomResponse(
-            message="Notifications marked as read", status_code=status.HTTP_200_OK
-        )
+        if is_read:
+            message = "Notifications marked as read"
+        else:
+            message = "Notifications marked as unread"
+
+        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
 
 
 class DeleteNotificationView(generics.DestroyAPIView):

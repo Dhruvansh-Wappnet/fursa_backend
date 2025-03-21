@@ -28,14 +28,6 @@ def get_partner_sponsor_logo_path(instance, filename):
         filename,
     )
 
-# def get_partner_sponsor_logo_path(instance, filename):
-#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-#     return f"{storage_path}/platform_sponsor_logos/{instance.id}/{filename}"
-
-# def get_sponsor_document_path(instance, filename):
-#     storage_path = settings.STORAGES["default"]["OPTIONS"].get("location", "")
-#     return f"{storage_path}/platform_sponsor_documents/{instance.partner.id}/{filename}"
-
 
 class SponsorType(BaseModel):
     name = models.CharField(max_length=255, unique=True)
