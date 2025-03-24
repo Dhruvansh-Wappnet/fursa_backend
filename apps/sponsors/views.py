@@ -30,13 +30,29 @@ class SponsorViewSet(viewsets.ModelViewSet):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        """Filter sponsors to only show those with
-        approval_status = 'Approved' and not soft deleted"""
-        return Sponsor.objects.filter(
+        """Filter sponsors to only show those with approval_status = 'Approved'
+          and not soft deleted.
+        Optionally filter by sponsor_type if provided in query params."""
+        queryset = Sponsor.objects.filter(
             approval_status=OrganizationStatusChoices.APPROVED, is_deleted=False
         )
+        sponsor_type_name = self.request.query_params.get("sponsor_type")
+
+        if sponsor_type_name:
+            try:
+                # Look up SponsorType by name (case-insensitive match)
+                sponsor_type = SponsorType.objects.get(
+                    name__icontains=sponsor_type_name, is_deleted=False
+                )
+                queryset = queryset.filter(sponsor_type=sponsor_type)
+            except SponsorType.DoesNotExist:
+                # Return empty queryset if sponsor_type name doesn't exist
+                queryset = queryset.none()
+
+        return queryset.order_by("-created_at")
 
     def list(self, request, *args, **kwargs):
+        """List sponsors with pagination, filtered by sponsor_type if provided."""
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
         if page is not None:
@@ -47,6 +63,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
         return CustomResponse(data=serializer.data, message="Sponsors retrieved successfully")
 
     def retrieve(self, request, *args, **kwargs):
+        """Retrieve a single sponsor."""
         instance = self.get_object()
         serializer = self.get_serializer(instance)
         return CustomResponse(
@@ -54,6 +71,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
         )
 
     def create(self, request, *args, **kwargs):
+        """Create a new sponsor."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
@@ -62,15 +80,8 @@ class SponsorViewSet(viewsets.ModelViewSet):
             data=serializer.data, message="Sponsor created successfully", status_code=201
         )
 
-    def perform_create(self, serializer):
-        """Handles document uploads while creating a sponsor"""
-        sponsor = serializer.save()
-        new_sponsor_documents = self.request.FILES.getlist("new_sponsor_documents")
-
-        for document in new_sponsor_documents:
-            SponsorDocument.objects.create(partner=sponsor, document=document)
-
     def update(self, request, *args, **kwargs):
+        """Update an existing sponsor."""
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
@@ -80,7 +91,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
         return CustomResponse(data=serializer.data, message="Sponsor updated successfully")
 
     def perform_update(self, serializer):
-        """Handles document uploads while updating a sponsor"""
+        """Handles document uploads while updating a sponsor."""
         sponsor = serializer.save()
         new_sponsor_documents = self.request.FILES.getlist("new_sponsor_documents")
 
@@ -92,6 +103,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
                 SponsorDocument.objects.create(partner=sponsor, document=document)
 
     def destroy(self, request, *args, **kwargs):
+        """Soft delete a sponsor."""
         instance = self.get_object()
         instance.is_deleted = True
         instance.deleted_at = now()

@@ -561,7 +561,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "social_profile_pic_url": {"required": False},
             "social_media_id": {"required": False},
             "social_media_provider": {"required": True},
-            "user_type": {"required": True},
+            "user_type": {"required": False, "allow_null": True},
         }
 
     def to_representation(self, instance):
@@ -626,6 +626,20 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     def validate_email(self, value):
         return value.lower()
 
+    def validate(self, data):
+        # For new users, make user_type required
+        email = data.get("email")
+        user_type = data.get("user_type")
+
+        # Check if user exists
+        user = User.objects.filter(email=email).first()
+        if not user and user_type is None:
+            raise serializers.ValidationError(
+                {"user_type": "This field is required for new users."}
+            )
+
+        return data
+
     def create(self, validated_data):
         email = validated_data.get("email")
         user_type = validated_data.get("user_type")
@@ -668,7 +682,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                     }
                 )
 
-            if user.user_type != user_type:
+            # For existing users, don't validate user_type change if it's null
+            if (
+                "user_type" in validated_data
+                and validated_data["user_type"] is not None
+                and user.user_type != user_type
+            ):
                 raise serializers.ValidationError(
                     {"user_type": "You cannot change your user type after registration."}
                 )
@@ -679,7 +698,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user.social_media_provider = validated_data.get(
                 "social_media_provider", user.social_media_provider
             )
-            user.user_type = validated_data.get("user_type", user.user_type)
+            # user.user_type = validated_data.get("user_type", user.user_type)
 
             if profile_pic:
                 if not user.profile_pic:
