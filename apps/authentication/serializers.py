@@ -453,9 +453,8 @@ class ResendOtpSerializer(serializers.Serializer):
 class AccountInfoSerializer(serializers.ModelSerializer):
     # This field is computed using CustomUser.get_full_name()
     full_name = serializers.SerializerMethodField(read_only=True)
-    # profile_pic = serializers.SerializerMethodField(read_only=True)
     profile_pic = serializers.ImageField(allow_empty_file=True, required=False)
-    email = serializers.EmailField(required=False)  # Remove unique validator for email
+    email = serializers.EmailField(required=False)
 
     class Meta:
         model = User
@@ -482,26 +481,37 @@ class AccountInfoSerializer(serializers.ModelSerializer):
     def get_full_name(self, obj):
         return obj.get_full_name()
 
-    def get_profile_pic(self, obj):
-        """Return profile_pic based on is_social_login condition."""
-        request = self.context.get("request")  # Get request from serializer context
-        if obj.is_social_login:
-            if obj.profile_pic:
-                return (
-                    request.build_absolute_uri(obj.profile_pic.url)
+    def to_representation(self, instance):
+        """Override to customize the profile_pic field in the response."""
+        # Get the default representation
+        representation = super().to_representation(instance)
+
+        # Get the request from context
+        request = self.context.get("request")
+
+        # Customize profile_pic based on your get_profile_pic logic
+        if instance.is_social_login:
+            if instance.profile_pic:
+                representation["profile_pic"] = (
+                    request.build_absolute_uri(instance.profile_pic.url)
                     if request
-                    else obj.profile_pic.url
+                    else instance.profile_pic.url
                 )
-            elif obj.social_profile_pic_url:
-                return obj.social_profile_pic_url  # Use social profile URL
+            elif instance.social_profile_pic_url:
+                representation["profile_pic"] = instance.social_profile_pic_url
+            else:
+                representation["profile_pic"] = None
         else:
-            if obj.profile_pic:
-                return (
-                    request.build_absolute_uri(obj.profile_pic.url)
+            if instance.profile_pic:
+                representation["profile_pic"] = (
+                    request.build_absolute_uri(instance.profile_pic.url)
                     if request
-                    else obj.profile_pic.url
+                    else instance.profile_pic.url
                 )
-        return None
+            else:
+                representation["profile_pic"] = None
+
+        return representation
 
 
 class SocialAuthSerializer(serializers.ModelSerializer):
