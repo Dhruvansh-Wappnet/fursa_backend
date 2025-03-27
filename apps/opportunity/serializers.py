@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from django.core.exceptions import ObjectDoesNotExist
+from apps.authentication.serializers import InterestSerializer
 from googletrans import Translator
 from rest_framework import serializers
 
@@ -62,12 +63,6 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
     if source_lang == "en":
         return translator.translate(name, src="en", dest="ar").text
     return translator.translate(name, src="ar", dest="en").text
-
-
-class InterestSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Interest
-        fields = ["id", "name_en", "name_ar"]
 
 
 class OpportunityImageSerializer(serializers.ModelSerializer):
