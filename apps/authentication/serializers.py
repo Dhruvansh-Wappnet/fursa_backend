@@ -774,4 +774,4 @@ class CheckUserSerializer(serializers.Serializer):
 class InterestSerializer(serializers.ModelSerializer):
     class Meta:
         model = Interest
-        fields = ["id", "name"]
+        fields = ["id", "name_en", "name_ar"]

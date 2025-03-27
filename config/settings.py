@@ -318,3 +318,7 @@ JAZZMIN_UI_TWEAKS = {
     },
     "actions_sticky_top": False,
 }
+
+
+FRONTEND_LOGIN_URL = "http://localhost:3000/login"
+FRONTEND_DASHBOARD_URL = "http://localhost:3000/dashboard"
