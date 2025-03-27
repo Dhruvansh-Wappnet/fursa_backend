@@ -6,6 +6,7 @@ from django.conf import settings
 from django.db import models
 
 from .constants import LanguageChoices
+from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
@@ -61,6 +62,11 @@ class Opportunity(BaseModel):
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
+    opportunity_status = models.CharField(
+        max_length=20,
+        choices=OpportunityStatusChoices.choices,
+        default=OpportunityStatusChoices.UPCOMING,
+    )
     title_en = models.CharField(max_length=255, null=True, blank=True)
     title_ar = models.CharField(max_length=255, null=True, blank=True)
     description_en = models.TextField(null=True, blank=True)
@@ -106,6 +112,7 @@ class VolunteerOpportunity(Opportunity):
     interests = models.ManyToManyField(
         Interest, related_name="volunteer_opportunities", blank=True
     )
+    generated_link = models.URLField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Volunteer)"
