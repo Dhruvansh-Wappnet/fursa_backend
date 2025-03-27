@@ -7,17 +7,27 @@ from .models import UserNotification
 
 class UserNotificationSerializer(serializers.ModelSerializer):
     title = serializers.CharField(source="notification.title")
-    message = serializers.CharField(source="notification.message")
+    message_en = serializers.CharField(source="notification.message_en")
+    message_ar = serializers.CharField(source="notification.message_ar")
 
     class Meta:
         model = UserNotification
         fields = [
             "id",
             "title",
-            "message",
+            "message_en",
+            "message_ar",
             "is_read",
             "created_at",
             "is_deleted",
             "deleted_at",
         ]
-        read_only_fields = ["id", "title", "message", "is_deleted", "deleted_at", "created_at"]
+        read_only_fields = [
+            "id",
+            "title",
+            "message_en",
+            "message_ar",
+            "is_deleted",
+            "deleted_at",
+            "created_at",
+        ]

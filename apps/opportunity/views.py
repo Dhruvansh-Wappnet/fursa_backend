@@ -1,25 +1,91 @@
 from __future__ import annotations
 
 from django.conf import settings
-from django.contrib.auth import authenticate
-from django.contrib.auth import login
-from django.contrib.auth.hashers import check_password
 from django.db.models import Q
+from rest_framework import permissions
 from rest_framework import status as rest_status
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .models import LearnServeOpportunity
 from .models import OpportunityStatusChoices
 from .models import VolunteerOpportunity
+from .serializers import LearnServeOpportunitySerializer
 from .serializers import translate_opportunity_data
-from .serializers import UserSerializer
 from .serializers import VolunteerOpportunitySerializer
-from apps.authentication.models import CustomUser
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+
+
+class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
+    """
+    A viewset for viewing and editing LearnServeOpportunity instances.
+    """
+
+    serializer_class = LearnServeOpportunitySerializer
+    queryset = LearnServeOpportunity.objects.all()
+
+    def get_queryset(self):
+        """
+        Optionally restricts the returned opportunities,
+        by filtering against query parameters in the URL.
+        """
+        queryset = self.queryset
+        # Filter by user's opportunities if not staff
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(created_by=self.request.user)
+
+        # Additional filtering options
+        status = self.request.query_params.get("approval_status", None)
+        if status is not None:
+            queryset = queryset.filter(approval_status=status)
+
+        language = self.request.query_params.get("language", None)
+        if language is not None:
+            # This doesn't filter the queryset but affects serialization via to_representation
+            pass
+
+        return queryset
+
+    def perform_create(self, serializer):
+        """
+        Set the created_by field to the current user during creation.
+        """
+        serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        """
+        Ensure only the creator or staff can update the opportunity.
+        """
+        instance = self.get_object()
+        if instance.created_by != self.request.user and not self.request.user.is_staff:
+            self.permission_denied(
+                self.request, message="You do not have permission to edit this opportunity."
+            )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        """
+        Ensure only the creator or staff can delete the opportunity.
+        """
+        if instance.created_by != self.request.user and not self.request.user.is_staff:
+            self.permission_denied(
+                self.request, message="You do not have permission to delete this opportunity."
+            )
+        instance.delete()
+
+    @action(detail=False, methods=["get"], permission_classes=[permissions.IsAuthenticated])
+    def my_opportunities(self, request):
+        """
+        Custom action to get all opportunities created by the current user.
+        """
+        queryset = self.queryset.filter(created_by=request.user)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
 
 
 # List opportunities with filtering and pagination
@@ -300,122 +366,4 @@ class RegisterForOpportunity(APIView):
                 message="Invalid registration link",
                 status_code=rest_status.HTTP_404_NOT_FOUND,
                 errors={"redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=invalid_link"},
-            )
-
-
-class AuthenticateUser(APIView):
-    permission_classes = []
-
-    def post(self, request):
-        email = request.data.get("email")
-        password = request.data.get("password")
-        opportunity_id = request.session.get("opportunity_id")
-        token = request.session.get("registration_token")
-        org_id = request.session.get("org_id")
-
-        opportunity = None
-        if opportunity_id and token and org_id:
-            try:
-                opportunity = VolunteerOpportunity.objects.get(
-                    id=opportunity_id,
-                    created_by__organizer_profile__id=org_id,
-                    is_public=False,
-                )
-                session_token_key = f"registration_token_{opportunity_id}"
-                stored_token = request.session.get(session_token_key)
-                if stored_token != token:
-                    return CustomResponse(
-                        message="Invalid or expired registration token",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
-                        errors={
-                            "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=invalid_token"
-                        },
-                    )
-            except VolunteerOpportunity.DoesNotExist:
-                return CustomResponse(
-                    message="Invalid opportunity",
-                    status_code=rest_status.HTTP_404_NOT_FOUND,
-                    errors={
-                        "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=invalid_opportunity"
-                    },
-                )
-
-        try:
-            user = CustomUser.objects.get(email=email)
-            if check_password(password, user.password):
-                user = authenticate(request, email=email, password=password)
-                if user:
-                    login(request, user)
-                    if opportunity:
-                        registered_opportunities = request.session.get(
-                            "registered_opportunities", []
-                        )
-                        if opportunity_id not in registered_opportunities:
-                            registered_opportunities.append(opportunity_id)
-                            request.session[
-                                "registered_opportunities"
-                            ] = registered_opportunities
-                    for key in ["opportunity_id", "registration_token", "org_id"]:
-                        request.session.pop(key, None)
-                    return CustomResponse(
-                        data={
-                            "user_id": user.id,
-                            "opportunity_id": opportunity_id if opportunity else None,
-                            "redirect_url": f"{settings.FRONTEND_DASHBOARD_URL}?opportunity_id={opportunity_id}"
-                            if opportunity
-                            else settings.FRONTEND_DASHBOARD_URL,
-                        },
-                        message="Logged in and registered for opportunity"
-                        if opportunity
-                        else "Logged in successfully",
-                        status_code=rest_status.HTTP_200_OK,
-                    )
-                return CustomResponse(
-                    message="Invalid credentials",
-                    status_code=rest_status.HTTP_401_UNAUTHORIZED,
-                    errors={
-                        "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=invalid_credentials"
-                    },
-                )
-            return CustomResponse(
-                message="Invalid password",
-                status_code=rest_status.HTTP_401_UNAUTHORIZED,
-                errors={
-                    "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=invalid_password"
-                },
-            )
-
-        except CustomUser.DoesNotExist:
-            serializer = UserSerializer(data={"email": email, "password": password})
-            serializer.is_valid(raise_exception=True)
-            user = serializer.save()
-            user = authenticate(request, email=email, password=password)
-            if user:
-                login(request, user)
-                if opportunity:
-                    registered_opportunities = request.session.get(
-                        "registered_opportunities", []
-                    )
-                    if opportunity_id not in registered_opportunities:
-                        registered_opportunities.append(opportunity_id)
-                        request.session["registered_opportunities"] = registered_opportunities
-                for key in ["opportunity_id", "registration_token", "org_id"]:
-                    request.session.pop(key, None)
-                return CustomResponse(
-                    data={
-                        "user_id": user.id,
-                        "opportunity_id": opportunity_id if opportunity else None,
-                        "redirect_url": f"{settings.FRONTEND_DASHBOARD_URL}?opportunity_id={opportunity_id}"
-                        if opportunity
-                        else settings.FRONTEND_DASHBOARD_URL,
-                    },
-                    message="Registered and logged in successfully",
-                    status_code=rest_status.HTTP_201_CREATED,
-                )
-            return CustomResponse(
-                message="Registration failed",
-                status_code=rest_status.HTTP_400_BAD_REQUEST,
-                errors={
-                    "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?status=registration_failed"
-                },
             )

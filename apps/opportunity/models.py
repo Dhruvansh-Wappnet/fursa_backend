@@ -39,7 +39,6 @@ class OpportunityType(BaseModel):
         return f"{self.name_en} / {self.name_ar}"
 
 
-# Updated CertificateType Model
 class CertificateType(BaseModel):
     name_en = models.CharField(max_length=20, unique=True)
     name_ar = models.CharField(max_length=20, unique=True)

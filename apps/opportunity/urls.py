@@ -4,14 +4,20 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import AuthenticateUser
 from .views import GetOpportunityDetails
 from .views import ListOpportunities
 from .views import OpportunityViewSet
 from .views import RegisterForOpportunity
+from apps.opportunity.views import LearnServeOpportunityViewSet
 
 router = DefaultRouter()
 router.register(r"opportunities", OpportunityViewSet, basename="opportunity")
+router.register(
+    r"learn-serve-opportunities",
+    LearnServeOpportunityViewSet,
+    basename="learn-serve-opportunity",
+)
+
 
 urlpatterns = [
     path("", include(router.urls)),
@@ -28,5 +34,4 @@ urlpatterns = [
         RegisterForOpportunity.as_view(),
         name="register_opportunity",
     ),
-    path("auth/", AuthenticateUser.as_view(), name="authenticate_user"),
 ]
