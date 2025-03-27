@@ -101,10 +101,14 @@ class CustomUser(BaseModel, AbstractUser):
 
 
 class Interest(BaseModel):
-    name = models.CharField(max_length=100, unique=True)
+    name_en = models.CharField(max_length=100)
+    name_ar = models.CharField(max_length=100)
+
+    class Meta:
+        unique_together = ("name_en", "name_ar")
 
     def __str__(self):
-        return self.name
+        return f"{self.name_en} / {self.name_ar}"
 
 
 class OTPVerification(VerificationModel):

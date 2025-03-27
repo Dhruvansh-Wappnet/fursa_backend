@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "apps.organizationprofile",
     "apps.notification",
     "apps.sponsors",
+    "apps.opportunity",
     "rest_framework",
     "drf_yasg",
     "rest_framework.authtoken",
@@ -317,3 +318,7 @@ JAZZMIN_UI_TWEAKS = {
     },
     "actions_sticky_top": False,
 }
+
+
+FRONTEND_LOGIN_URL = "http://localhost:3000/login"
+FRONTEND_DASHBOARD_URL = "http://localhost:3000/dashboard"

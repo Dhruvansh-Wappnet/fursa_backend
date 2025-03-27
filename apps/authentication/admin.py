@@ -92,8 +92,8 @@ class InterestAdmin(admin.ModelAdmin):
     Admin configuration for Interest model.
     """
 
-    list_display = ("name",)
-    search_fields = ("name",)
+    list_display = ("name_en", "name_ar")
+    search_fields = ("name_en", "name_ar")
 
 
 @admin.register(UserTypeApproval)

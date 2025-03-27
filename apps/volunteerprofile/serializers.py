@@ -119,7 +119,8 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
                 name.strip().lower() for name in interest_names
             ]  # Convert to lowercase
             interests = [
-                Interest.objects.get_or_create(name=name)[0] for name in normalized_names
+                Interest.objects.get_or_create(name_en=name, name_ar=name)[0]
+                for name in normalized_names
             ]
             user.interests.set(interests)
 
