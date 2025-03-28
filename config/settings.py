@@ -322,3 +322,4 @@ JAZZMIN_UI_TWEAKS = {
 
 FRONTEND_LOGIN_URL = "http://localhost:3000/login"
 FRONTEND_DASHBOARD_URL = "http://localhost:3000/dashboard"
+FRONTEND_HOST = env("FRONTEND_HOST")

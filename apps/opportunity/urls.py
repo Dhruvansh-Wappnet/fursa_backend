@@ -7,17 +7,39 @@ from rest_framework.routers import DefaultRouter
 from .views import GetOpportunityDetails
 from .views import ListOpportunities
 from .views import OpportunityViewSet
-from .views import RegisterForOpportunity
+from .views import VolunteerOpportunityAssignmentViewSet
+from .views import VolunteerOpportunityRegistrationViewSet
+from .views import VolunteerOpportunityRoleViewSet
+from .views import VolunteerOpportunityTeamViewSet
 from apps.opportunity.views import LearnServeOpportunityViewSet
 
 router = DefaultRouter()
-router.register(r"opportunities", OpportunityViewSet, basename="opportunity")
+router.register(
+    r"volunteer-opportunities", OpportunityViewSet, basename="volunteer-opportunity"
+)
 router.register(
     r"learn-serve-opportunities",
     LearnServeOpportunityViewSet,
     basename="learn-serve-opportunity",
 )
 
+
+router.register(
+    r"volunteer-opportunity-roles",
+    VolunteerOpportunityRoleViewSet,
+    basename="volunteer-opportunity-role",
+)
+router.register(
+    r"volunteer-opportunity-registrations",
+    VolunteerOpportunityRegistrationViewSet,
+    basename="volunteer-opportunity-registration",
+)
+router.register(
+    r"volunteer-opportunity-teams",
+    VolunteerOpportunityTeamViewSet,
+    basename="volunteer-opportunity-team",
+)
+router.register(r"volunteer-opportunity-assignments", VolunteerOpportunityAssignmentViewSet)
 
 urlpatterns = [
     path("", include(router.urls)),
@@ -28,10 +50,5 @@ urlpatterns = [
         "opportunities/<int:opportunity_id>/details/",
         GetOpportunityDetails.as_view(),
         name="opportunity_details",
-    ),
-    path(
-        "opportunities/<int:opportunity_id>/register/<str:token>/",
-        RegisterForOpportunity.as_view(),
-        name="register_opportunity",
     ),
 ]
