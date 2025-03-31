@@ -51,6 +51,10 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "rest_framework",
+    "rest_framework.authtoken",
+    "django_celery_beat",
+    "django_celery_results",
     "apps.base",
     "apps.authentication",
     "apps.volunteerprofile",
@@ -58,11 +62,7 @@ INSTALLED_APPS = [
     "apps.notification",
     "apps.sponsors",
     "apps.opportunity",
-    "rest_framework",
     "drf_yasg",
-    "rest_framework.authtoken",
-    "django_celery_beat",
-    "django_celery_results",
     "django_extensions",
     "corsheaders",
     "django_filters",
@@ -261,62 +261,123 @@ LINKEDIN_AUTH_URL = env("LINKEDIN_AUTH_URL")
 LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
 LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 
+# JAZZMIN_SETTINGS = {
+#     "site_title": "Forsa Admin",  # Title shown in the browser tab
+#     "site_header": "Forsa Admin",  # Header in the admin interface
+#     "site_brand": "Forsa Admin",  # Brand name in the top left corner
+#     "site_logo": "admin/img/forsa_logo.png",  # Path to logo image (optional)
+#     "site_icon": "admin/img/forsa_logo.png",  # Font Awesome icon for the admin site (optional)
+#     "welcome_sign": "Welcome to the Forsa Admin",  # Welcome message on the dashboard
+#     "show_ui_builder": True,  # Option to display the UI builder tool (default: False)
+#     "hide_apps": [],  # List of apps to hide in the sidebar
+#     "hide_models": [],  # List of models to hide in the sidebar
+#     "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
+#     "search_model": False,  # Disable the search bar (default: False)
+#     # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
+#     # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+#     "copyright": "forsa",
+#     # Whether to display the side menu
+#     "show_sidebar": True,
+#     # Whether to aut expand the menu
+#     "navigation_expanded": True,
+#     "changeform_format_overrides": {
+#         "auth.user": "collapsible",
+#         "auth.group": "vertical_tabs",
+#     },
+# }
+
+# JAZZMIN_UI_TWEAKS = {
+#     "navbar_small_text": False,
+#     "footer_small_text": False,
+#     "body_small_text": False,
+#     "brand_small_text": False,
+#     "brand_colour": "navbar-dark",
+#     "accent": "accent-purple",
+#     "navbar": "navbar-dark bg-purple",
+#     "no_navbar_border": False,
+#     "navbar_fixed": False,
+#     "layout_boxed": False,
+#     "footer_fixed": False,
+#     "sidebar_fixed": True,
+#     "sidebar": "sidebar-dark-purple",
+#     "sidebar_nav_small_text": False,
+#     "sidebar_disable_expand": False,
+#     "sidebar_nav_child_indent": True,
+#     "sidebar_nav_compact_style": True,
+#     "sidebar_nav_legacy_style": True,
+#     "sidebar_nav_flat_style": True,
+#     "theme": "pulse",
+#     "dark_mode_theme": None,
+#     "button_classes": {
+#         "primary": "btn-outline-primary",
+#         "secondary": "btn-outline-secondary",
+#         "info": "btn-info",
+#         "warning": "btn-warning",
+#         "danger": "btn-danger",
+#         "success": "btn-success"
+#     },
+#     "actions_sticky_top": False
+# }
+
 JAZZMIN_SETTINGS = {
-    "site_title": "Forsa Admin",  # Title shown in the browser tab
-    "site_header": "Forsa Admin",  # Header in the admin interface
-    "site_brand": "Forsa Admin",  # Brand name in the top left corner
-    "site_logo": "admin/img/forsa_logo.png",  # Path to logo image (optional)
-    "site_icon": "admin/img/forsa_logo.png",  # Font Awesome icon for the admin site (optional)
-    "welcome_sign": "Welcome to the Forsa Admin",  # Welcome message on the dashboard
-    "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
-    "hide_apps": [],  # List of apps to hide in the sidebar
-    "hide_models": [],  # List of models to hide in the sidebar
-    "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
-    "search_model": False,  # Disable the search bar (default: False)
-    # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
-    # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+    # Core Branding and Titles
+    "site_title": "Forsa Admin",
+    "site_header": "Forsa Administration",
+    "site_brand": "Forsa",
+    "site_logo": "admin/img/forsa_logo.png",
+    "site_logo_classes": "img-circle elevation-2",
+    "site_icon": "admin/img/forsa_icon.ico",
+    "welcome_sign": "Welcome to the Forsa Admin",
+    "show_ui_builder": False,
+    "hide_apps": [],
+    "hide_models": [],
+    "changeform_format": "horizontal_tabs",
+    "search_model": False,
     "copyright": "forsa",
-    # Whether to display the side menu
     "show_sidebar": True,
-    # Whether to aut expand the menu
     "navigation_expanded": True,
     "changeform_format_overrides": {
         "auth.user": "collapsible",
         "auth.group": "vertical_tabs",
     },
+    "custom_css": "admin/css/forsa_custom.css",
+    "custom_js": None,
 }
 
 JAZZMIN_UI_TWEAKS = {
+    # Text Sizing
     "navbar_small_text": False,
     "footer_small_text": False,
     "body_small_text": False,
     "brand_small_text": False,
-    "brand_colour": False,
-    "accent": "accent-warning",
-    "navbar": "navbar-dark bg-purple",
-    "no_navbar_border": False,
-    "navbar_fixed": False,
+    # Color Scheme
+    "brand_colour": "navbar-forsa-purple",
+    "accent": "accent-purple",
+    "navbar": "navbar-forsa-purple navbar-dark",
+    "no_navbar_border": True,
+    "navbar_fixed": True,
     "layout_boxed": False,
     "footer_fixed": False,
     "sidebar_fixed": True,
-    "sidebar": "sidebar-dark-warning",
+    "sidebar": "sidebar-dark-forsa-purple",
     "sidebar_nav_small_text": False,
     "sidebar_disable_expand": False,
     "sidebar_nav_child_indent": True,
-    "sidebar_nav_compact_style": True,
-    "sidebar_nav_legacy_style": True,
-    "sidebar_nav_flat_style": True,
+    "sidebar_nav_compact_style": False,
+    "sidebar_nav_legacy_style": False,
+    "sidebar_nav_flat_style": False,
     "theme": "pulse",
     "dark_mode_theme": None,
+    # Button Classes
     "button_classes": {
-        "primary": "btn-outline-primary",
+        "primary": "btn-forsa-purple",
         "secondary": "btn-outline-secondary",
         "info": "btn-info",
         "warning": "btn-warning",
         "danger": "btn-danger",
         "success": "btn-success",
     },
-    "actions_sticky_top": False,
+    "actions_sticky_top": True,
 }
 
 

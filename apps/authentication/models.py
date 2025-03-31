@@ -99,6 +99,10 @@ class CustomUser(BaseModel, AbstractUser):
 
     objects = CustomUserManager()
 
+    class Meta:
+        verbose_name = _("User")
+        verbose_name_plural = _("Users")
+
 
 class Interest(BaseModel):
     name_en = models.CharField(max_length=100)
@@ -138,6 +142,10 @@ class UserTypeApproval(BaseModel):
     ]
     user_type = models.CharField(max_length=20, choices=USER_TYPE_CHOICES, unique=True)
     requires_approval = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = _("UserType Approval")
+        verbose_name_plural = _("UserType Approval")
 
     def __str__(self):
         return f"{self.user_type} - Requires Approval: {self.requires_approval}"

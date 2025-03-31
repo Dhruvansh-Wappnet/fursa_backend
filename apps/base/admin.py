@@ -1,3 +1,47 @@
-from django.contrib import admin
+from __future__ import annotations
 
-# Register your models here.
+from django.contrib import admin
+from django.contrib.auth.models import Group
+from rest_framework.authtoken.models import TokenProxy
+
+admin.site.unregister(TokenProxy)
+
+
+# Celery Beat Models (if installed)
+try:
+    from django_celery_beat.admin import (
+        PeriodicTask,
+        IntervalSchedule,
+        CrontabSchedule,
+        SolarSchedule,
+        ClockedSchedule,
+    )
+
+    admin.site.unregister(PeriodicTask)
+    admin.site.unregister(IntervalSchedule)
+    admin.site.unregister(CrontabSchedule)
+    admin.site.unregister(SolarSchedule)
+    admin.site.unregister(ClockedSchedule)
+except admin.sites.NotRegistered:
+    pass
+
+# Celery Results Model (if installed)
+try:
+    from django_celery_results.admin import TaskResult, GroupResult
+
+    admin.site.unregister(TaskResult)
+    admin.site.unregister(GroupResult)
+except (ImportError, admin.sites.NotRegistered):
+    pass
+
+# Unregister Django's built-in Group model
+try:
+    admin.site.unregister(Group)
+except admin.sites.NotRegistered:
+    pass
+
+# Unregister DRF Token model
+try:
+    admin.site.unregister(TokenProxy)
+except admin.sites.NotRegistered:
+    pass
