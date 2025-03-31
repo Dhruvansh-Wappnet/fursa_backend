@@ -13,7 +13,6 @@ from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
-from apps.volunteerprofile.constants import GenderChoices
 
 
 def get_opportunity_license_path(instance, filename):
@@ -98,12 +97,9 @@ class VolunteerOpportunity(Opportunity):
         User, on_delete=models.CASCADE, related_name="volunteer_opportunities"
     )
     volunteer_hours_per_day = models.FloatField(null=True, blank=True)
-    # gender = models.CharField(
-    #     max_length=10, choices=GenderChoices.choices, blank=True, null=True
-    # )
     _gender = models.ForeignKey(
         MasterChoice,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="volunteer_opportunity_genders",
         blank=True,
         null=True,
@@ -130,24 +126,33 @@ class LearnServeOpportunity(Opportunity):
     created_by = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="learn_serve_opportunities"
     )
-    learning_type = models.ForeignKey(
-        OpportunityType,
+    _learning_type = models.ForeignKey(
+        MasterChoice,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="learn_serve_opportunities",
+        related_name="learn_serve_opportunities_learning_type",
+        limit_choices_to={"choice_type__name": "learning_type"},
     )
-    format = models.ForeignKey(
-        Format,
-        on_delete=models.PROTECT,
-        related_name="learn_serve_opportunities",
-    )
-    certificate_type = models.ForeignKey(
-        CertificateType,
+
+    # Updating format to reference MasterChoice
+    _format = models.ForeignKey(
+        MasterChoice,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="learn_serve_opportunities",
+        related_name="learn_serve_opportunities_format",
+        limit_choices_to={"choice_type__name": "learn_serve_format"},
+    )
+
+    # Updating certificate_type to reference MasterChoice
+    _certificate_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="learn_serve_opportunities_certificate_type",
+        limit_choices_to={"choice_type__name": "learn_serve_certificate_type"},
     )
     interests = models.ManyToManyField(
         Interest, related_name="learn_serve_opportunities", blank=True
@@ -305,7 +310,7 @@ class VolunteerOpportunityRole(BaseModel):
 
 
 class VolunteerOpportunityAssignment(BaseModel):
-    registration = models.ForeignKey(
+    registration = models.OneToOneField(
         VolunteerOpportunityRegistration,
         on_delete=models.CASCADE,
         related_name="assignments",

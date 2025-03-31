@@ -24,20 +24,14 @@ class OrganizationProfile(BaseModel):
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="organizer_profile"
     )
-    # organizer_type = models.CharField(
-    #     max_length=50, choices=OrganizerTypeChoices.choices, blank=True, null=True
-    # )
     _organizer_type = models.ForeignKey(
         MasterChoice,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="organizer_types",
         blank=True,
         null=True,
         limit_choices_to={"choice_type__name": "org_type"},
     )
-    # registration_type = models.CharField(
-    #     max_length=50, choices=RegistrationTypeChoices.choices, blank=True, null=True
-    # )
     registration_number = models.CharField(max_length=100, blank=True, null=True)
     license_number = models.CharField(max_length=100, blank=True, null=True)
     company_name = models.CharField(max_length=255, blank=True, null=True)

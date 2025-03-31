@@ -437,6 +437,29 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.CharField(), write_only=True, required=False
     )
+    learning_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learning_type"),
+        source="_learning_type",
+        write_only=True,
+        required=False,
+    )
+    format = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_format"),
+        source="_format",
+        write_only=True,
+        required=False,
+    )
+    certificate_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_certificate_type"),
+        source="_certificate_type",
+        write_only=True,
+        required=False,
+    )
+
+    # Read-only fields to display full details
+    learning_type_display = serializers.SerializerMethodField()
+    format_display = serializers.SerializerMethodField()
+    certificate_type_display = serializers.SerializerMethodField()
 
     class Meta:
         model = LearnServeOpportunity
@@ -461,14 +484,33 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "primary_language",
             "created_by",
             "learning_type",
+            "learning_type_display",
             "format",
+            "format_display",
             "certificate_type",
+            "certificate_type_display",
             "interests",
             "interest_names",
             "opportunity_images",
             "opportunity_sponsor_images",
         ]
         read_only_fields = ["id", "created_by", "interests"]
+
+    def get_learning_type_display(self, obj):
+        """Return full details of learning type."""
+        return MasterChoiceSerializer(obj._learning_type).data if obj._learning_type else None
+
+    def get_format_display(self, obj):
+        """Return full details of format."""
+        return MasterChoiceSerializer(obj._format).data if obj._format else None
+
+    def get_certificate_type_display(self, obj):
+        """Return full details of certificate type."""
+        return (
+            MasterChoiceSerializer(obj._certificate_type).data
+            if obj._certificate_type
+            else None
+        )
 
     def validate(self, data):
         self._validate_titles(data)

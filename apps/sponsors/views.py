@@ -1,28 +1,18 @@
 from __future__ import annotations
 
 from django.utils.timezone import now
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
-from rest_framework.views import APIView
 
 from .models import Sponsor
 from .models import SponsorDocument
-from .models import SponsorType
 from .serializers import SponsorSerializer
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.organizationprofile.constants import OrganizationStatusChoices
-
-
-class SponsorTypeListView(APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request, *args, **kwargs):
-        support_types = SponsorType.objects.filter(is_deleted=False).values("id", "name")
-        return CustomResponse(
-            data=list(support_types), message="Support types retrieved successfully"
-        )
 
 
 class SponsorViewSet(viewsets.ModelViewSet):
@@ -42,17 +32,29 @@ class SponsorViewSet(viewsets.ModelViewSet):
         if sponsor_type_name:
             try:
                 sponsor_type = MasterChoice.objects.get(
-                    name__icontains=sponsor_type_name,
+                    value_en__icontains=sponsor_type_name,
                     choice_type__name="sponsor_type",
                     is_deleted=False,
                 )
                 queryset = queryset.filter(_sponsor_type=sponsor_type)
-            except SponsorType.DoesNotExist:
+            except MasterChoice.DoesNotExist:
                 # Return empty queryset if sponsor_type name doesn't exist
                 queryset = queryset.none()
 
         return queryset.order_by("-created_at")
 
+    @swagger_auto_schema(
+        manual_parameters=[
+            openapi.Parameter(
+                name="sponsor_type",
+                in_=openapi.IN_QUERY,
+                description="Filter sponsors by sponsor_type (e.g., 'Corporate', 'Non-Profit')",
+                type=openapi.TYPE_STRING,
+                required=False,
+            )
+        ],
+        responses={200: SponsorSerializer(many=True)},
+    )
     def list(self, request, *args, **kwargs):
         """List sponsors with pagination, filtered by sponsor_type if provided."""
         queryset = self.filter_queryset(self.get_queryset())
