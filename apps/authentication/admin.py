@@ -5,8 +5,9 @@ from django.contrib.auth.admin import UserAdmin
 from django.utils.translation import gettext_lazy as _
 
 from .models import CustomUser
-from .models import Interest
 from .models import UserTypeApproval
+
+# from .models import Interest
 
 
 @admin.register(CustomUser)
@@ -86,14 +87,14 @@ class CustomUserAdmin(UserAdmin):
         return ()
 
 
-@admin.register(Interest)
-class InterestAdmin(admin.ModelAdmin):
-    """
-    Admin configuration for Interest model.
-    """
+# @admin.register(Interest)
+# class InterestAdmin(admin.ModelAdmin):
+#     """
+#     Admin configuration for Interest model.
+#     """
 
-    list_display = ("name_en", "name_ar")
-    search_fields = ("name_en", "name_ar")
+#     list_display = ("name_en", "name_ar")
+#     search_fields = ("name_en", "name_ar")
 
 
 @admin.register(UserTypeApproval)

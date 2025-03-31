@@ -42,6 +42,10 @@ class OrganizationProfile(BaseModel):
     )
     rejection_reason = models.TextField(blank=True, null=True)
 
+    class Meta:
+        verbose_name = "Organization Profile"
+        verbose_name_plural = "Organization Profiles"
+
 
 class OrganizationDocument(BaseModel):
     organizer_profile = models.ForeignKey(
