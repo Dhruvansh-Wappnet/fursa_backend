@@ -3,11 +3,24 @@ from __future__ import annotations
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.utils.translation import gettext_lazy as _
-
-from .models import CustomUser
+from django.contrib.auth.forms import UserCreationForm
+from .models import CustomUser, generate_manual_id
 from .models import UserTypeApproval
 
 # from .models import Interest
+
+class CustomUserCreationForm(UserCreationForm):
+    class Meta:
+        model = CustomUser
+        fields = ('email', 'username', 'password1', 'password2')
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if not user.manual_id:
+            user.manual_id = generate_manual_id()
+        if commit:
+            user.save()
+        return user
 
 
 @admin.register(CustomUser)
@@ -67,7 +80,7 @@ class CustomUserAdmin(UserAdmin):
         (_("User Type & Interests"), {"fields": ("user_type", "interests")}),
         (_("Authentication"), {"fields": ("password",)}),
     )
-
+    add_form = CustomUserCreationForm
     add_fieldsets = (
         (
             _("Create User"),
