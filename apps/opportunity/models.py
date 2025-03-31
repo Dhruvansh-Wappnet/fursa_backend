@@ -10,6 +10,7 @@ from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.constants import GenderChoices
@@ -97,8 +98,16 @@ class VolunteerOpportunity(Opportunity):
         User, on_delete=models.CASCADE, related_name="volunteer_opportunities"
     )
     volunteer_hours_per_day = models.FloatField(null=True, blank=True)
-    gender = models.CharField(
-        max_length=10, choices=GenderChoices.choices, blank=True, null=True
+    # gender = models.CharField(
+    #     max_length=10, choices=GenderChoices.choices, blank=True, null=True
+    # )
+    _gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.CASCADE,
+        related_name="volunteer_opportunity_genders",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "gender"},
     )
     is_public = models.BooleanField(default=True)
     license_image = models.ImageField(

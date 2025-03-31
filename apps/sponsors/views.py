@@ -9,6 +9,7 @@ from .models import Sponsor
 from .models import SponsorDocument
 from .models import SponsorType
 from .serializers import SponsorSerializer
+from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -40,11 +41,12 @@ class SponsorViewSet(viewsets.ModelViewSet):
 
         if sponsor_type_name:
             try:
-                # Look up SponsorType by name (case-insensitive match)
-                sponsor_type = SponsorType.objects.get(
-                    name__icontains=sponsor_type_name, is_deleted=False
+                sponsor_type = MasterChoice.objects.get(
+                    name__icontains=sponsor_type_name,
+                    choice_type__name="sponsor_type",
+                    is_deleted=False,
                 )
-                queryset = queryset.filter(sponsor_type=sponsor_type)
+                queryset = queryset.filter(_sponsor_type=sponsor_type)
             except SponsorType.DoesNotExist:
                 # Return empty queryset if sponsor_type name doesn't exist
                 queryset = queryset.none()

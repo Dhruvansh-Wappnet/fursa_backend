@@ -4,6 +4,8 @@ from rest_framework import serializers
 
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.base.models import MasterChoice
+from apps.base.serializers import MasterChoiceSerializer
 from apps.volunteerprofile.models import VolunteerProfile
 
 
@@ -26,6 +28,15 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     )
 
     socialMedia = serializers.SerializerMethodField()
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        source="_gender",
+        write_only=True,
+        required=False,
+    )
+
+    # Returns full gender details in the response
+    gender_display = serializers.SerializerMethodField()
 
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
@@ -49,6 +60,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "is_public",
             "is_verified",
             "gender",
+            "gender_display",
             "dob",
             "instagram_link",
             "whatsapp_link",
@@ -60,6 +72,10 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "interests",  # For response (with ID & name)
             "interest_names",  # For request (only names)
         ]
+
+    def get_gender_display(self, obj):
+        """Return the serialized gender details in response."""
+        return MasterChoiceSerializer(obj._gender).data if obj._gender else None
 
     def get_socialMedia(self, obj):
         """Aggregate social media links into a list of dictionaries for response."""

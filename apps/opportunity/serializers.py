@@ -17,6 +17,8 @@ from .models import VolunteerOpportunityTeam
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
+from apps.base.models import MasterChoice
+from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
@@ -92,6 +94,15 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     license_image = serializers.ImageField(required=False, allow_null=True)
     user_type = serializers.CharField(source="created_by.user_type", read_only=True)
     registration_link = serializers.URLField(source="generated_link", read_only=True)
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        source="_gender",
+        write_only=True,
+        required=False,
+    )
+
+    # Returns full gender details in the response
+    gender_display = serializers.SerializerMethodField()
 
     class Meta:
         model = VolunteerOpportunity
@@ -116,6 +127,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "primary_language",
             "volunteer_hours_per_day",
             "gender",
+            "gender_display",
             "is_public",
             "license_image",
             "is_relief",
@@ -140,6 +152,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "user_type",
             "registration_link",
         ]
+
+    def get_gender_display(self, obj):
+        """Return the serialized gender details in response."""
+        return MasterChoiceSerializer(obj._gender).data if obj._gender else None
 
     def validate_user_type(self, user):
         """Validate user type and status before creation"""

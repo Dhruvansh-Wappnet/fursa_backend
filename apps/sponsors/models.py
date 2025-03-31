@@ -7,6 +7,7 @@ from django.db import models
 
 from .constants import SponsorSupportChoices as SPONSOR_SUPPORT
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.constants import OrganizerTypeChoices as ORG_TYPES
 
@@ -37,18 +38,42 @@ class SponsorType(BaseModel):
 
 
 class Sponsor(BaseModel):
-    sponsor_type = models.ForeignKey(
-        SponsorType, on_delete=models.CASCADE, related_name="partners"
+    # sponsor_type = models.ForeignKey(
+    #     SponsorType, on_delete=models.CASCADE, related_name="partners"
+    # )
+    _sponsor_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.CASCADE,
+        related_name="sponsors",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "sponsor_type"},
     )
     org_name = models.CharField(max_length=255)
-    org_type = models.CharField(
-        max_length=50, choices=ORG_TYPES.choices, blank=True, null=True
+    # org_type = models.CharField(
+    #     max_length=50, choices=ORG_TYPES.choices, blank=True, null=True
+    # )
+    _org_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.CASCADE,
+        related_name="sponsor_org_types",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "org_type"},
     )
     person_name = models.CharField(max_length=255)
     email = models.EmailField()
     phone_number = models.CharField(max_length=20, blank=True, null=True)
-    type_of_support = models.CharField(
-        max_length=50, choices=SPONSOR_SUPPORT.choices, blank=True, null=True
+    # type_of_support = models.CharField(
+    #     max_length=50, choices=SPONSOR_SUPPORT.choices, blank=True, null=True
+    # )
+    _type_of_support = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.CASCADE,
+        related_name="sponsor_support_types",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "type_of_support"},
     )
     sponsorship_details = models.TextField(blank=True, null=True)
     why_interested = models.TextField(blank=True, null=True)

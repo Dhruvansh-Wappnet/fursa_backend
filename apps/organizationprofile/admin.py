@@ -32,12 +32,11 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     list_display = (
         "user",
         "company_name",
-        "organizer_type",
-        "registration_type",
+        "_organizer_type",
         "organization_status",
         "action_buttons",
     )
-    list_filter = ("organizer_type", "registration_type", "organization_status")
+    list_filter = ("_organizer_type", "organization_status")
     search_fields = ("user__email", "company_name", "registration_number", "license_number")
     ordering = ("company_name",)
     inlines = [OrganizationDocumentInline]
@@ -48,7 +47,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
             "Registration Details",
             {
                 "fields": (
-                    "organizer_type",
+                    "_organizer_type",
                     "registration_type",
                     "registration_number",
                     "license_number",

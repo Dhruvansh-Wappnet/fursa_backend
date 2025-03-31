@@ -7,8 +7,8 @@ from .models import UserNotification
 
 
 class NotificationAdmin(admin.ModelAdmin):
-    list_display = ("title", "message_en", "message_ar", "created_at")
-    search_fields = ("title", "message_en", "message_ar")
+    list_display = ("title_en", "title_ar", "message_en", "message_ar", "created_at")
+    search_fields = ("title_en", "title_ar", "message_en", "message_ar")
 
 
 admin.site.register(Notification, NotificationAdmin)

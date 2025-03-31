@@ -6,10 +6,9 @@ from django.conf import settings
 from django.db import models
 
 from .constants import OrganizationStatusChoices
-from .constants import OrganizerTypeChoices
-from .constants import RegistrationTypeChoices
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 
 
 def get_document_path(instance, filename):
@@ -25,12 +24,20 @@ class OrganizationProfile(BaseModel):
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="organizer_profile"
     )
-    organizer_type = models.CharField(
-        max_length=50, choices=OrganizerTypeChoices.choices, blank=True, null=True
+    # organizer_type = models.CharField(
+    #     max_length=50, choices=OrganizerTypeChoices.choices, blank=True, null=True
+    # )
+    _organizer_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.CASCADE,
+        related_name="organizer_types",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "org_type"},
     )
-    registration_type = models.CharField(
-        max_length=50, choices=RegistrationTypeChoices.choices, blank=True, null=True
-    )
+    # registration_type = models.CharField(
+    #     max_length=50, choices=RegistrationTypeChoices.choices, blank=True, null=True
+    # )
     registration_number = models.CharField(max_length=100, blank=True, null=True)
     license_number = models.CharField(max_length=100, blank=True, null=True)
     company_name = models.CharField(max_length=255, blank=True, null=True)

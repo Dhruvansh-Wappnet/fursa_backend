@@ -50,3 +50,21 @@ class VerificationModel(models.Model):
 
         expiry_time = self.created_at + timedelta(minutes=settings.OTP_OR_LINK_EXPIRY_TIME)
         return timezone.now() > expiry_time
+
+
+class ChoiceType(BaseModel):
+    name = models.CharField(max_length=50, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class MasterChoice(BaseModel):
+    choice_type = models.ForeignKey(
+        ChoiceType, on_delete=models.CASCADE, related_name="choices"
+    )
+    value_en = models.CharField(max_length=100)
+    value_ar = models.CharField(max_length=100)
+
+    def __str__(self):
+        return f"{self.choice_type.name} - {self.value_en} / {self.value_ar}"
