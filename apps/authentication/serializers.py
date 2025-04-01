@@ -83,6 +83,7 @@ class UserSerializer(serializers.ModelSerializer):
             "user_type",
             "nickname",
             "gender",
+            "gender_display",
             "organization_id",
             "organizer_type",
             "organizer_type_display",
