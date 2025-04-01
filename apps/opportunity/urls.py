@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from django.urls import include, path
+from django.urls import include
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import GetOpportunityDetails
+from .views import LearnServeOpportunityViewSet
 from .views import ListOpportunities
 from .views import OpportunityViewSet
 from .views import VolunteerOpportunityRegistrationViewSet
 from .views import VolunteerOpportunityRoleViewSet
 from .views import VolunteerOpportunityTeamViewSet
-from .views import LearnServeOpportunityViewSet
 
 router = DefaultRouter()
 router.register(
@@ -39,16 +40,14 @@ router.register(
 urlpatterns = [
     path(
         "volunteer-opportunity-registrations/",
-        VolunteerOpportunityRegistrationViewSet.as_view({
-            'get': 'list',
-            'post': 'create',
-            'patch': 'update_assignment'
-        }),
+        VolunteerOpportunityRegistrationViewSet.as_view(
+            {"get": "list", "post": "create", "patch": "update_assignment"}
+        ),
         name="volunteer-opportunity-registrations-list",
     ),
     path("", include(router.urls)),
     path(
-        "volunteer-opportunities/", ListOpportunities.as_view(), name="list_opportunities"
+        "list-volunteer-opportunities/", ListOpportunities.as_view(), name="list_opportunities"
     ),
     path(
         "opportunities/<int:opportunity_id>/details/",

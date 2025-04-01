@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import path
@@ -67,7 +66,6 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "_organizer_type",
-                    "registration_type",
                     "registration_number",
                 )
             },
