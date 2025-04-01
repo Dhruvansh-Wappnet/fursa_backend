@@ -49,6 +49,8 @@ class OrganizationProfile(BaseModel):
         default=OrganizationStatusChoices.PENDING,
     )
     rejection_reason = models.TextField(blank=True, null=True)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Organization Profile"

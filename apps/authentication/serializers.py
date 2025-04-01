@@ -44,7 +44,6 @@ class UserSerializer(serializers.ModelSerializer):
     nickname = serializers.CharField(required=False, write_only=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
-        source="volunteer_profile._gender",
         write_only=True,
         required=False,
     )
@@ -55,7 +54,6 @@ class UserSerializer(serializers.ModelSerializer):
     # Extra fields for organizer details (write_only)
     organizer_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
-        source="organizer_profile._organizer_type",
         write_only=True,
         required=False,
     )
@@ -65,6 +63,8 @@ class UserSerializer(serializers.ModelSerializer):
     documents = serializers.ListField(
         child=serializers.FileField(), required=False, write_only=True
     )
+    latitude = serializers.FloatField(required=False)
+    longitude = serializers.FloatField(required=False)
 
     class Meta:
         model = User
@@ -90,6 +90,8 @@ class UserSerializer(serializers.ModelSerializer):
             "registration_number",
             "license_number",
             "documents",
+            "latitude",
+            "longitude",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -173,6 +175,8 @@ class UserSerializer(serializers.ModelSerializer):
         gender = validated_data.pop("gender", None)
         organization_id = validated_data.pop("organization_id", None)
         organizer_type = validated_data.pop("organizer_type", None)
+        latitude = validated_data.pop("latitude", None)
+        longitude = validated_data.pop("longitude", None)
         registration_number = validated_data.pop("registration_number", None)
         license_number = validated_data.pop("license_number", None)
         documents = validated_data.pop("documents", [])
@@ -201,6 +205,8 @@ class UserSerializer(serializers.ModelSerializer):
                 _organizer_type=organizer_type,
                 registration_number=registration_number,
                 license_number=license_number,
+                latitude=latitude,
+                longitude=longitude,
             )
             # Create OrganizerDocument instances if documents are provided.
             for document in documents:
@@ -544,7 +550,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     nickname = serializers.CharField(required=False, allow_blank=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
-        source="volunteer_profile._gender",
         write_only=True,
         required=False,
     )
@@ -556,7 +561,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     # New optional fields for organizations
     organizer_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
-        source="organizer_profile._organizer_type",
         write_only=True,
         required=False,
     )
@@ -569,6 +573,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     )
 
     social_profile_pic_url = serializers.URLField(required=False, allow_null=True)
+
+    latitude = serializers.FloatField(required=False)
+    longitude = serializers.FloatField(required=False)
 
     class Meta:
         model = User
@@ -596,6 +603,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "documents",
             "volunteer_is_verified",
             "is_verified",
+            "latitude",
+            "longitude",
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
@@ -708,6 +717,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "_organizer_type": validated_data.pop("organizer_type", ""),
             "registration_number": validated_data.pop("registration_number", ""),
             "license_number": validated_data.pop("license_number", ""),
+            "latitude": validated_data.pop("latitude", None),
+            "longitude": validated_data.pop("longitude", None),
             "documents": validated_data.pop("documents", []),
         }
 
@@ -799,7 +810,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                         for document in organization_data["documents"]
                     ]
                 )
-
         return user
 
 

@@ -52,7 +52,6 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
     sector = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="sector"),
-        source="sector",
         write_only=True,
         required=False,
     )
@@ -91,10 +90,12 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "facebook_link",
             "twitter_link",
             "socialMedia",
-            "interests",  # For response (with ID & name)
-            "interest_names",  # For request (only names)
+            "interests",
+            "interest_names",
             "documents",
             "new_documents",
+            "longitude",
+            "latitude",
         ]
 
     def get_organizer_type_display(self, obj):
