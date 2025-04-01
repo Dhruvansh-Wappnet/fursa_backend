@@ -56,6 +56,13 @@ class Command(BaseCommand):
                 {"value_en": "Logistics", "value_ar": "اللوجستية"},
                 {"value_en": "Financial", "value_ar": "مالي"},
             ],
+            "sector": [
+                {"value_en": "Education", "value_ar": "تعليم"},
+                {"value_en": "Health", "value_ar": "صحة"},
+                {"value_en": "Environment", "value_ar": "بيئة"},
+                {"value_en": "Community Service", "value_ar": "خدمة المجتمع"},
+                {"value_en": "Social Development", "value_ar": "تنمية اجتماعية"},
+            ],
         }
 
         for choice_type_name, master_choices in choice_data.items():

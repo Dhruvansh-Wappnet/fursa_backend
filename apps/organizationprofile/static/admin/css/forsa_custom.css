@@ -1,0 +1,175 @@
+/* Forsa Purple Theme with #29246D and Sidebar #0c0824 */
+:root {
+    --forsa-purple: #29246D;
+    /* Primary purple for navbar, buttons */
+    --forsa-sidebar: #29246D;
+    /* Sidebar color */
+    --forsa-light: #4A468A;
+    /* Lighter shade for secondary text */
+    --forsa-light_text: #FFFFFF;
+    /* White text for sidebar/footer */
+    --forsa-extra-light: #ffffff;
+    /* Background shade */
+    --forsa-white: #FFFFFF;
+    --forsa-bg: #020421;
+}
+
+/* Body Text Color (Matching Header Background #29246D) */
+body {
+    color: var(--forsa-purple) !important;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* Navbar Styling */
+.navbar-forsa-purple {
+    background-color: var(--forsa-purple) !important;
+    padding: 0.5rem 1rem;
+    display: flex;
+    align-items: center;
+    position: relative;
+    z-index: 1000;
+}
+
+/* Brand and Logo Container */
+.brand-link {
+    background-color: var(--forsa-purple) !important;
+    display: flex;
+    align-items: center;
+    padding: 0.5rem 1rem;
+    transition: all 0.3s ease;
+    overflow: visible;
+    position: relative;
+    z-index: 1001;
+    min-width: 60px;
+}
+
+/* Logo Styling */
+.brand-image.img-circle {
+    width: 36px !important;
+    height: 36px !important;
+    margin-right: 12px;
+    border: 2px solid var(--forsa-white);
+    background-color: var(--forsa-white);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    position: relative;
+    flex-shrink: 0;
+}
+
+/* Brand Text */
+.brand-text {
+    color: var(--forsa-extra-light) !important;
+    font-weight: 600;
+    font-size: 1.2rem;
+    white-space: nowrap;
+    flex-grow: 1;
+}
+
+/* General Links in Content Area */
+/* a {
+    color: var(--forsa-purple) !important;
+} */
+
+/* a:hover {
+    color: var(--forsa-light) !important;
+} */
+
+/* Sidebar Styling */
+.sidebar-dark-forsa-purple {
+    background-color: var(--forsa-sidebar) !important;
+}
+
+/* Sidebar Links and Text */
+.nav-sidebar .nav-link {
+    color: var(--forsa-light_text) !important;
+    /* White text for sidebar links */
+    text-shadow: none !important;
+    opacity: 1 !important;
+}
+
+/* Admin Email (User Info) in Sidebar */
+.nav-sidebar .user-panel,
+.nav-sidebar .user-panel .info {
+    color: var(--forsa-light_text) !important;
+    /* White text for user info */
+    font-weight: 500;
+    text-shadow: none !important;
+    opacity: 1 !important;
+}
+
+/* Specific Rule for Admin Email Link to Override Global 'a' Tag */
+.nav-sidebar .user-panel .info .d-block {
+    color: var(--forsa-light_text) !important;
+    /* White text for admin email */
+}
+
+.nav-sidebar .user-panel .info a.admin-email:hover {
+    color: var(--forsa-extra-light) !important;
+    /* Slightly lighter on hover */
+}
+
+/* Active and Hover States for Sidebar Links */
+.nav-sidebar .nav-link:hover {
+    background-color: var(--forsa-purple) !important;
+    color: var(--forsa-white) !important;
+}
+
+.nav-sidebar .nav-item>.nav-link.active {
+    background-color: var(--forsa-bg) !important;
+    color: var(--forsa-white) !important;
+}
+
+/* Buttons */
+.btn-forsa-purple {
+    background-color: var(--forsa-purple) !important;
+    border-color: var(--forsa-purple) !important;
+    color: var(--forsa-white) !important;
+}
+
+.btn-forsa-purple:hover {
+    background-color: var(--forsa-sidebar) !important;
+    border-color: var(--forsa-sidebar) !important;
+}
+
+/* Footer */
+.main-footer {
+    background-color: var(--forsa-sidebar) !important;
+    color: var(--forsa-light_text) !important;
+}
+
+/* Content Area */
+.content-wrapper {
+    background-color: var(--forsa-extra-light) !important;
+}
+
+/* Fix Logo and Text Behavior on Sidebar Toggle */
+body:not(.sidebar-collapse) .brand-link {
+    width: 250px;
+    display: flex;
+    align-items: center;
+}
+
+body.sidebar-collapse .brand-link {
+    width: 60px;
+    display: flex;
+    justify-content: center;
+}
+
+body.sidebar-collapse .brand-text {
+    display: none;
+}
+
+body.sidebar-collapse .brand-image {
+    margin-right: 0;
+}
+
+
+
+/* Ensure Headings in Content Area are Readable */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    color: var(--forsa-purple) !important;
+}

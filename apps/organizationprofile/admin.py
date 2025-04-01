@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import path
@@ -23,11 +24,26 @@ class OrganizationDocumentInline(admin.TabularInline):
     fields = ("document",)
 
 
+# class OrganizationProfileAdminForm(forms.ModelForm):
+#     """
+#     Custom form to override the label of the 'field' field to 'Sector'.
+#     """
+
+#     class Meta:
+#         model = OrganizationProfile
+#         fields = "__all__"
+#         labels = {
+#             "field": "Sector",  # Rename 'field' to 'Sector' in the admin UI
+#         }
+
+
 @admin.register(OrganizationProfile)
 class OrganizationProfileAdmin(admin.ModelAdmin):
     """
     Admin configuration for OrganizationProfile model with approve/reject functionality.
     """
+
+    # form = OrganizationProfileAdminForm  # Use the custom form
 
     list_display = (
         "user",
@@ -42,7 +58,10 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     inlines = [OrganizationDocumentInline]
 
     fieldsets = (
-        ("Basic Information", {"fields": ("user", "company_name", "field")}),
+        (
+            "Basic Information",
+            {"fields": ("user", "company_name", "sector")},
+        ),  # Keep 'field' as the model field name
         (
             "Registration Details",
             {
@@ -50,7 +69,6 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
                     "_organizer_type",
                     "registration_type",
                     "registration_number",
-                    "license_number",
                 )
             },
         ),
