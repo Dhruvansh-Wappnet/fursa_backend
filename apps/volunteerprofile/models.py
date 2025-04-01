@@ -67,6 +67,10 @@ class VolunteerProfile(BaseModel):
     is_public = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)
 
+    class Meta:
+        verbose_name = "Volunteer Profile"
+        verbose_name_plural = "Volunteer Profiles"
+
     def save(self, *args, **kwargs):
         if not self.qr_code:
             try:

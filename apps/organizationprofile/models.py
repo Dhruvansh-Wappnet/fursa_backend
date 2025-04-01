@@ -35,13 +35,24 @@ class OrganizationProfile(BaseModel):
     registration_number = models.CharField(max_length=100, blank=True, null=True)
     license_number = models.CharField(max_length=100, blank=True, null=True)
     company_name = models.CharField(max_length=255, blank=True, null=True)
-    field = models.CharField(max_length=255, blank=True, null=True)
+    sector = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="organizer_sectors",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "sector"},
+    )
     organization_status = models.CharField(
         max_length=20,
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
     rejection_reason = models.TextField(blank=True, null=True)
+
+    class Meta:
+        verbose_name = "Organization Profile"
+        verbose_name_plural = "Organization Profiles"
 
 
 class OrganizationDocument(BaseModel):
