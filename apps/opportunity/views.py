@@ -20,7 +20,6 @@ from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import LearnServeOpportunitySerializer
-from .serializers import VolunteerOpportunityAssignmentSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
@@ -36,25 +35,28 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
 
     serializer_class = LearnServeOpportunitySerializer
     queryset = LearnServeOpportunity.objects.all()
+    permission_classes = [permissions.AllowAny]  # Allow non-authenticated access by default
 
     def get_queryset(self):
         """
-        Optionally restricts the returned opportunities,
-        by filtering against query parameters in the URL.
+        Optionally restricts the returned opportunities by query parameters and authentication:
+        - If authenticated, filter by created_by=user and apply query params.
+        - If not authenticated, return all opportunities with query params applied.
         """
         queryset = self.queryset
-        # Filter by user's opportunities if not staff
-        if not self.request.user.is_staff:
+
+        # Apply authentication-based filtering
+        if self.request.user.is_authenticated:
             queryset = queryset.filter(created_by=self.request.user)
 
-        # Additional filtering options
+        # Apply query parameter filters
         status = self.request.query_params.get("approval_status", None)
         if status is not None:
             queryset = queryset.filter(approval_status=status)
 
         language = self.request.query_params.get("language", None)
         if language is not None:
-            # This doesn't filter the queryset but affects serialization via to_representation
+            # This can be used in to_representation if needed, leaving as placeholder
             pass
 
         return queryset
@@ -63,6 +65,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         Set the created_by field to the current user during creation.
         """
+        if not self.request.user.is_authenticated:
+            self.permission_denied(
+                self.request, message="Authentication required to create an opportunity."
+            )
         serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
@@ -86,6 +92,38 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             )
         instance.delete()
 
+    def list(self, request, *args, **kwargs):
+        """
+        Custom list method to return all opportunities, with is_creator for authenticated users.
+        """
+        queryset = self.filter_queryset(self.get_queryset())
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(
+            {
+                "status": "success",
+                "code": 200,
+                "message": "Opportunities retrieved successfully",
+                "data": serializer.data,
+                "meta": {},
+            }
+        )
+
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Custom retrieve method to match your desired response format.
+        """
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return Response(
+            {
+                "status": "success",
+                "code": 200,
+                "message": "Opportunity retrieved successfully",
+                "data": serializer.data,
+                "meta": {},
+            }
+        )
+
     @action(detail=False, methods=["get"], permission_classes=[permissions.IsAuthenticated])
     def my_opportunities(self, request):
         """
@@ -93,7 +131,15 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         queryset = self.queryset.filter(created_by=request.user)
         serializer = self.get_serializer(queryset, many=True)
-        return Response(serializer.data)
+        return Response(
+            {
+                "status": "success",
+                "code": 200,
+                "message": "Your opportunities retrieved successfully",
+                "data": serializer.data,
+                "meta": {},
+            }
+        )
 
 
 # List opportunities with filtering and pagination
@@ -284,33 +330,18 @@ class OpportunityViewSet(viewsets.ModelViewSet):
 
 
 class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
-    """
-    A viewset for CRUD operations on VolunteerOpportunityRole instances.
-    Only the opportunity creator or staff can perform actions.
-    """
-
     serializer_class = VolunteerOpportunityRoleSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRole.objects.filter(is_deleted=False)
 
     def get_queryset(self):
-        """
-        Return all roles for any authenticated user, with optional filtering by opportunity_id.
-        No restriction to the user's own opportunities for listing.
-        """
         queryset = self.queryset
-
-        # Filter by opportunity_id from query parameters if provided
         opportunity_id = self.request.query_params.get("opportunity_id")
         if opportunity_id:
             queryset = queryset.filter(opportunity__id=opportunity_id)
-
         return queryset
 
     def perform_create(self, serializer):
-        """
-        Ensure the user is the creator of the opportunity.
-        """
         opportunity = serializer.validated_data["opportunity"]
         if opportunity.created_by != self.request.user and not self.request.user.is_staff:
             self.permission_denied(
@@ -320,9 +351,6 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def create(self, request, *args, **kwargs):
-        """
-        Create a new VolunteerOpportunityRole instance.
-        """
         serializer = self.get_serializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
@@ -333,11 +361,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         )
 
     def retrieve(self, request, *args, **kwargs):
-        """
-        Retrieve a specific VolunteerOpportunityRole instance.
-        """
         instance = self.get_object()
-        # No additional permission check here since get_queryset already filters
         serializer = self.get_serializer(instance)
         return CustomResponse(
             data=serializer.data,
@@ -346,10 +370,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         )
 
     def update(self, request, *args, **kwargs):
-        """
-        Update an existing VolunteerOpportunityRole instance.
-        """
-        partial = kwargs.pop("partial", False)
+        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
         instance = self.get_object()
         if instance.opportunity.created_by != request.user and not request.user.is_staff:
             self.permission_denied(
@@ -370,18 +391,11 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def destroy(self, request, *args, **kwargs):
-        """
-        Soft delete a VolunteerOpportunityRole instance by setting is_deleted=True.
-        Only the opportunity creator can perform this action.
-        """
         instance = self.get_object()
-        if instance.opportunity.created_by.id != request.user.id:
-            print("instance.opportunity.created_by.id: ", instance.opportunity.created_by.id)
-            print("request.user.id: ", request.user.id)
+        if instance.opportunity.created_by.id != request.user.id and not request.user.is_staff:
             self.permission_denied(
                 request, message="You can only delete roles for opportunities you created."
             )
-        # Soft delete: set is_deleted flag to True and update deleted_at
         instance.is_deleted = True
         instance.deleted_at = timezone.now()
         instance.save()
@@ -391,9 +405,6 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         )
 
     def list(self, request, *args, **kwargs):
-        """
-        List all VolunteerOpportunityRole instances with optional filtering.
-        """
         queryset = self.filter_queryset(self.get_queryset())
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
@@ -409,69 +420,261 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     queryset = VolunteerOpportunityRegistration.objects.filter(is_deleted=False)
 
     def get_queryset(self):
-        # Only return registrations for the authenticated volunteer
-        return self.queryset.filter(user=self.request.user)
+        queryset = self.queryset.select_related(
+            "user", "assignments__role", "assignments__team"
+        )
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(opportunity_id=opportunity_id)
+        role_name_en = self.request.query_params.get("role_name_en")
+        role_name_ar = self.request.query_params.get("role_name_ar")
+        team_name_en = self.request.query_params.get("team_name_en")
+        team_name_ar = self.request.query_params.get("team_name_ar")
+        if role_name_en:
+            queryset = queryset.filter(assignments__role__role_name_en__icontains=role_name_en)
+        if role_name_ar:
+            queryset = queryset.filter(assignments__role__role_name_ar__icontains=role_name_ar)
+        if team_name_en:
+            queryset = queryset.filter(assignments__team__team_name_en__icontains=team_name_en)
+        if team_name_ar:
+            queryset = queryset.filter(assignments__team__team_name_ar__icontains=team_name_ar)
+        return queryset.distinct()
 
     def create(self, request, *args, **kwargs):
-        """
-        Register an authenticated volunteer to an opportunity.
-        Only volunteers can register, and participants_needed must be > 0.
-        """
-        serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        opportunity = serializer.instance.opportunity
-        total_required = opportunity.participants_needed  # Total number of required volunteers
-        # Count total assigned users (users with assignments to teams)
-        assigned_users = VolunteerOpportunityAssignment.objects.filter(
-            registration__opportunity=opportunity,
-            team__isnull=False,  # Only count users assigned to a team
-            is_deleted=False,
-        ).count()
-        remaining_slots = max(
-            0, total_required - assigned_users
-        )  # Ensure remaining is not negative
+        opportunity_id = request.data.get("opportunity_id")
+        role_id = request.data.get("role_id", None)  # Optional role_id
+        team_id = request.data.get("team_id", None)  # Optional team_id
 
+        if not opportunity_id:
+            return CustomResponse(
+                message="Opportunity ID is required to register.",
+                status_code=rest_status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+        except VolunteerOpportunity.DoesNotExist:
+            return CustomResponse(
+                message=f"Opportunity with ID {opportunity_id} does not exist.",
+                status_code=rest_status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate role if provided
+        role = None
+        if role_id:
+            try:
+                role = VolunteerOpportunityRole.objects.get(id=role_id)
+                if role.opportunity != opportunity:
+                    return CustomResponse(
+                        message=f"Role with ID {role_id} does not belong to opportunity with ID {opportunity_id}.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+                assigned_users_for_role = VolunteerOpportunityAssignment.objects.filter(
+                    registration__opportunity=opportunity, role=role, is_deleted=False
+                ).count()
+                if assigned_users_for_role >= role.participants_needed:
+                    return CustomResponse(
+                        message=f"The role with ID {role_id} has no remaining slots available.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+            except VolunteerOpportunityRole.DoesNotExist:
+                return CustomResponse(
+                    message=f"Role with ID {role_id} does not exist.",
+                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                )
+
+        # Validate team if provided
+        team = None
+        if team_id:
+            try:
+                team = VolunteerOpportunityTeam.objects.get(id=team_id)
+                if team.opportunity != opportunity:
+                    return CustomResponse(
+                        message=f"Team with ID {team_id} does not belong to opportunity with ID {opportunity_id}.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+            except VolunteerOpportunityTeam.DoesNotExist:
+                return CustomResponse(
+                    message=f"Team with ID {team_id} does not exist.",
+                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                )
+
+        # Create registration
+        serializer = self.get_serializer(
+            data={"opportunity": opportunity_id}, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        registration = serializer.save()
+
+        # Create assignment if role_id or team_id is provided
+        assignment = None
+        if role or team:
+            assignment = VolunteerOpportunityAssignment.objects.create(
+                registration=registration, role=role, team=team
+            )
+
+        total_required = opportunity.participants_needed
+        total_assigned = VolunteerOpportunityRegistration.objects.filter(
+            opportunity=opportunity, is_deleted=False
+        ).count()
+        remaining_slots = max(0, total_required - total_assigned)
+        response_serializer = self.get_serializer(registration)
         return CustomResponse(
-            data={"registration": serializer.data, "remaining_slots": remaining_slots},
+            data={
+                "registration": response_serializer.data,
+                "assignment_id": assignment.id if assignment else None,
+                "remaining_slots": remaining_slots,
+            },
             message="Successfully registered for the opportunity.",
             status_code=rest_status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["patch"], url_path="")
+    def update_assignment(self, request, *args, **kwargs):
+        registration_id = request.data.get("registration")
+        role_id = request.data.get("role", None)
+        team_id = request.data.get("team", None)
+
+        if not registration_id:
+            return CustomResponse(
+                message="Registration ID is required to update an assignment.",
+                status_code=rest_status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            registration = VolunteerOpportunityRegistration.objects.get(
+                id=registration_id, is_deleted=False, opportunity__is_deleted=False
+            )
+            opportunity = registration.opportunity
+            if opportunity.created_by != request.user:
+                return CustomResponse(
+                    message="You can only update assignments for opportunities you created.",
+                    status_code=rest_status.HTTP_403_FORBIDDEN,
+                )
+        except VolunteerOpportunityRegistration.DoesNotExist:
+            return CustomResponse(
+                message=f"Registration with ID {registration_id} does not exist or has been deleted.",
+                status_code=rest_status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate role if provided
+        role = None
+        if role_id:
+            try:
+                role = VolunteerOpportunityRole.objects.get(id=role_id)
+                if role.opportunity != opportunity:
+                    return CustomResponse(
+                        message=f"Role with ID {role_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+                assigned_users_for_role = VolunteerOpportunityAssignment.objects.filter(
+                    registration__opportunity=opportunity, role=role, is_deleted=False
+                ).count()
+                if assigned_users_for_role >= role.participants_needed:
+                    return CustomResponse(
+                        message=f"The role with ID {role_id} has no remaining slots available.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+            except VolunteerOpportunityRole.DoesNotExist:
+                return CustomResponse(
+                    message=f"Role with ID {role_id} does not exist.",
+                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                )
+
+        # Validate team if provided
+        team = None
+        if team_id:
+            try:
+                team = VolunteerOpportunityTeam.objects.get(id=team_id)
+                if team.opportunity != opportunity:
+                    return CustomResponse(
+                        message=f"Team with ID {team_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
+                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    )
+            except VolunteerOpportunityTeam.DoesNotExist:
+                return CustomResponse(
+                    message=f"Team with ID {team_id} does not exist.",
+                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                )
+
+        # Update or create assignment
+        assignment, created = VolunteerOpportunityAssignment.objects.get_or_create(
+            registration=registration, is_deleted=False, defaults={"role": role, "team": team}
+        )
+        if not created:
+            if role_id is not None:
+                assignment.role = role
+            if team_id is not None:
+                assignment.team = team
+            assignment.save()
+
+        response_serializer = self.get_serializer(registration)
+        return CustomResponse(
+            data={"registration": response_serializer.data, "assignment_id": assignment.id},
+            message="Assignment updated successfully"
+            if not created
+            else "Assignment created successfully",
+            status_code=rest_status.HTTP_200_OK
+            if not created
+            else rest_status.HTTP_201_CREATED,
         )
 
     def perform_create(self, serializer):
         serializer.save()
 
     def list(self, request, *args, **kwargs):
-        """
-        List all registrations for the authenticated volunteer.
-        """
+        user = request.user
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if not opportunity_id:
+            return CustomResponse(
+                message="Opportunity ID is required to list registrations.",
+                status_code=rest_status.HTTP_400_BAD_REQUEST,
+            )
         queryset = self.filter_queryset(self.get_queryset())
+        if not queryset.exists():
+            return CustomResponse(
+                message=f"No registrations found for opportunity with ID {opportunity_id} or the opportunity does not exist.",
+                status_code=rest_status.HTTP_404_NOT_FOUND,
+            )
+        first_registration = queryset.first()
+        if not hasattr(first_registration.opportunity, "created_by"):
+            return CustomResponse(
+                message="Unable to verify opportunity ownership due to an internal error.",
+                status_code=rest_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        if first_registration.opportunity.created_by != user:
+            return CustomResponse(
+                message="You do not have permission to view registrations for this opportunity.",
+                status_code=rest_status.HTTP_403_FORBIDDEN,
+            )
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Registrations retrieved successfully",
+            message="Registrations retrieved successfully.",
             status_code=rest_status.HTTP_200_OK,
         )
 
     def destroy(self, request, *args, **kwargs):
-        """
-        Soft delete a registration.
-        Only the volunteer who registered can delete it.
-        """
         instance = self.get_object()
         if instance.user != request.user:
-            self.permission_denied(
-                request, message="You can only delete your own registrations."
+            return CustomResponse(
+                message="You can only delete your own registrations.",
+                status_code=rest_status.HTTP_403_FORBIDDEN,
             )
-        # Soft delete: set is_deleted flag to True and update deleted_at
         instance.is_deleted = True
         instance.deleted_at = timezone.now()
-        # Increase participants_needed back by 1
         instance.opportunity.participants_needed += 1
         instance.opportunity.save()
         instance.save()
+        assignment = VolunteerOpportunityAssignment.objects.filter(
+            registration=instance
+        ).first()
+        if assignment:
+            assignment.is_deleted = True
+            assignment.deleted_at = timezone.now()
+            assignment.save()
         return CustomResponse(
-            message="Registration soft deleted successfully",
+            message="Registration and associated assignment soft deleted successfully.",
             status_code=rest_status.HTTP_204_NO_CONTENT,
         )
 
@@ -641,160 +844,5 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         instance.save()
         return CustomResponse(
             message="Team soft deleted successfully",
-            status_code=rest_status.HTTP_204_NO_CONTENT,
-        )
-
-
-class VolunteerOpportunityAssignmentViewSet(viewsets.ModelViewSet):
-    serializer_class = VolunteerOpportunityAssignmentSerializer
-    permission_classes = [permissions.IsAuthenticated]
-    queryset = VolunteerOpportunityAssignment.objects.filter(is_deleted=False)
-
-    def get_queryset(self):
-        queryset = self.queryset
-        # Filter out assignments where registration or opportunity is soft-deleted
-        queryset = queryset.filter(
-            registration__is_deleted=False, registration__opportunity__is_deleted=False
-        )
-
-        queryset = queryset.filter(registration__opportunity__created_by=self.request.user)
-
-        return queryset
-
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message="Assignment created successfully",
-            status_code=rest_status.HTTP_201_CREATED,
-        )
-
-    def perform_create(self, serializer):
-        serializer.save()
-
-    def list(self, request, *args, **kwargs):
-        """
-        List all registered users for a specific opportunity, including their assignments.
-        Any authenticated user can view the registered users.
-        Requires opportunity_id as a query parameter.
-        """
-        opportunity_id = self.request.query_params.get("opportunity_id")
-        if not opportunity_id:
-            return CustomResponse(
-                message="Opportunity ID is required.",
-                status_code=rest_status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Fetch all registrations for the opportunity
-        registrations = VolunteerOpportunityRegistration.objects.filter(
-            opportunity__id=opportunity_id, is_deleted=False, opportunity__is_deleted=False
-        )
-
-        # Fetch assignments for these registrations
-        assignments = self.get_queryset().filter(registration__in=registrations)
-        serializer = self.get_serializer(assignments, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message="Registered users and their assignments retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
-        )
-
-    def retrieve(self, request, *args, **kwargs):
-        instance = self.get_object()
-
-        # Check if the opportunity exists
-        if instance.registration.opportunity is None:
-            self.permission_denied(
-                request, message="This assignment is not associated with a valid opportunity."
-            )
-
-        # Check if the opportunity is soft-deleted
-        if instance.registration.opportunity.is_deleted:
-            self.permission_denied(
-                request, message="The associated opportunity has been deleted."
-            )
-
-        # Check if the user is the opportunity creator
-        if instance.registration.opportunity.created_by != request.user:
-            self.permission_denied(
-                request, message="You can only view assignments for opportunities you created."
-            )
-
-        serializer = self.get_serializer(instance)
-        return CustomResponse(
-            data=serializer.data,
-            message="Assignment retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
-        )
-
-    def update(self, request, *args, **kwargs):
-        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
-        instance = self.get_object()
-
-        # Check if the opportunity exists
-        if instance.registration.opportunity is None:
-            self.permission_denied(
-                request,
-                message="This assignment is not associated with a valid opportunity and cannot be updated.",
-            )
-
-        # Check if the opportunity is soft-deleted
-        if instance.registration.opportunity.is_deleted:
-            self.permission_denied(
-                request, message="The associated opportunity has been deleted."
-            )
-
-        # Check if the user is the opportunity creator
-        if instance.registration.opportunity.created_by != request.user:
-            self.permission_denied(
-                request,
-                message="You can only update assignments for opportunities you created.",
-            )
-
-        serializer = self.get_serializer(
-            instance, data=request.data, partial=partial, context={"request": request}
-        )
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message="Assignment updated successfully",
-            status_code=rest_status.HTTP_200_OK,
-        )
-
-    def perform_update(self, serializer):
-        serializer.save()
-
-    def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
-
-        # Check if the opportunity exists
-        if instance.registration.opportunity is None:
-            self.permission_denied(
-                request,
-                message="This assignment is not associated with a valid opportunity and cannot be deleted.",
-            )
-
-        # Check if the opportunity is soft-deleted
-        if instance.registration.opportunity.is_deleted:
-            self.permission_denied(
-                request, message="The associated opportunity has been deleted."
-            )
-
-        # Check if the user is the opportunity creator
-        if instance.registration.opportunity.created_by != request.user:
-            self.permission_denied(
-                request,
-                message="You can only delete assignments for opportunities you created.",
-            )
-
-        # Soft delete
-        instance.is_deleted = True
-        instance.deleted_at = timezone.now()
-        instance.save()
-        return CustomResponse(
-            message="Assignment soft deleted successfully",
             status_code=rest_status.HTTP_204_NO_CONTENT,
         )

@@ -100,15 +100,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         write_only=True,
         required=False,
     )
+    after_completed_images_count = serializers.SerializerMethodField(read_only=True)
 
-    # Returns full gender details in the response
     gender_display = serializers.SerializerMethodField()
+
+    opportunity_type = serializers.SerializerMethodField()
 
     class Meta:
         model = VolunteerOpportunity
         fields = [
             "id",
             "approval_status",
+            "opportunity_status",
             "title_en",
             "title_ar",
             "description_en",
@@ -142,6 +145,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "user_type",
             "registration_link",
             "opportunity_status",
+            "after_completed_images_count",
+            "opportunity_type",
         ]
         read_only_fields = [
             "id",
@@ -151,14 +156,21 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "interests",
             "user_type",
             "registration_link",
+            "after_completed_images_count",
+            "opportunity_type",
         ]
 
+    def get_opportunity_type(self, obj):
+        return "volunteer_opportunity"
+
     def get_gender_display(self, obj):
-        """Return the serialized gender details in response."""
         return MasterChoiceSerializer(obj._gender).data if obj._gender else None
 
+    def get_after_completed_images_count(self, obj):
+        """Count only images with is_after_completed=True."""
+        return obj.opportunity_images.filter(is_after_completed=True).count()
+
     def validate_user_type(self, user):
-        """Validate user type and status before creation"""
         if user.user_type == "volunteer":
             try:
                 volunteer_profile = user.volunteer_profile
@@ -188,7 +200,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return True
 
     def validate(self, data):
-        # Ensure at least one title is provided
         if not data.get("title_en") and not data.get("title_ar"):
             instance = self.instance
             if instance and not (instance.title_en or instance.title_ar):
@@ -196,10 +207,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             if not instance:
                 raise serializers.ValidationError({"title": "At least one title is required."})
 
-        if "primary_language" not in data:
+        if "primary_language" not in data and not self.instance:
             raise serializers.ValidationError({"primary_language": "This field is required."})
 
-        # Validate date range
         start_date = data.get("start_date")
         end_date = data.get("end_date")
         if start_date and end_date and start_date >= end_date:
@@ -207,7 +217,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 {"end_date": "End date must be after start date."}
             )
 
-        # Validate sponsor image organization IDs
         request = self.context["request"]
         for key in request.FILES:
             if key.startswith("opportunity_sponsor_images_"):
@@ -231,12 +240,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         validated_data = translate_opportunity_data(validated_data)
         user = self.context["request"].user
 
-        # Validate user type and status before proceeding
         self.validate_user_type(user)
-
         validated_data["created_by"] = user
 
-        # Create the opportunity instance
         opportunity = VolunteerOpportunity.objects.create(**validated_data)
 
         user_approval = UserTypeApproval.objects.filter(
@@ -246,7 +252,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             opportunity.approval_status = OrganizationStatusChoices.APPROVED
             opportunity.save()
 
-        # Generate registration link only during creation for private org opportunities
         if opportunity.created_by.user_type == "organization" and not opportunity.is_public:
             org_profile = getattr(opportunity.created_by, "organizer_profile", None)
             if not org_profile:
@@ -259,7 +264,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             opportunity.generated_link = registration_link
             opportunity.save()
 
-        # Handle interests
         if interest_names:
             interests = []
             input_lang = validated_data["primary_language"]
@@ -277,7 +281,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 interests.append(interest)
             opportunity.interests.set(interests)
 
-        # Handle file uploads
         request = self.context["request"]
         for key in request.FILES:
             if key.startswith("opportunity_images_"):
@@ -321,12 +324,11 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 validated_data, source_lang=instance.primary_language
             )
 
+        # Update instance fields, including opportunity_status if provided
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-
         instance.save()
 
-        # Update interests if provided
         if interest_names is not None:
             interests = []
             input_lang = instance.primary_language
@@ -344,24 +346,67 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 interests.append(interest)
             instance.interests.set(interests)
 
-        # Handle file updates
         request = self.context["request"]
         if any(key.startswith("opportunity_images_") for key in request.FILES):
-            instance.opportunity_images.all().delete()
-            for key in request.FILES:
-                if key.startswith("opportunity_images_"):
-                    idx = key.split("_")[-1]
-                    is_after_completed = (
+            if instance.opportunity_status == "completed":
+                # Preserve old images and append new ones with a limit
+                new_after_completed_count = sum(
+                    1
+                    for key in request.FILES
+                    if key.startswith("opportunity_images_")
+                    and (
                         request.POST.get(
-                            f"opportunity_images_is_after_completed_{idx}", "false"
+                            f"opportunity_images_is_after_completed_{key.split('_')[-1]}",
+                            "false",
                         ).lower()
                         == "true"
+                        or instance.opportunity_status == "completed"
                     )
-                    OpportunityImage.objects.create(
-                        volunteer_opportunity=instance,
-                        image=request.FILES[key],
-                        is_after_completed=is_after_completed,
+                )
+                current_after_completed_count = instance.opportunity_images.filter(
+                    is_after_completed=True
+                ).count()
+
+                if current_after_completed_count + new_after_completed_count > 10:
+                    raise serializers.ValidationError(
+                        {
+                            "opportunity_images": "Cannot have more than 10 images marked as after completion when opportunity is completed."
+                        }
                     )
+
+                # Append new images without deleting old ones
+                for key in request.FILES:
+                    if key.startswith("opportunity_images_"):
+                        idx = key.split("_")[-1]
+                        is_after_completed = (
+                            instance.opportunity_status == "completed"
+                            or request.POST.get(
+                                f"opportunity_images_is_after_completed_{idx}", "false"
+                            ).lower()
+                            == "true"
+                        )
+                        OpportunityImage.objects.create(
+                            volunteer_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=is_after_completed,
+                        )
+            else:
+                # Clear old images and replace with new ones when not completed
+                instance.opportunity_images.all().delete()
+                for key in request.FILES:
+                    if key.startswith("opportunity_images_"):
+                        idx = key.split("_")[-1]
+                        is_after_completed = (
+                            request.POST.get(
+                                f"opportunity_images_is_after_completed_{idx}", "false"
+                            ).lower()
+                            == "true"
+                        )
+                        OpportunityImage.objects.create(
+                            volunteer_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=is_after_completed,
+                        )
 
         if any(key.startswith("opportunity_sponsor_images_") for key in request.FILES):
             instance.opportunity_sponsor_images.all().delete()
@@ -382,6 +427,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     )
 
         return instance
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        return representation
 
 
 def translate_opportunity_data_(data, source_lang=None):
@@ -455,8 +504,10 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         write_only=True,
         required=False,
     )
+    user_type = serializers.CharField(source="created_by.user_type", read_only=True)
+    after_completed_images_count = serializers.SerializerMethodField(read_only=True)
 
-    # Read-only fields to display full details
+    # Display fields
     learning_type_display = serializers.SerializerMethodField()
     format_display = serializers.SerializerMethodField()
     certificate_type_display = serializers.SerializerMethodField()
@@ -466,6 +517,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "approval_status",
+            "opportunity_status",
             "title_en",
             "title_ar",
             "description_en",
@@ -483,6 +535,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "is_calendar",
             "primary_language",
             "created_by",
+            "user_type",
             "learning_type",
             "learning_type_display",
             "format",
@@ -493,24 +546,31 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "interest_names",
             "opportunity_images",
             "opportunity_sponsor_images",
+            "after_completed_images_count",
         ]
-        read_only_fields = ["id", "created_by", "interests"]
+        read_only_fields = [
+            "id",
+            "created_by",
+            "user_type",
+            "interests",
+            "after_completed_images_count",
+        ]
 
     def get_learning_type_display(self, obj):
-        """Return full details of learning type."""
         return MasterChoiceSerializer(obj._learning_type).data if obj._learning_type else None
 
     def get_format_display(self, obj):
-        """Return full details of format."""
         return MasterChoiceSerializer(obj._format).data if obj._format else None
 
     def get_certificate_type_display(self, obj):
-        """Return full details of certificate type."""
         return (
             MasterChoiceSerializer(obj._certificate_type).data
             if obj._certificate_type
             else None
         )
+
+    def get_after_completed_images_count(self, obj):
+        return obj.opportunity_images.filter(is_after_completed=True).count()
 
     def validate(self, data):
         self._validate_titles(data)
@@ -543,60 +603,78 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     f"opportunity_sponsor_images_organization_{idx}"
                 )
                 if organization_id:
-                    self._check_organization_exists(organization_id, idx)
+                    try:
+                        OrganizationProfile.objects.get(id=organization_id)
+                    except ObjectDoesNotExist:
+                        raise serializers.ValidationError(
+                            {
+                                f"opportunity_sponsor_images_organization_{idx}": f"OrganizationProfile with id {organization_id} does not exist."
+                            }
+                        )
 
-    def _check_organization_exists(self, organization_id, idx):
-        try:
-            OrganizationProfile.objects.get(id=organization_id)
-        except ObjectDoesNotExist:
+    def validate_user_type(self, user):
+        if user.user_type == "volunteer":
+            try:
+                volunteer_profile = user.volunteer_profile
+                if not volunteer_profile.is_verified:
+                    raise serializers.ValidationError(
+                        {"created_by": "Volunteer must be verified to create opportunities"}
+                    )
+            except AttributeError:
+                raise serializers.ValidationError(
+                    {"created_by": "User must have a volunteer profile"}
+                )
+        elif user.user_type == "organization":
+            try:
+                org_profile = user.organizer_profile
+                if org_profile.organization_status != OrganizationStatusChoices.APPROVED:
+                    raise serializers.ValidationError(
+                        {"created_by": "Organization must be approved to create opportunities"}
+                    )
+            except AttributeError:
+                raise serializers.ValidationError(
+                    {"created_by": "User must have an organization profile"}
+                )
+        else:
             raise serializers.ValidationError(
-                {
-                    f"opportunity_sponsor_images_organization_{idx}": f"OrganizationProfile with id {organization_id} does not exist."
-                }
+                {"created_by": "Invalid user type for creating opportunities"}
             )
+        return True
 
     def create(self, validated_data):
         interest_names = validated_data.pop("interest_names", [])
-        print("interest_names: ", interest_names)
+        validated_data = translate_opportunity_data(validated_data)
+        user = self.context["request"].user
 
-        # Take primary_language directly from payload, default to ENGLISH if not provided
-        validated_data["primary_language"] = validated_data.get(
-            "primary_language", LanguageChoices.ENGLISH
-        )
-
-        validated_data = translate_opportunity_data_(validated_data)
-        validated_data["created_by"] = self.context["request"].user
+        self.validate_user_type(user)
+        validated_data["created_by"] = user
 
         opportunity = LearnServeOpportunity.objects.create(**validated_data)
 
-        # Handle interests
+        user_approval = UserTypeApproval.objects.filter(
+            user_type=opportunity.created_by.user_type
+        ).first()
+        if user_approval and not user_approval.requires_approval:
+            opportunity.approval_status = OrganizationStatusChoices.APPROVED
+            opportunity.save()
+
         if interest_names:
-            self._handle_interests(
-                opportunity, interest_names, validated_data["primary_language"]
-            )
+            interests = []
+            input_lang = validated_data.get("primary_language", "en")
+            for name in interest_names:
+                normalized_name = name.strip().lower()
+                if input_lang == "en":
+                    name_en = normalized_name
+                    name_ar = translate_interest_name(normalized_name, "en", "ar")
+                else:
+                    name_ar = normalized_name
+                    name_en = translate_interest_name(normalized_name, "ar", "en")
+                interest, _ = Interest.objects.get_or_create(
+                    name_en=name_en, defaults={"name_ar": name_ar}
+                )
+                interests.append(interest)
+            opportunity.interests.set(interests)
 
-        # Handle opportunity images from request.FILES
-        self._handle_opportunity_images(opportunity)
-
-        return opportunity
-
-    def _handle_interests(self, opportunity, interest_names, input_lang):
-        interests = []
-        for name in interest_names:
-            normalized_name = name.strip().lower()
-            if input_lang == LanguageChoices.ENGLISH:
-                name_en = normalized_name
-                name_ar = translate_interest_name_(normalized_name, "en")
-            else:
-                name_ar = normalized_name
-                name_en = translate_interest_name_(normalized_name, "ar")
-            interest, _ = Interest.objects.get_or_create(
-                name_en=name_en, defaults={"name_ar": name_ar}
-            )
-            interests.append(interest)
-        opportunity.interests.set(interests)
-
-    def _handle_opportunity_images(self, opportunity):
         request = self.context["request"]
         for key in request.FILES:
             if key.startswith("opportunity_images_"):
@@ -627,68 +705,108 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     position=int(position) if position else None,
                 )
 
+        return opportunity
+
     def update(self, instance, validated_data):
+        request = self.context["request"]
+        if instance.created_by != request.user:
+            raise serializers.ValidationError(
+                {"error": "Only the creator of this opportunity can update it."}
+            )
+
         interest_names = validated_data.pop("interest_names", None)
-        retranslate = (
-            self.context["request"].query_params.get("retranslate", "false").lower() == "true"
-        )
+        retranslate = request.query_params.get("retranslate", "false").lower() == "true"
 
         if retranslate:
-            validated_data = translate_opportunity_data_(
+            validated_data = translate_opportunity_data(
                 validated_data, source_lang=instance.primary_language
             )
 
-        self._update_instance_fields(instance, validated_data)
-        self._update_interests(instance, interest_names)
-        self._handle_opportunity_images_update(instance)
-        self._handle_sponsor_images_update(instance)
-
-        return instance
-
-    def _update_instance_fields(self, instance, validated_data):
+        # Update instance fields
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
 
-    def _update_interests(self, instance, interest_names):
+        # Update interests if provided
         if interest_names is not None:
             interests = []
             input_lang = instance.primary_language
             for name in interest_names:
                 normalized_name = name.strip().lower()
-                if input_lang == LanguageChoices.ENGLISH:
+                if input_lang == "en":
                     name_en = normalized_name
-                    name_ar = translate_interest_name(normalized_name, "en")
+                    name_ar = translate_interest_name(normalized_name, "en", "ar")
                 else:
                     name_ar = normalized_name
-                    name_en = translate_interest_name(normalized_name, "ar")
+                    name_en = translate_interest_name(normalized_name, "ar", "en")
                 interest, _ = Interest.objects.get_or_create(
                     name_en=name_en, defaults={"name_ar": name_ar}
                 )
                 interests.append(interest)
             instance.interests.set(interests)
 
-    def _handle_opportunity_images_update(self, instance):
-        request = self.context["request"]
+        # Handle opportunity images update based on status
         if any(key.startswith("opportunity_images_") for key in request.FILES):
-            instance.opportunity_images.all().delete()
-            for key in request.FILES:
-                if key.startswith("opportunity_images_"):
-                    idx = key.split("_")[-1]
-                    is_after_completed = (
+            if instance.opportunity_status == "completed":
+                # Preserve old images and append new ones with limit
+                new_after_completed_count = sum(
+                    1
+                    for key in request.FILES
+                    if key.startswith("opportunity_images_")
+                    and (
                         request.POST.get(
-                            f"opportunity_images_is_after_completed_{idx}", "false"
+                            f"opportunity_images_is_after_completed_{key.split('_')[-1]}",
+                            "false",
                         ).lower()
                         == "true"
+                        or instance.opportunity_status == "completed"
                     )
-                    OpportunityImage.objects.create(
-                        learn_serve_opportunity=instance,
-                        image=request.FILES[key],
-                        is_after_completed=is_after_completed,
+                )
+                current_after_completed_count = instance.opportunity_images.filter(
+                    is_after_completed=True
+                ).count()
+
+                if current_after_completed_count + new_after_completed_count > 10:
+                    raise serializers.ValidationError(
+                        {
+                            "opportunity_images": "Cannot have more than 10 images marked as after completion when opportunity is completed."
+                        }
                     )
 
-    def _handle_sponsor_images_update(self, instance):
-        request = self.context["request"]
+                for key in request.FILES:
+                    if key.startswith("opportunity_images_"):
+                        idx = key.split("_")[-1]
+                        is_after_completed = (
+                            instance.opportunity_status == "completed"
+                            or request.POST.get(
+                                f"opportunity_images_is_after_completed_{idx}", "false"
+                            ).lower()
+                            == "true"
+                        )
+                        OpportunityImage.objects.create(
+                            learn_serve_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=is_after_completed,
+                        )
+            else:
+                # Clear old images and replace with new ones
+                instance.opportunity_images.all().delete()
+                for key in request.FILES:
+                    if key.startswith("opportunity_images_"):
+                        idx = key.split("_")[-1]
+                        is_after_completed = (
+                            request.POST.get(
+                                f"opportunity_images_is_after_completed_{idx}", "false"
+                            ).lower()
+                            == "true"
+                        )
+                        OpportunityImage.objects.create(
+                            learn_serve_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=is_after_completed,
+                        )
+
+        # Handle sponsor images update
         if any(key.startswith("opportunity_sponsor_images_") for key in request.FILES):
             instance.opportunity_sponsor_images.all().delete()
             for key in request.FILES:
@@ -707,121 +825,189 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         position=int(position) if position else None,
                     )
 
+        return instance
+
     def to_representation(self, instance):
-        # Simply return the default representation without overriding title and description
         representation = super().to_representation(instance)
+        request = self.context.get("request")
+        # Add opportunity_type and is_creator fields
+        representation["opportunity_type"] = "learn_serve_opportunity"
+        if request and request.user.is_authenticated:
+            representation["is_creator"] = instance.created_by == request.user
+        else:
+            representation["is_creator"] = False
         return representation
 
 
 class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
+    # Explicitly define opportunity as a PrimaryKeyRelatedField
+    opportunity = serializers.PrimaryKeyRelatedField(
+        queryset=VolunteerOpportunity.objects.filter(is_deleted=False), required=True
+    )
     role_name_en = serializers.CharField(max_length=100, required=False, allow_blank=True)
     role_name_ar = serializers.CharField(max_length=100, required=False, allow_blank=True)
+
+    total_participants_needed = serializers.SerializerMethodField()
+    assigned_users = serializers.SerializerMethodField()
+    remaining_slots = serializers.SerializerMethodField()
+    opportunity_remaining_slots = serializers.SerializerMethodField()
 
     class Meta:
         model = VolunteerOpportunityRole
         fields = [
-            "id",  # Already included, ensuring it's explicit
+            "id",
             "opportunity",
             "role_name_en",
             "role_name_ar",
             "instructions_en",
             "instructions_ar",
             "participants_needed",
+            "total_participants_needed",
+            "assigned_users",
+            "remaining_slots",
+            "opportunity_remaining_slots",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "updated_at",
+            "total_participants_needed",
+            "assigned_users",
+            "remaining_slots",
+            "opportunity_remaining_slots",
+        ]
+
+    def get_total_participants_needed(self, obj):
+        return obj.participants_needed
+
+    def get_assigned_users(self, obj):
+        return VolunteerOpportunityAssignment.objects.filter(
+            role=obj,
+            is_deleted=False,
+            registration__is_deleted=False,
+            registration__opportunity__is_deleted=False,
+        ).count()
+
+    def get_remaining_slots(self, obj):
+        total_needed = self.get_total_participants_needed(obj)
+        assigned = self.get_assigned_users(obj)
+        return max(0, total_needed - assigned)
+
+    def get_opportunity_remaining_slots(self, obj):
+        opportunity = obj.opportunity
+        if not opportunity or opportunity.is_deleted:
+            return 0
+        total_opportunity_needed = opportunity.participants_needed
+        all_roles = VolunteerOpportunityRole.objects.filter(
+            opportunity=opportunity, is_deleted=False
+        )
+        total_role_needs = sum(role.participants_needed for role in all_roles)
+        return max(0, total_opportunity_needed - total_role_needs)
 
     def to_internal_value(self, data):
-        # Convert incoming data to internal representation, ensuring both names are populated
-        data = data.copy()  # Make mutable copy of QueryDict
-        opportunity = data.get("opportunity")
-
-        # If opportunity is provided as an ID, fetch it
-        if opportunity and isinstance(opportunity, (int, str)):
-            from .models import VolunteerOpportunity
-
-            try:
-                opportunity = VolunteerOpportunity.objects.get(id=opportunity)
-            except VolunteerOpportunity.DoesNotExist:
-                raise serializers.ValidationError({"opportunity": "Invalid opportunity ID."})
-
-        # Handle role names: ensure both are set before validation
+        data = data.copy()
+        # No need to manually fetch opportunity here; PrimaryKeyRelatedField handles it
         role_name_en = data.get("role_name_en", "")
         role_name_ar = data.get("role_name_ar", "")
-
         if role_name_en and not role_name_ar:
             data["role_name_ar"] = (
                 translate_opportunity_data(
                     {"title_en": role_name_en, "primary_language": "en"}
                 )["title_ar"]
-                or "Translated Arabic Name"
+                or role_name_en
             )
         elif role_name_ar and not role_name_en:
             data["role_name_en"] = (
                 translate_opportunity_data(
                     {"title_ar": role_name_ar, "primary_language": "ar"}
                 )["title_en"]
-                or "Translated English Name"
+                or role_name_ar
             )
-        elif not role_name_en and not role_name_ar:
-            # This will be caught in validate, but we set defaults to avoid field errors
-            data["role_name_en"] = "Default English Name"
-            data["role_name_ar"] = "Default Arabic Name"
+        # Removed default name assignment; validation will enforce requirement on create
 
-        # Handle instructions similarly
         instructions_en = data.get("instructions_en", "")
         instructions_ar = data.get("instructions_ar", "")
-
         if instructions_en and not instructions_ar:
             data["instructions_ar"] = (
                 translate_opportunity_data(
                     {"description_en": instructions_en, "primary_language": "en"}
                 )["description_ar"]
-                or ""
+                or instructions_en
             )
         elif instructions_ar and not instructions_en:
             data["instructions_en"] = (
                 translate_opportunity_data(
                     {"description_ar": instructions_ar, "primary_language": "ar"}
                 )["description_en"]
-                or ""
+                or instructions_ar
             )
-
         return super().to_internal_value(data)
 
     def validate(self, data):
         request = self.context.get("request")
         user = request.user if request else None
-        opportunity = data.get("opportunity")
+        opportunity = data.get(
+            "opportunity", self.instance.opportunity if self.instance else None
+        )
 
-        # Check if the user is the creator of the opportunity
         if user and opportunity and opportunity.created_by != user and not user.is_staff:
             raise serializers.ValidationError(
-                {"opportunity": "You can only create roles for opportunities you created."}
+                {
+                    "opportunity": "You can only create or update roles for opportunities you created."
+                }
             )
 
-        # Ensure at least one role name was provided in the input
-        # Check the original request data, not the transformed data
-        request_data = self.context["request"].data
-        role_name_en_input = request_data.get("role_name_en", "")
-        role_name_ar_input = request_data.get("role_name_ar", "")
-        if not role_name_en_input and not role_name_ar_input:
-            raise serializers.ValidationError(
-                {"role_name": "At least one role name (English or Arabic) is required."}
-            )
+        # Ensure at least one role name is provided on create
+        if not self.instance:  # Create case
+            request_data = self.context["request"].data
+            role_name_en_input = request_data.get("role_name_en", "")
+            role_name_ar_input = request_data.get("role_name_ar", "")
+            if not role_name_en_input and not role_name_ar_input:
+                raise serializers.ValidationError(
+                    {"role_name": "At least one role name (English or Arabic) is required."}
+                )
 
-        # Ensure participants_needed is positive
-        if data.get("participants_needed", 0) < 0:
-            raise serializers.ValidationError(
-                {"participants_needed": "Number of participants needed must be non-negative."}
-            )
+        if "participants_needed" in data:
+            if data["participants_needed"] < 0:
+                raise serializers.ValidationError(
+                    {
+                        "participants_needed": "Number of participants needed must be non-negative."
+                    }
+                )
 
-        # Check uniqueness of role names within the opportunity
+            # Validate total participants_needed against opportunity's limit
+            new_participants_needed = data["participants_needed"]
+            all_roles = VolunteerOpportunityRole.objects.filter(
+                opportunity=opportunity, is_deleted=False
+            )
+            total_existing_needed = sum(role.participants_needed for role in all_roles)
+
+            if self.instance:  # Update case
+                current_role_needed = self.instance.participants_needed
+                total_excluding_current = total_existing_needed - current_role_needed
+                total_proposed_needed = total_excluding_current + new_participants_needed
+                remaining = max(0, opportunity.participants_needed - total_excluding_current)
+                if new_participants_needed > remaining:
+                    raise serializers.ValidationError(
+                        {
+                            "participants_needed": f"Cannot assign {new_participants_needed} participants. Only {remaining} participants remain available for this opportunity."
+                        }
+                    )
+            else:  # Create case
+                total_proposed_needed = total_existing_needed + new_participants_needed
+                remaining = max(0, opportunity.participants_needed - total_existing_needed)
+                if total_proposed_needed > opportunity.participants_needed:
+                    raise serializers.ValidationError(
+                        {
+                            "participants_needed": f"Cannot assign {new_participants_needed} participants. Only {remaining} participants remain available for this opportunity."
+                        }
+                    )
+
         instance = self.instance
         role_name_en = data.get("role_name_en")
         role_name_ar = data.get("role_name_ar")
-
         if (
             role_name_en
             and VolunteerOpportunityRole.objects.filter(
@@ -833,7 +1019,6 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"role_name_en": "This English role name already exists for this opportunity."}
             )
-
         if (
             role_name_ar
             and VolunteerOpportunityRole.objects.filter(
@@ -845,11 +1030,9 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"role_name_ar": "This Arabic role name already exists for this opportunity."}
             )
-
         return data
 
     def create(self, validated_data):
-        # At this point, both role_name_en and role_name_ar should be populated
         return VolunteerOpportunityRole.objects.create(**validated_data)
 
     def update(self, instance, validated_data):
@@ -857,50 +1040,56 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             self.context["request"].query_params.get("retranslate", "false").lower() == "true"
         )
 
-        # Handle role names during update
+        # Only update fields provided in validated_data
         if "role_name_en" in validated_data or "role_name_ar" in validated_data:
             role_name_en = validated_data.get("role_name_en", instance.role_name_en)
             role_name_ar = validated_data.get("role_name_ar", instance.role_name_ar)
-
             if retranslate:
-                if role_name_en and not role_name_ar:
+                if "role_name_en" in validated_data and "role_name_ar" not in validated_data:
                     validated_data["role_name_ar"] = (
                         translate_opportunity_data(
                             {"title_en": role_name_en, "primary_language": "en"}
                         )["title_ar"]
-                        or "Translated Arabic Name"
+                        or role_name_en
                     )
-                elif role_name_ar and not role_name_en:
+                elif "role_name_ar" in validated_data and "role_name_en" not in validated_data:
                     validated_data["role_name_en"] = (
                         translate_opportunity_data(
                             {"title_ar": role_name_ar, "primary_language": "ar"}
                         )["title_en"]
-                        or "Translated English Name"
+                        or role_name_ar
                     )
-            # No need for else clause here since to_internal_value already handled it
 
-        # Handle instructions during update
         if "instructions_en" in validated_data or "instructions_ar" in validated_data:
             if retranslate:
-                if "instructions_en" in validated_data and not validated_data.get(
-                    "instructions_ar"
+                if (
+                    "instructions_en" in validated_data
+                    and "instructions_ar" not in validated_data
                 ):
-                    validated_data["instructions_ar"] = translate_opportunity_data(
-                        {
-                            "description_en": validated_data["instructions_en"],
-                            "primary_language": "en",
-                        }
-                    )["description_ar"]
-                elif "instructions_ar" in validated_data and not validated_data.get(
-                    "instructions_en"
+                    validated_data["instructions_ar"] = (
+                        translate_opportunity_data(
+                            {
+                                "description_en": validated_data["instructions_en"],
+                                "primary_language": "en",
+                            }
+                        )["description_ar"]
+                        or validated_data["instructions_en"]
+                    )
+                elif (
+                    "instructions_ar" in validated_data
+                    and "instructions_en" not in validated_data
                 ):
-                    validated_data["instructions_en"] = translate_opportunity_data(
-                        {
-                            "description_ar": validated_data["instructions_ar"],
-                            "primary_language": "ar",
-                        }
-                    )["description_en"]
+                    validated_data["instructions_en"] = (
+                        translate_opportunity_data(
+                            {
+                                "description_ar": validated_data["instructions_ar"],
+                                "primary_language": "ar",
+                            }
+                        )["description_en"]
+                        or validated_data["instructions_ar"]
+                    )
 
+        # Update only the fields present in validated_data
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
@@ -908,40 +1097,162 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source="user.username", read_only=True)
+    user_email = serializers.EmailField(source="user.email", read_only=True)
+    user_contact_number = serializers.CharField(
+        source="user.contact_number", read_only=True, allow_null=True
+    )
+    team = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
+
     class Meta:
         model = VolunteerOpportunityRegistration
-        fields = ["id", "opportunity", "user", "registration_date", "status"]
-        read_only_fields = ["id", "user", "registration_date", "status"]
+        fields = [
+            "id",
+            "opportunity",
+            "user",
+            "registration_date",
+            "status",
+            "user_name",
+            "user_email",
+            "user_contact_number",
+            "team",
+            "role",
+        ]
+        read_only_fields = [
+            "id",
+            "user",
+            "registration_date",
+            "status",
+            "user_name",
+            "user_email",
+            "user_contact_number",
+            "team",
+            "role",
+        ]
+
+    def get_team(self, obj):
+        assignment = getattr(obj, "assignments", None)
+        if assignment and assignment.team:
+            return {
+                "id": assignment.team.id,
+                "name_en": assignment.team.team_name_en,
+                "name_ar": assignment.team.team_name_ar,
+            }
+        return None
+
+    def get_role(self, obj):
+        assignment = getattr(obj, "assignments", None)
+        if assignment and assignment.role:
+            return {
+                "id": assignment.role.id,
+                "name_en": assignment.role.role_name_en,
+                "name_ar": assignment.role.role_name_ar,
+            }
+        return None
 
     def validate(self, data):
         request = self.context.get("request")
         user = request.user
         opportunity = data.get("opportunity")
 
-        # Check if user is a volunteer
-        if user.user_type != "volunteer":
-            raise serializers.ValidationError({"user_type": "Only volunteers can register."})
+        if request.method == "POST":
+            # 1. Check if user is a volunteer
+            if user.user_type != "volunteer":
+                raise serializers.ValidationError(
+                    {"user_type": "Only volunteers can register."}
+                )
 
-        # Check if opportunity is active
-        if opportunity.is_deleted:
-            raise serializers.ValidationError(
-                {"opportunity": "Cannot register for a deleted opportunity."}
-            )
+            # 2. Check if user is the opportunity creator
+            if opportunity.created_by == user:
+                raise serializers.ValidationError(
+                    {
+                        "opportunity": "Opportunity creators cannot register for their own opportunities."
+                    }
+                )
 
-        # Check for duplicate registration
-        if VolunteerOpportunityRegistration.objects.filter(
-            user=user, opportunity=opportunity, is_deleted=False
-        ).exists():
-            raise serializers.ValidationError(
-                {"registration": "You are already registered for this opportunity."}
-            )
+            # 3. Check if opportunity is active
+            if opportunity.is_deleted:
+                raise serializers.ValidationError(
+                    {"opportunity": "Cannot register for a deleted opportunity."}
+                )
+
+            # 4. Check total registrations against participants_needed
+            total_registrations = VolunteerOpportunityRegistration.objects.filter(
+                opportunity=opportunity, is_deleted=False
+            ).count()
+            if total_registrations >= opportunity.participants_needed:
+                raise serializers.ValidationError(
+                    {"opportunity": "No remaining slots available for this opportunity."}
+                )
+
+            # 5. Check for duplicate registration in the same opportunity
+            if VolunteerOpportunityRegistration.objects.filter(
+                user=user, opportunity=opportunity, is_deleted=False
+            ).exists():
+                raise serializers.ValidationError(
+                    {"registration": "You are already registered for this opportunity."}
+                )
+
+            # 6. Check for conflicts with other opportunities
+            existing_registrations = VolunteerOpportunityRegistration.objects.filter(
+                user=user, is_deleted=False
+            ).exclude(opportunity=opportunity)
+
+            if existing_registrations.exists():
+                new_start_date = opportunity.start_date
+                new_end_date = opportunity.end_date
+                new_start_time = opportunity.start_time
+                new_end_time = opportunity.end_time
+
+                for registration in existing_registrations:
+                    existing_opportunity = registration.opportunity
+                    existing_start_date = existing_opportunity.start_date
+                    existing_end_date = existing_opportunity.end_date
+                    existing_start_time = existing_opportunity.start_time
+                    existing_end_time = existing_opportunity.end_time
+
+                    # Check if date ranges overlap
+                    if (
+                        new_end_date < existing_start_date
+                        or existing_end_date < new_start_date
+                    ):
+                        continue  # No date overlap, skip to next registration
+
+                    # Date ranges overlap, now check time conflict
+                    if (
+                        new_start_time
+                        and new_end_time
+                        and existing_start_time
+                        and existing_end_time
+                    ):
+                        # Find overlapping days
+                        overlap_start = max(new_start_date, existing_start_date)
+                        overlap_end = min(new_end_date, existing_end_date)  # noqa
+
+                        # For simplicity, assume time applies uniformly across all days
+                        # Check if times overlap
+                        if (
+                            new_start_time < existing_end_time
+                            and new_end_time > existing_start_time
+                        ):
+                            conflicting_date = overlap_start  # First overlapping day
+                            raise serializers.ValidationError(
+                                {
+                                    "conflict": (
+                                        f"You are already registered for another opportunity (ID: {existing_opportunity.id}) "
+                                        f"that conflicts with this one on {conflicting_date}. "
+                                        f"Time conflict: {new_start_time} to {new_end_time} overlaps with "
+                                        f"{existing_start_time} to {existing_end_time}."
+                                    )
+                                }
+                            )
+                    # If no time conflict (or times not provided), no conflict
 
         return data
 
     def create(self, validated_data):
-        # Set the user to the authenticated volunteer
         validated_data["user"] = self.context["request"].user
-        # Create the registration without modifying participants_needed
         return VolunteerOpportunityRegistration.objects.create(**validated_data)
 
 

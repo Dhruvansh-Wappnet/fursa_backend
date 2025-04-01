@@ -317,7 +317,7 @@ class VolunteerOpportunityAssignment(BaseModel):
     )
     team = models.ForeignKey(
         VolunteerOpportunityTeam,
-        on_delete=models.SET_NULL,
+        on_delete=models.SET_NULL,  
         null=True,
         blank=True,
         related_name="assignments",
