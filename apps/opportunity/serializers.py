@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
 from googletrans import Translator
 from rest_framework import serializers
 
@@ -20,6 +21,7 @@ from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -1177,6 +1179,25 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     {"opportunity": "Cannot register for a deleted opportunity."}
                 )
 
+            if opportunity.due_date:
+                # Extract the date part of due_date and current date
+                due_date_only = opportunity.due_date.date()
+                current_date = timezone.now().date()
+                if due_date_only < current_date:
+                    raise serializers.ValidationError(
+                        {
+                            "opportunity": f"Registration is closed. The due date ({due_date_only}) has passed."
+                        }
+                    )
+
+            # 5. Check if the opportunity_status is "upcoming"
+            if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
+                raise serializers.ValidationError(
+                    {
+                        "opportunity": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}."
+                    }
+                )
+
             # 4. Check total registrations against participants_needed
             total_registrations = VolunteerOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_deleted=False
@@ -1263,7 +1284,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
     class Meta:
         model = VolunteerOpportunityTeam
         fields = [
-            "id",  # Already included, ensuring it's explicit
+            "id",
             "opportunity",
             "team_name_en",
             "team_name_ar",

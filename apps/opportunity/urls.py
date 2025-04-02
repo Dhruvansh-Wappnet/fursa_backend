@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import GetOpportunityDetails
 from .views import LearnServeOpportunityViewSet
+from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityViewSet
 from .views import VolunteerOpportunityRegistrationViewSet
@@ -53,5 +54,10 @@ urlpatterns = [
         "opportunities/<int:opportunity_id>/details/",
         GetOpportunityDetails.as_view(),
         name="opportunity_details",
+    ),
+    path(
+        "list-all-opportunities/",
+        ListAllOpportunities.as_view(),
+        name="list_all_opportunities",
     ),
 ]

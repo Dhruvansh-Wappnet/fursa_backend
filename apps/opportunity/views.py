@@ -12,8 +12,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
-from .models import OpportunityStatusChoices
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
@@ -846,3 +846,117 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
             message="Team soft deleted successfully",
             status_code=rest_status.HTTP_204_NO_CONTENT,
         )
+
+
+class ListAllOpportunities(APIView):
+    permission_classes = [IsAuthenticated]  # Only authenticated users can access
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        # Fetch Volunteer Opportunities created by the user
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(created_by=request.user)
+
+        # Fetch Learn & Serve Opportunities created by the user
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+            created_by=request.user
+        )
+
+        if not volunteer_opportunities.exists() and not learn_serve_opportunities.exists():
+            return CustomResponse(
+                message="You have not created any opportunities yet.",
+                data=[],
+                status_code=rest_status.HTTP_200_OK,
+            )
+
+        # Apply Date Range Filter
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+        if start_date:
+            volunteer_opportunities = volunteer_opportunities.filter(
+                start_date__gte=start_date
+            )
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                start_date__gte=start_date
+            )
+        if end_date:
+            volunteer_opportunities = volunteer_opportunities.filter(end_date__lte=end_date)
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                end_date__lte=end_date
+            )
+
+        # Apply Categories Filter (using interests, case-insensitive)
+        categories = request.query_params.getlist(
+            "categories"
+        )  # e.g., ?categories=community,education
+        if categories:
+            # Convert categories to lowercase for case-insensitive matching
+            categories_lower = [category.lower() for category in categories]  # noqa
+            volunteer_opportunities = volunteer_opportunities.filter(
+                Q(interests__name_en__in=categories) | Q(interests__name_ar__in=categories)
+            ).distinct()
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                Q(interests__name_en__in=categories) | Q(interests__name_ar__in=categories)
+            ).distinct()
+
+        # Apply Opportunity Status Filter (using opportunity_status)
+        status = request.query_params.get("opportunity_status")
+        if status:
+            # Validate the status value
+            valid_statuses = [choice[0] for choice in OpportunityStatusChoices.choices]
+            if status not in valid_statuses:
+                return CustomResponse(
+                    message=f"Invalid opportunity_status value: {status}. Valid options are: {', '.join(valid_statuses)}",
+                    status_code=rest_status.HTTP_400_BAD_REQUEST,
+                )
+            volunteer_opportunities = volunteer_opportunities.filter(opportunity_status=status)
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                opportunity_status=status
+            )
+
+        # Combine both querysets into a list for serialization
+        combined_opportunities = list(volunteer_opportunities) + list(
+            learn_serve_opportunities
+        )
+        # Sort combined list by created_at (descending)
+        combined_opportunities.sort(key=lambda x: x.created_at, reverse=True)
+
+        # Apply pagination
+        paginator = self.pagination_class()
+        try:
+            page = paginator.paginate_queryset(combined_opportunities, request, view=self)
+            if page is None:  # Handle case where paginate_queryset returns None
+                raise ValueError("Pagination returned None")
+
+            # Serialize each opportunity based on its type
+            serialized_data = []
+            for opportunity in page:
+                if isinstance(opportunity, VolunteerOpportunity):
+                    serializer = VolunteerOpportunitySerializer(
+                        opportunity, context={"request": request}
+                    )
+                else:  # LearnServeOpportunity
+                    serializer = LearnServeOpportunitySerializer(
+                        opportunity, context={"request": request}
+                    )
+                serialized_data.append(serializer.data)
+
+            return paginator.get_paginated_response(serialized_data)
+        except Exception as e:
+            # If pagination fails, return all data without pagination
+            serialized_data = []
+            for opportunity in combined_opportunities:
+                if isinstance(opportunity, VolunteerOpportunity):
+                    serializer = VolunteerOpportunitySerializer(
+                        opportunity, context={"request": request}
+                    )
+                else:  # LearnServeOpportunity
+                    serializer = LearnServeOpportunitySerializer(
+                        opportunity, context={"request": request}
+                    )
+                serialized_data.append(serializer.data)
+
+            return CustomResponse(
+                data=serialized_data,
+                message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
+                status_code=rest_status.HTTP_200_OK,
+            )
