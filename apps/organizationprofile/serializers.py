@@ -4,6 +4,8 @@ from rest_framework import serializers
 
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.base.models import MasterChoice
+from apps.base.serializers import MasterChoiceSerializer
 from apps.organizationprofile.models import OrganizationDocument
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -38,6 +40,25 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
     socialMedia = serializers.SerializerMethodField()
 
+    organizer_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
+        source="_organizer_type",
+        write_only=True,
+        required=False,
+    )
+
+    # Returns full details of `_organizer_type` in responses
+    organizer_type_display = serializers.SerializerMethodField()
+
+    sector = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="sector"),
+        write_only=True,
+        required=False,
+    )
+
+    # Returns full details of `_organizer_type` in responses
+    sector_display = serializers.SerializerMethodField()
+
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
 
@@ -57,9 +78,10 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "company_name",
-            "field",
+            "sector",
+            "sector_display",
             "organizer_type",
-            "registration_type",
+            "organizer_type_display",
             "registration_number",
             "license_number",
             "instagram_link",
@@ -68,11 +90,23 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "facebook_link",
             "twitter_link",
             "socialMedia",
-            "interests",  # For response (with ID & name)
-            "interest_names",  # For request (only names)
+            "interests",
+            "interest_names",
             "documents",
             "new_documents",
+            "longitude",
+            "latitude",
         ]
+
+    def get_organizer_type_display(self, obj):
+        """Return the serialized `_organizer_type` details in response."""
+        return (
+            MasterChoiceSerializer(obj._organizer_type).data if obj._organizer_type else None
+        )
+
+    def get_sector_display(self, obj):
+        """Return the serialized `_organizer_type` details in response."""
+        return MasterChoiceSerializer(obj.sector).data if obj.sector else None
 
     def get_socialMedia(self, obj):
         """Aggregate social media links into a list of dictionaries for response."""

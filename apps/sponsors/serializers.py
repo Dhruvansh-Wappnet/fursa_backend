@@ -4,6 +4,8 @@ from rest_framework import serializers
 
 from .models import Sponsor
 from .models import SponsorDocument
+from apps.base.models import MasterChoice
+from apps.base.serializers import MasterChoiceSerializer
 
 
 class SponsorDocumentSerializer(serializers.ModelSerializer):
@@ -18,17 +20,43 @@ class SponsorSerializer(serializers.ModelSerializer):
         child=serializers.FileField(), write_only=True, required=False
     )
 
+    _sponsor_type = serializers.SerializerMethodField()
+    _org_type = serializers.SerializerMethodField()
+    _type_of_support = serializers.SerializerMethodField()
+
+    _sponsor_type_id = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="sponsor_type"),
+        source="_sponsor_type",
+        write_only=True,
+        required=False,
+    )
+    _org_type_id = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
+        source="_org_type",
+        write_only=True,
+        required=False,
+    )
+    _type_of_support_id = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="type_of_support"),
+        source="_type_of_support",
+        write_only=True,
+        required=False,
+    )
+
     class Meta:
         model = Sponsor
         fields = [
             "id",
-            "sponsor_type",
+            "_sponsor_type",
+            "_sponsor_type_id",
             "org_name",
-            "org_type",
+            "_org_type",
+            "_org_type_id",
             "person_name",
             "email",
             "phone_number",
-            "type_of_support",
+            "_type_of_support",
+            "_type_of_support_id",
             "sponsorship_details",
             "why_interested",
             "resources_expected",
@@ -40,6 +68,17 @@ class SponsorSerializer(serializers.ModelSerializer):
             "new_sponsor_documents",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def get__sponsor_type(self, obj):
+        return MasterChoiceSerializer(obj._sponsor_type).data if obj._sponsor_type else None
+
+    def get__org_type(self, obj):
+        return MasterChoiceSerializer(obj._org_type).data if obj._org_type else None
+
+    def get__type_of_support(self, obj):
+        return (
+            MasterChoiceSerializer(obj._type_of_support).data if obj._type_of_support else None
+        )
 
     def create(self, validated_data):
         new_sponsor_documents = validated_data.pop("new_sponsor_documents", [])

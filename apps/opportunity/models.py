@@ -10,9 +10,9 @@ from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
-from apps.volunteerprofile.constants import GenderChoices
 
 
 def get_opportunity_license_path(instance, filename):
@@ -29,30 +29,6 @@ def get_opportunity_sponsor_image_path(instance, filename):
     return os.path.join(
         settings.STORAGE_PATH, "opportunity_sponsor_images", str(instance.id), filename
     )
-
-
-class OpportunityType(BaseModel):
-    name_en = models.CharField(max_length=100, unique=True)
-    name_ar = models.CharField(max_length=100, unique=True)
-
-    def __str__(self):
-        return f"{self.name_en} / {self.name_ar}"
-
-
-class CertificateType(BaseModel):
-    name_en = models.CharField(max_length=20, unique=True)
-    name_ar = models.CharField(max_length=20, unique=True)
-
-    def __str__(self):
-        return f"{self.name_en} / {self.name_ar}"
-
-
-class Format(models.Model):
-    name_en = models.CharField(max_length=50, unique=True)
-    name_ar = models.CharField(max_length=50, unique=True)
-
-    def __str__(self):
-        return self.name_en
 
 
 class Opportunity(BaseModel):
@@ -97,8 +73,13 @@ class VolunteerOpportunity(Opportunity):
         User, on_delete=models.CASCADE, related_name="volunteer_opportunities"
     )
     volunteer_hours_per_day = models.FloatField(null=True, blank=True)
-    gender = models.CharField(
-        max_length=10, choices=GenderChoices.choices, blank=True, null=True
+    _gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="volunteer_opportunity_genders",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "gender"},
     )
     is_public = models.BooleanField(default=True)
     license_image = models.ImageField(
@@ -121,24 +102,33 @@ class LearnServeOpportunity(Opportunity):
     created_by = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="learn_serve_opportunities"
     )
-    learning_type = models.ForeignKey(
-        OpportunityType,
+    _learning_type = models.ForeignKey(
+        MasterChoice,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="learn_serve_opportunities",
+        related_name="learn_serve_opportunities_learning_type",
+        limit_choices_to={"choice_type__name": "learning_type"},
     )
-    format = models.ForeignKey(
-        Format,
-        on_delete=models.PROTECT,
-        related_name="learn_serve_opportunities",
-    )
-    certificate_type = models.ForeignKey(
-        CertificateType,
+
+    # Updating format to reference MasterChoice
+    _format = models.ForeignKey(
+        MasterChoice,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="learn_serve_opportunities",
+        related_name="learn_serve_opportunities_format",
+        limit_choices_to={"choice_type__name": "learn_serve_format"},
+    )
+
+    # Updating certificate_type to reference MasterChoice
+    _certificate_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="learn_serve_opportunities_certificate_type",
+        limit_choices_to={"choice_type__name": "learn_serve_certificate_type"},
     )
     interests = models.ManyToManyField(
         Interest, related_name="learn_serve_opportunities", blank=True
@@ -168,7 +158,7 @@ class OpportunityImage(BaseModel):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(
+            models.CheckConstraint(  # Fixed typo: 'relacionado_name' to 'related_name'
                 check=(
                     models.Q(
                         volunteer_opportunity__isnull=False,
@@ -229,3 +219,157 @@ class OpportunitySponsorImage(BaseModel):
     def __str__(self):
         opportunity = self.volunteer_opportunity or self.learn_serve_opportunity
         return f"Sponsor Image for {opportunity}"
+
+
+class VolunteerOpportunityRegistration(BaseModel):
+    opportunity = models.ForeignKey(
+        VolunteerOpportunity,
+        on_delete=models.CASCADE,
+        related_name="registrations",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="volunteer_opportunity_registrations",
+    )
+    registration_date = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+
+    class Meta:
+        unique_together = ("opportunity", "user")
+
+    def __str__(self):
+        return f"{self.user} registered for {self.opportunity}"
+
+
+class VolunteerOpportunityTeam(BaseModel):
+    opportunity = models.ForeignKey(
+        VolunteerOpportunity,
+        on_delete=models.SET_NULL,
+        related_name="teams",
+        null=True,
+        blank=True,
+    )
+    team_name_en = models.CharField(max_length=255)
+    team_name_ar = models.CharField(max_length=255)
+
+    class Meta:
+        unique_together = ("opportunity", "team_name_en", "team_name_ar")
+
+    def __str__(self):
+        return f"{self.team_name_en} / {self.team_name_ar} ({self.opportunity})"
+
+
+class VolunteerOpportunityRole(BaseModel):
+    opportunity = models.ForeignKey(
+        VolunteerOpportunity,
+        on_delete=models.SET_NULL,
+        related_name="roles",
+        null=True,
+        blank=True,
+    )
+    role_name_en = models.CharField(max_length=100)
+    role_name_ar = models.CharField(max_length=100)
+    instructions_en = models.TextField(null=True, blank=True)
+    instructions_ar = models.TextField(null=True, blank=True)
+    participants_needed = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("opportunity", "role_name_en", "role_name_ar")
+
+    def __str__(self):
+        return f"{self.role_name_en} / {self.role_name_ar} ({self.opportunity})"
+
+
+class VolunteerOpportunityAssignment(BaseModel):
+    registration = models.OneToOneField(
+        VolunteerOpportunityRegistration,
+        on_delete=models.CASCADE,
+        related_name="assignments",
+    )
+    team = models.ForeignKey(
+        VolunteerOpportunityTeam,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assignments",
+    )
+    role = models.ForeignKey(
+        VolunteerOpportunityRole,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assignments",
+    )
+
+    def __str__(self):
+        return f"Assignment for {self.registration.user} in {self.registration.opportunity}"
+
+
+class LearnServeOpportuntiyTimeSlot(BaseModel):
+    opportunity = models.ForeignKey(
+        LearnServeOpportunity,
+        on_delete=models.SET_NULL,
+        related_name="time_slots",
+        null=True,
+        blank=True,
+    )
+    date = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    participants_needed = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("opportunity", "date", "start_time", "end_time")
+
+    def __str__(self):
+        return f"{self.opportunity} - {self.date} {self.start_time} - {self.end_time}"
+
+
+class LearnServeOpportunityRegistration(BaseModel):
+    opportunity = models.ForeignKey(
+        LearnServeOpportunity,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_registrations",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_opportunity_registrations",
+    )
+    registration_date = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    is_attended = models.BooleanField(default=False)
+    is_certified = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("opportunity", "user")
+
+    def __str__(self):
+        return f"{self.user} registered for {self.opportunity}"
+
+
+class LearnServeOpportunityAssignment(BaseModel):
+    registration = models.OneToOneField(
+        LearnServeOpportunityRegistration,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_assignments",
+    )
+    time_slot = models.ForeignKey(
+        LearnServeOpportuntiyTimeSlot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="learn_serve_assignments",
+    )
+
+    def __str__(self):
+        return f"Assignment for {self.registration.user} in {self.registration.opportunity}"

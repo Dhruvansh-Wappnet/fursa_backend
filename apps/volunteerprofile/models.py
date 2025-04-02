@@ -12,7 +12,7 @@ from django.db import models
 
 from apps.authentication.models import CustomUser
 from apps.base.models import BaseModel
-from apps.volunteerprofile.constants import GenderChoices
+from apps.base.models import MasterChoice
 
 
 def get_qr_code_path(instance, filename):
@@ -49,8 +49,13 @@ class VolunteerProfile(BaseModel):
         related_name="volunteers",
     )
     nickname = models.CharField(max_length=50, blank=True, null=True)
-    gender = models.CharField(
-        max_length=10, choices=GenderChoices.choices, blank=True, null=True
+    _gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="volunteer_genders",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "gender"},
     )
     uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     qr_code = models.ImageField(

@@ -6,7 +6,9 @@ from .models import UserNotification
 
 
 class UserNotificationSerializer(serializers.ModelSerializer):
-    title = serializers.CharField(source="notification.title")
+    title_en = serializers.CharField(source="notification.title_en")
+    title_ar = serializers.CharField(source="notification.title_ar")
+
     message_en = serializers.CharField(source="notification.message_en")
     message_ar = serializers.CharField(source="notification.message_ar")
 
@@ -14,7 +16,8 @@ class UserNotificationSerializer(serializers.ModelSerializer):
         model = UserNotification
         fields = [
             "id",
-            "title",
+            "title_en",
+            "title_ar",
             "message_en",
             "message_ar",
             "is_read",
@@ -24,7 +27,8 @@ class UserNotificationSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
-            "title",
+            "title_en",
+            "title_ar",
             "message_en",
             "message_ar",
             "is_deleted",

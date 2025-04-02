@@ -18,11 +18,10 @@ from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
 from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
-from apps.organizationprofile.constants import OrganizerTypeChoices
-from apps.organizationprofile.constants import RegistrationTypeChoices
+from apps.base.models import MasterChoice
+from apps.base.serializers import MasterChoiceSerializer
 from apps.organizationprofile.models import OrganizationDocument
 from apps.organizationprofile.models import OrganizationProfile
-from apps.volunteerprofile.constants import GenderChoices
 from apps.volunteerprofile.models import VolunteerProfile
 
 
@@ -43,23 +42,29 @@ class UserSerializer(serializers.ModelSerializer):
         required=False,
     )
     nickname = serializers.CharField(required=False, write_only=True)
-    gender = serializers.ChoiceField(
-        choices=GenderChoices.choices, required=False, write_only=True
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        write_only=True,
+        required=False,
     )
+    gender_display = serializers.SerializerMethodField()
+
     organization_id = serializers.IntegerField(write_only=True, required=False)
 
     # Extra fields for organizer details (write_only)
-    organizer_type = serializers.ChoiceField(
-        choices=OrganizerTypeChoices.choices, required=False, write_only=True
+    organizer_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
+        write_only=True,
+        required=False,
     )
-    registration_type = serializers.ChoiceField(
-        choices=RegistrationTypeChoices.choices, required=False, write_only=True
-    )
+    organizer_type_display = serializers.SerializerMethodField()
     registration_number = serializers.CharField(required=False, write_only=True)
     license_number = serializers.CharField(required=False, write_only=True)
     documents = serializers.ListField(
         child=serializers.FileField(), required=False, write_only=True
     )
+    latitude = serializers.FloatField(required=False)
+    longitude = serializers.FloatField(required=False)
 
     class Meta:
         model = User
@@ -78,12 +83,15 @@ class UserSerializer(serializers.ModelSerializer):
             "user_type",
             "nickname",
             "gender",
+            "gender_display",
             "organization_id",
             "organizer_type",
-            "registration_type",
+            "organizer_type_display",
             "registration_number",
             "license_number",
             "documents",
+            "latitude",
+            "longitude",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -94,6 +102,18 @@ class UserSerializer(serializers.ModelSerializer):
             "phone_number": {"required": False},
             "profile_pic": {"required": False},
         }
+
+    def get_gender_display(self, obj):
+        """Return the serialized gender details from VolunteerProfile."""
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile._gender:
+            return MasterChoiceSerializer(obj.volunteer_profile._gender).data
+        return None
+
+    def get_organizer_type_display(self, obj):
+        """Return the serialized `_organizer_type` details from OrganizationProfile."""
+        if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
+            return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
+        return None
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
@@ -155,7 +175,8 @@ class UserSerializer(serializers.ModelSerializer):
         gender = validated_data.pop("gender", None)
         organization_id = validated_data.pop("organization_id", None)
         organizer_type = validated_data.pop("organizer_type", None)
-        registration_type = validated_data.pop("registration_type", None)
+        latitude = validated_data.pop("latitude", None)
+        longitude = validated_data.pop("longitude", None)
         registration_number = validated_data.pop("registration_number", None)
         license_number = validated_data.pop("license_number", None)
         documents = validated_data.pop("documents", [])
@@ -173,7 +194,7 @@ class UserSerializer(serializers.ModelSerializer):
             VolunteerProfile.objects.create(
                 user=user,
                 nickname=nickname,
-                gender=gender,
+                _gender=gender,
                 is_verified=volunteer_is_verified,
                 organization=organization_id,
                 is_public=True,
@@ -181,10 +202,11 @@ class UserSerializer(serializers.ModelSerializer):
         elif user_type == UserType.ORGANIZATIONS:
             organizer_profile = OrganizationProfile.objects.create(
                 user=user,
-                organizer_type=organizer_type,
-                registration_type=registration_type,
+                _organizer_type=organizer_type,
                 registration_number=registration_number,
                 license_number=license_number,
+                latitude=latitude,
+                longitude=longitude,
             )
             # Create OrganizerDocument instances if documents are provided.
             for document in documents:
@@ -526,13 +548,24 @@ class SocialAuthSerializer(serializers.ModelSerializer):
 
     # New optional fields for volunteers
     nickname = serializers.CharField(required=False, allow_blank=True)
-    gender = serializers.ChoiceField(choices=GenderChoices.choices, required=False)
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        write_only=True,
+        required=False,
+    )
+    gender_display = serializers.SerializerMethodField()
+
     dob = serializers.DateField(required=False, allow_null=True)
     phone_number = serializers.CharField(required=False, allow_blank=True)
 
     # New optional fields for organizations
-    organizer_type = serializers.CharField(required=False, allow_blank=True)
-    registration_type = serializers.CharField(required=False, allow_blank=True)
+    organizer_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
+        write_only=True,
+        required=False,
+    )
+    organizer_type_display = serializers.SerializerMethodField()
+
     registration_number = serializers.CharField(required=False, allow_blank=True)
     license_number = serializers.CharField(required=False, allow_blank=True)
     documents = serializers.ListField(
@@ -540,6 +573,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     )
 
     social_profile_pic_url = serializers.URLField(required=False, allow_null=True)
+
+    latitude = serializers.FloatField(required=False)
+    longitude = serializers.FloatField(required=False)
 
     class Meta:
         model = User
@@ -557,15 +593,18 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "organization_id",
             "nickname",
             "gender",
+            "gender_display",
             "dob",
             "phone_number",
             "organizer_type",
-            "registration_type",
+            "organizer_type_display",
             "registration_number",
             "license_number",
             "documents",
             "volunteer_is_verified",
             "is_verified",
+            "latitude",
+            "longitude",
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
@@ -573,6 +612,18 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "social_media_provider": {"required": True},
             "user_type": {"required": False, "allow_null": True},
         }
+
+    def get_gender_display(self, obj):
+        """Return the serialized gender details from VolunteerProfile."""
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile._gender:
+            return MasterChoiceSerializer(obj.volunteer_profile._gender).data
+        return None
+
+    def get_organizer_type_display(self, obj):
+        """Return the serialized `_organizer_type` details from OrganizationProfile."""
+        if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
+            return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
+        return None
 
     def to_representation(self, instance):
         """Override to include absolute URL for profile_pic
@@ -659,14 +710,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
 
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
-            "gender": validated_data.pop("gender", None),
+            "_gender": validated_data.pop("gender", None),
         }
 
         organization_data = {
-            "organizer_type": validated_data.pop("organizer_type", ""),
-            "registration_type": validated_data.pop("registration_type", ""),
+            "_organizer_type": validated_data.pop("organizer_type", ""),
             "registration_number": validated_data.pop("registration_number", ""),
             "license_number": validated_data.pop("license_number", ""),
+            "latitude": validated_data.pop("latitude", None),
+            "longitude": validated_data.pop("longitude", None),
             "documents": validated_data.pop("documents", []),
         }
 
@@ -758,7 +810,6 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                         for document in organization_data["documents"]
                     ]
                 )
-
         return user
 
 

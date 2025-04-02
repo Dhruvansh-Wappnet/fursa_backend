@@ -80,19 +80,19 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "user",
         "nickname",
         "organization",
-        "gender",
+        "_gender",
         "is_public",
         "is_verified",
         "qr_code_preview",
     )
-    list_filter = ("gender", "is_public", "is_verified", "organization")
+    list_filter = ("_gender", "is_public", "is_verified", "organization")
     search_fields = ("user__email", "user__username", "nickname", "organization__company_name")
     readonly_fields = ("uuid", "qr_code_preview")  # Keep uuid and preview read-only
 
     fieldsets = (
         (
             "Basic Information",
-            {"fields": ("user", "organization", "nickname", "gender", "uuid")},
+            {"fields": ("user", "organization", "nickname", "_gender", "uuid")},
         ),
         ("Profile Details", {"fields": ("occupation", "experience", "health_concerns")}),
         ("Verification & Privacy", {"fields": ("is_public", "is_verified")}),

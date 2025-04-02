@@ -326,7 +326,7 @@ JAZZMIN_SETTINGS = {
     "site_brand": "Forsa",
     "site_logo": "admin/img/forsa_logo.png",
     "site_logo_classes": "img-circle elevation-2",
-    "site_icon": "admin/img/forsa_icon.ico",
+    "site_icon": "admin/img/forsa_logo.png",
     "welcome_sign": "Welcome to the Forsa Admin",
     "show_ui_builder": False,
     "hide_apps": [],
@@ -383,3 +383,4 @@ JAZZMIN_UI_TWEAKS = {
 
 FRONTEND_LOGIN_URL = "http://localhost:3000/login"
 FRONTEND_DASHBOARD_URL = "http://localhost:3000/dashboard"
+FRONTEND_HOST = env("FRONTEND_HOST")
