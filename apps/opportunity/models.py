@@ -31,30 +31,6 @@ def get_opportunity_sponsor_image_path(instance, filename):
     )
 
 
-class OpportunityType(BaseModel):
-    name_en = models.CharField(max_length=100, unique=True)
-    name_ar = models.CharField(max_length=100, unique=True)
-
-    def __str__(self):
-        return f"{self.name_en} / {self.name_ar}"
-
-
-class CertificateType(BaseModel):
-    name_en = models.CharField(max_length=20, unique=True)
-    name_ar = models.CharField(max_length=20, unique=True)
-
-    def __str__(self):
-        return f"{self.name_en} / {self.name_ar}"
-
-
-class Format(models.Model):
-    name_en = models.CharField(max_length=50, unique=True)
-    name_ar = models.CharField(max_length=50, unique=True)
-
-    def __str__(self):
-        return self.name_en
-
-
 class Opportunity(BaseModel):
     approval_status = models.CharField(
         max_length=20,
@@ -317,7 +293,7 @@ class VolunteerOpportunityAssignment(BaseModel):
     )
     team = models.ForeignKey(
         VolunteerOpportunityTeam,
-        on_delete=models.SET_NULL,  
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="assignments",
@@ -328,6 +304,71 @@ class VolunteerOpportunityAssignment(BaseModel):
         null=True,
         blank=True,
         related_name="assignments",
+    )
+
+    def __str__(self):
+        return f"Assignment for {self.registration.user} in {self.registration.opportunity}"
+
+
+class LearnServeOpportuntiyTimeSlot(BaseModel):
+    opportunity = models.ForeignKey(
+        LearnServeOpportunity,
+        on_delete=models.SET_NULL,
+        related_name="time_slots",
+        null=True,
+        blank=True,
+    )
+    date = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    participants_needed = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("opportunity", "date", "start_time", "end_time")
+
+    def __str__(self):
+        return f"{self.opportunity} - {self.date} {self.start_time} - {self.end_time}"
+
+
+class LearnServeOpportunityRegistration(BaseModel):
+    opportunity = models.ForeignKey(
+        LearnServeOpportunity,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_registrations",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_opportunity_registrations",
+    )
+    registration_date = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    is_attended = models.BooleanField(default=False)
+    is_certified = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("opportunity", "user")
+
+    def __str__(self):
+        return f"{self.user} registered for {self.opportunity}"
+
+
+class LearnServeOpportunityAssignment(BaseModel):
+    registration = models.OneToOneField(
+        LearnServeOpportunityRegistration,
+        on_delete=models.CASCADE,
+        related_name="learn_serve_assignments",
+    )
+    time_slot = models.ForeignKey(
+        LearnServeOpportuntiyTimeSlot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="learn_serve_assignments",
     )
 
     def __str__(self):

@@ -146,7 +146,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "created_by",
             "user_type",
             "registration_link",
-            "opportunity_status",
             "after_completed_images_count",
             "opportunity_type",
         ]
@@ -514,6 +513,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     format_display = serializers.SerializerMethodField()
     certificate_type_display = serializers.SerializerMethodField()
 
+    opportunity_type = serializers.SerializerMethodField()
+
     class Meta:
         model = LearnServeOpportunity
         fields = [
@@ -549,6 +550,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_images",
             "opportunity_sponsor_images",
             "after_completed_images_count",
+            "opportunity_type",
         ]
         read_only_fields = [
             "id",
@@ -557,6 +559,9 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "interests",
             "after_completed_images_count",
         ]
+
+    def get_opportunity_type(self, obj):
+        return "learn_serve_opportunity"
 
     def get_learning_type_display(self, obj):
         return MasterChoiceSerializer(obj._learning_type).data if obj._learning_type else None
