@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import generics
 from rest_framework import permissions
 from rest_framework import status
 from rest_framework import status as rest_status
@@ -18,14 +19,18 @@ from rest_framework.views import APIView
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
+from .serializers import LearnServeOpportunityListRegistrationSerializer
+from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
+from .serializers import UpdateAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
@@ -996,7 +1001,6 @@ class ListAllOpportunities(APIView):
 
 class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
     serializer_class = LearnServeOpportunityTimeSlotSerializer
-    permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["date"]
     pagination_class = CustomPagination
@@ -1119,4 +1123,110 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         self.perform_destroy(instance)
         return CustomResponse(
             message="Time slot deleted successfully", status_code=status.HTTP_204_NO_CONTENT
+        )
+
+
+class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
+    serializer_class = LearnServeOpportunityRegistrationSerializer
+
+    def _get_remaining_slots(self, opportunity):
+        total_registrations = LearnServeOpportunityRegistration.objects.filter(
+            opportunity=opportunity
+        ).count()
+        return opportunity.participants_needed - total_registrations
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        registration = serializer.save() #noqa
+
+        opportunity = serializer.validated_data["opportunity"]
+        remaining_slots = self._get_remaining_slots(opportunity)
+
+        # 9. Include remaining slots in response
+        return CustomResponse(
+            data=serializer.data,
+            message="Successfully registered for the opportunity",
+            status_code=status.HTTP_201_CREATED,
+            meta={"remaining_slots": remaining_slots},
+        )
+
+
+class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
+    serializer_class = LearnServeOpportunityListRegistrationSerializer
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        opportunity_id = self.kwargs.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        # Check if the user is the opportunity creator
+        if opportunity.created_by != self.request.user:
+            return LearnServeOpportunityRegistration.objects.none()
+
+        queryset = LearnServeOpportunityRegistration.objects.filter(
+            opportunity_id=opportunity_id
+        ).select_related("user", "opportunity")
+
+        # Search by name (first_name or last_name)
+        search_query = self.request.query_params.get("search", None)
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+            )
+
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Registered volunteers retrieved successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class UpdateAttendanceView(generics.UpdateAPIView):
+    serializer_class = UpdateAttendanceSerializer
+
+    def get_queryset(self):
+        opportunity_id = self.kwargs.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        # Check if the user is the opportunity creator
+        if opportunity.created_by != self.request.user:
+            return LearnServeOpportunityRegistration.objects.none()
+
+        return LearnServeOpportunityRegistration.objects.filter(opportunity_id=opportunity_id)
+
+    def update(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        opportunity_id = self.kwargs.get("opportunity_id") #noqa
+        mark_all = serializer.validated_data.get("mark_all")
+        registration_ids = serializer.validated_data.get("registration_ids")
+        is_attended = serializer.validated_data["is_attended"]
+
+        # Determine which registrations to update
+        if mark_all:
+            registrations = self.get_queryset()
+        else:
+            registrations = self.get_queryset().filter(id__in=registration_ids)
+
+        # Update is_attended for the selected registrations
+        updated_count = registrations.update(is_attended=is_attended)
+
+        return CustomResponse(
+            data={"updated_count": updated_count},
+            message=f"Successfully updated attendance for {updated_count} registration(s)",
+            status_code=status.HTTP_200_OK,
         )
