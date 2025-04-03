@@ -10,14 +10,17 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
+from rest_framework.test import APITestCase
 
 from apps.authentication.models import CustomUser
+from apps.base.models import ChoiceType
+from apps.base.models import MasterChoice
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.models import OpportunityImage
 from apps.opportunity.models import VolunteerOpportunity
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
-from apps.volunteerprofile.constants import GenderChoices
+from apps.volunteerprofile.models import VolunteerProfile
 
 
 # Helper function to create a mock image file
@@ -88,7 +91,7 @@ class VolunteerOpportunityTests(TestCase):
             "is_calendar": "false",
             "primary_language": LanguageChoices.ENGLISH,
             "volunteer_hours_per_day": 4.5,
-            "gender": GenderChoices.MALE,
+            "gender": "male",
             "is_public": "true",
             "license_image": license_image,
             "is_relief": "false",
@@ -368,3 +371,139 @@ class VolunteerOpportunityTests(TestCase):
         self.assertTrue(
             VolunteerOpportunity.objects.get(id=opportunity.id).is_deleted
         )  # Soft delete
+
+
+class AllProfilesListViewTest(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.choice_type = ChoiceType.objects.create(name="org_type")
+        self.volunteer_team_type = MasterChoice.objects.create(
+            choice_type=self.choice_type, value_en="volunteer_team", value_ar="فريق تطوعي"
+        )
+        self.volunteer_user = CustomUser.objects.create_user(
+            username="volunteer1",
+            email="vol1@gmail.com",
+            first_name="John",
+            last_name="Doe",
+            user_type="volunteer",
+            password="testpass123",
+        )
+        self.org_user = CustomUser.objects.create_user(
+            username="org1",
+            email="org1@gmail.com",
+            first_name="",
+            last_name="Deep",
+            user_type="organization",
+            password="testpass123",
+        )
+        self.volunteer_profile = VolunteerProfile.objects.create(
+            user=self.volunteer_user, nickname="vol1_nick", is_verified=True
+        )
+        self.org_profile = OrganizationProfile.objects.create(
+            user=self.org_user,
+            company_name="Test Org",
+            _organizer_type=self.volunteer_team_type,
+        )
+        self.client.force_authenticate(user=self.volunteer_user)
+
+    def tearDown(self):
+        self.client.force_authenticate(user=None)
+
+    def test_unauthenticated_access(self):
+        """Test that unauthenticated users get a 401 response"""
+        self.client.force_authenticate(user=None)
+        url = reverse("all-profiles")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["code"], 401)
+        self.assertEqual(response.data["message"], "An error occurred")
+        self.assertEqual(
+            response.data["errors"], "Authentication credentials were not provided."
+        )
+
+    def test_authenticated_access_no_filters(self):
+        """Test that authenticated users get all profiles without filters"""
+        url = reverse("all-profiles")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["code"], 200)
+        self.assertEqual(response.data["message"], "Profiles retrieved successfully")
+        self.assertEqual(len(response.data["data"]["volunteer"]), 1)
+        self.assertEqual(response.data["data"]["volunteer"][0]["nickname"], "vol1_nick")
+        self.assertEqual(
+            response.data["data"]["volunteer"][0]["user_details"]["first_name"], "John"
+        )
+        self.assertEqual(len(response.data["data"]["organization"]), 1)
+        self.assertEqual(response.data["data"]["organization"][0]["company_name"], "Test Org")
+        self.assertEqual(
+            response.data["data"]["organization"][0]["user_details"]["last_name"], "Deep"
+        )
+        self.assertEqual(len(response.data["data"]["volunteer_team"]), 1)
+        self.assertEqual(
+            response.data["data"]["volunteer_team"][0]["company_name"], "Test Org"
+        )
+
+    def test_authenticated_access_with_name_filter(self):
+        """Test filtering by name"""
+        url = reverse("all-profiles") + "?name=Deep"
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["code"], 200)
+        self.assertEqual(response.data["message"], "Profiles retrieved successfully")
+        self.assertEqual(len(response.data["data"]["volunteer"]), 0)
+        self.assertEqual(len(response.data["data"]["organization"]), 1)
+        self.assertEqual(
+            response.data["data"]["organization"][0]["user_details"]["last_name"], "Deep"
+        )
+        self.assertEqual(len(response.data["data"]["volunteer_team"]), 1)
+
+    def test_authenticated_access_with_nickname_filter(self):
+        """Test filtering by nickname"""
+        url = reverse("all-profiles") + "?nickname=vol1_nick"
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["code"], 200)
+        self.assertEqual(response.data["message"], "Profiles retrieved successfully")
+        self.assertEqual(len(response.data["data"]["volunteer"]), 1)
+        self.assertEqual(response.data["data"]["volunteer"][0]["nickname"], "vol1_nick")
+        self.assertEqual(len(response.data["data"]["organization"]), 0)
+        self.assertEqual(len(response.data["data"]["volunteer_team"]), 0)
+
+    def test_authenticated_access_with_user_type_filter(self):
+        """Test filtering by user_type"""
+        url = reverse("all-profiles") + "?user_type=organization"
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["code"], 200)
+        self.assertEqual(response.data["message"], "Profiles retrieved successfully")
+        self.assertEqual(len(response.data["data"]["volunteer"]), 0)
+        self.assertEqual(len(response.data["data"]["organization"]), 1)
+        self.assertEqual(
+            response.data["data"]["organization"][0]["user_details"]["user_type"],
+            "organization",
+        )
+        self.assertEqual(len(response.data["data"]["volunteer_team"]), 1)
+
+    def test_authenticated_access_with_combined_filters(self):
+        """Test filtering by name and user_type combined"""
+        url = reverse("all-profiles") + "?name=Deep&user_type=organization"
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["code"], 200)
+        self.assertEqual(response.data["message"], "Profiles retrieved successfully")
+        self.assertEqual(len(response.data["data"]["volunteer"]), 0)
+        self.assertEqual(len(response.data["data"]["organization"]), 1)
+        self.assertEqual(
+            response.data["data"]["organization"][0]["user_details"]["last_name"], "Deep"
+        )
+        self.assertEqual(
+            response.data["data"]["organization"][0]["user_details"]["user_type"],
+            "organization",
+        )
+        self.assertEqual(len(response.data["data"]["volunteer_team"]), 1)
