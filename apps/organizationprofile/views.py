@@ -107,13 +107,77 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
 
 class AllProfilesListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
+    @swagger_auto_schema(
+        operation_description="List all profiles (volunteers, organizations, and volunteer teams) with optional filtering and pagination",
+        manual_parameters=[
+            openapi.Parameter(
+                "name",
+                openapi.IN_QUERY,
+                description="Filter profiles by first name or last name",
+                type=openapi.TYPE_STRING,
+                required=False,
+            ),
+            openapi.Parameter(
+                "nickname",
+                openapi.IN_QUERY,
+                description="Filter volunteer profiles by nickname",
+                type=openapi.TYPE_STRING,
+                required=False,
+            ),
+            openapi.Parameter(
+                "user_type",
+                openapi.IN_QUERY,
+                description="Filter profiles by user type",
+                type=openapi.TYPE_STRING,
+                required=False,
+            ),
+            openapi.Parameter(
+                "page",
+                openapi.IN_QUERY,
+                description="Page number for pagination (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "limit",
+                openapi.IN_QUERY,
+                description=f"Number of items per page (optional, defaults to {CustomPagination.page_size}, max {CustomPagination.max_page_size})",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+        ],
+        responses={
+            200: "Profiles retrieved successfully",
+            400: "Bad Request - Invalid pagination parameters",
+            403: "Authentication required",
+            500: "Internal Server Error",
+        },
+    )
     def get(self, request, *args, **kwargs):
         try:
             # Get query parameters for filtering
             name_filter = request.query_params.get("name", None)
             nickname_filter = request.query_params.get("nickname", None)
             user_type_filter = request.query_params.get("user_type", None)
+
+            # Validate pagination parameters
+            paginator = self.pagination_class()
+            page = request.query_params.get("page", None)
+            limit = request.query_params.get("limit", None)
+
+            try:
+                page = int(page) if page is not None else 1
+                limit = int(limit) if limit is not None else paginator.page_size
+                if page < 1:
+                    raise ValidationError("Page number must be a positive integer.")
+                if limit is not None and (limit < 1 or limit > paginator.max_page_size):
+                    raise ValidationError(
+                        f"Limit must be between 1 and {paginator.max_page_size}."
+                    )
+            except ValueError:
+                raise ValidationError("Page and limit must be valid integers.")
 
             # Base querysets with related data
             volunteer_qs = VolunteerProfile.objects.select_related(
@@ -142,15 +206,28 @@ class AllProfilesListView(generics.ListAPIView):
                 )
             if user_type_filter:
                 org_qs = org_qs.filter(user__user_type=user_type_filter)
-            # Apply nickname filter last to ensure org_qs is empty if nickname is present
             if nickname_filter:
-                org_qs = org_qs.none()
+                org_qs = OrganizationProfile.objects.none()
+
+            # Paginate each queryset
+            volunteer_paginator = self.pagination_class()
+            org_paginator = self.pagination_class()
+            team_paginator = self.pagination_class()
+
+            volunteer_page = (
+                volunteer_paginator.paginate_queryset(volunteer_qs, request)
+                if volunteer_qs.exists()
+                else []
+            )
+            org_page = (
+                org_paginator.paginate_queryset(org_qs, request) if org_qs.exists() else []
+            )
 
             # Serialize volunteer profiles
             volunteer_serializer = VolunteerProfileSerializer(
-                volunteer_qs, many=True, context={"request": request}
+                volunteer_page, many=True, context={"request": request}
             )
-            volunteer_users = [vp.user for vp in volunteer_qs]
+            volunteer_users = [vp.user for vp in volunteer_page] if volunteer_page else []
             volunteer_user_serializer = UserSerializer(
                 volunteer_users, many=True, context={"request": request}
             )
@@ -162,11 +239,11 @@ class AllProfilesListView(generics.ListAPIView):
                 combined_data.update({"user_details": user_data})
                 volunteer_data.append(combined_data)
 
-            # Serialize all organization profiles
+            # Serialize organization profiles
             org_serializer = OrganizerProfileSerializer(
-                org_qs, many=True, context={"request": request}
+                org_page, many=True, context={"request": request}
             )
-            org_users = [org.user for org in org_qs]
+            org_users = [org.user for org in org_page] if org_page else []
             org_user_serializer = UserSerializer(
                 org_users, many=True, context={"request": request}
             )
@@ -176,19 +253,24 @@ class AllProfilesListView(generics.ListAPIView):
                 combined_data.update({"user_details": user_data})
                 org_data.append(combined_data)
 
-            # Get volunteer teams (filtered organizations with type 'volunteer_team')
+            # Get volunteer teams
             volunteer_team_type = MasterChoice.objects.filter(
                 choice_type__name="org_type", value_en="volunteer_team"
             ).first()
             volunteer_team_qs = (
                 org_qs.filter(_organizer_type=volunteer_team_type)
                 if volunteer_team_type
-                else org_qs.none()
+                else OrganizationProfile.objects.none()
+            )
+            team_page = (
+                team_paginator.paginate_queryset(volunteer_team_qs, request)
+                if volunteer_team_qs.exists()
+                else []
             )
             team_serializer = OrganizerProfileSerializer(
-                volunteer_team_qs, many=True, context={"request": request}
+                team_page, many=True, context={"request": request}
             )
-            team_users = [team.user for team in volunteer_team_qs]
+            team_users = [team.user for team in team_page] if team_page else []
             team_user_serializer = UserSerializer(
                 team_users, many=True, context={"request": request}
             )
@@ -207,17 +289,15 @@ class AllProfilesListView(generics.ListAPIView):
                 "volunteer_team": team_data,
             }
 
-            return CustomResponse(
-                data=response_data,
-                message="Profiles retrieved successfully",
-                status_code=status.HTTP_200_OK,
-            )
+            # Use the first paginator's response method with combined data
+            # Since we're paginating separately, we'll use volunteer_paginator as the primary one for metadata
+            return volunteer_paginator.get_paginated_response(response_data)
 
         except Exception as e:
             return CustomResponse(
                 message="An error occurred while fetching profiles",
                 errors=str(e),
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status_code=500,
             )
 
     def handle_exception(self, exc):
@@ -226,14 +306,12 @@ class AllProfilesListView(generics.ListAPIView):
             return CustomResponse(
                 message="Authentication required",
                 errors="You must be logged in to access this resource.",
-                status_code=status.HTTP_403_FORBIDDEN,
+                status_code=403,
             )
         return CustomResponse(
             message="An error occurred",
             errors=str(exc),
-            status_code=response.status_code
-            if response
-            else status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=response.status_code if response else 500,
         )
 
 
