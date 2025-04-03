@@ -339,6 +339,8 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRoleSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRole.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset
@@ -376,7 +378,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         )
 
     def update(self, request, *args, **kwargs):
-        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
+        partial = kwargs.pop("partial", False)
         instance = self.get_object()
         if instance.opportunity.created_by != request.user and not request.user.is_staff:
             self.permission_denied(
@@ -412,6 +414,13 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -424,6 +433,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRegistrationSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRegistration.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset.select_related(
@@ -448,8 +459,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         opportunity_id = request.data.get("opportunity_id")
-        role_id = request.data.get("role_id", None)  # Optional role_id
-        team_id = request.data.get("team_id", None)  # Optional team_id
+        role_id = request.data.get("role_id", None)
+        team_id = request.data.get("team_id", None)
 
         if not opportunity_id:
             return CustomResponse(
@@ -653,6 +664,14 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 message="You do not have permission to view registrations for this opportunity.",
                 status_code=rest_status.HTTP_403_FORBIDDEN,
             )
+
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -689,6 +708,8 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityTeamSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityTeam.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset
@@ -713,11 +734,9 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(opportunity__id=opportunity_id)
             # If no opportunity_id is provided, return an empty queryset
             else:
-                queryset = (
-                    queryset.none()
-                )  # Return empty queryset if no opportunity_id is provided
+                queryset = queryset.none()
         else:
-            # For other actions (create, update, retrieve, destroy), restrict to the opportunity creator
+            # For other actions, restrict to the opportunity creator
             queryset = queryset.filter(
                 opportunity__created_by=self.request.user, opportunity__is_deleted=False
             )
@@ -744,6 +763,13 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         Requires opportunity_id as a query parameter.
         """
         queryset = self.filter_queryset(self.get_queryset())
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -789,7 +815,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         Update a team (supports PATCH for partial updates).
         Only the opportunity creator can update the team.
         """
-        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
+        partial = kwargs.pop("partial", False)
         instance = self.get_object()
 
         # Check if the opportunity exists
