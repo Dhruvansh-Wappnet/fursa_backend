@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.db import models
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import permissions
+from rest_framework import status
 from rest_framework import status as rest_status
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -14,12 +18,14 @@ from rest_framework.views import APIView
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportuntiyTimeSlot
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import LearnServeOpportunitySerializer
+from .serializers import LearnServeOpportunityTimeSlotSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
@@ -960,3 +966,131 @@ class ListAllOpportunities(APIView):
                 message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
                 status_code=rest_status.HTTP_200_OK,
             )
+
+
+class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
+    serializer_class = LearnServeOpportunityTimeSlotSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["date"]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if not opportunity_id:
+            return LearnServeOpportuntiyTimeSlot.objects.none()
+
+        return LearnServeOpportuntiyTimeSlot.objects.filter(
+            opportunity_id=opportunity_id
+        ).select_related("opportunity")
+
+    def _get_remaining_participants(self, opportunity):
+        """Helper method to calculate remaining participants."""
+        total_existing = (
+            LearnServeOpportuntiyTimeSlot.objects.filter(opportunity=opportunity).aggregate(
+                total=models.Sum("participants_needed")
+            )["total"]
+            or 0
+        )
+        return opportunity.participants_needed - total_existing
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        opportunity_id = request.query_params.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        page = self.paginate_queryset(queryset)
+        remaining = self._get_remaining_participants(opportunity)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response = self.get_paginated_response(serializer.data)
+            # Add remaining participants to meta
+            response.data["meta"]["remaining_participants"] = remaining
+            return response
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slots retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            meta={"remaining_participants": remaining},
+        )
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        opportunity = instance.opportunity
+        serializer = self.get_serializer(instance)
+        remaining = self._get_remaining_participants(opportunity)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            meta={"remaining_participants": remaining},
+        )
+
+    def perform_create(self, serializer):
+        opportunity = serializer.validated_data["opportunity"]
+        if opportunity.created_by != self.request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can create time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        serializer.save()
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot created successfully",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        response = self.perform_create(serializer)
+        if response.status_code >= 400:
+            return response
+        headers = self.get_success_headers(serializer.data)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot created successfully",
+            status_code=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.opportunity.created_by != self.request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can update time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        serializer.save()
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        response = self.perform_update(serializer)
+        if response and response.status_code >= 400:
+            return response
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot updated successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.opportunity.created_by != request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can delete time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        self.perform_destroy(instance)
+        return CustomResponse(
+            message="Time slot deleted successfully", status_code=status.HTTP_204_NO_CONTENT
+        )

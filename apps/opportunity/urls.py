@@ -5,6 +5,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import GetOpportunityDetails
+from .views import LearnServeOpportunityTimeSlotViewSet
 from .views import LearnServeOpportunityViewSet
 from .views import ListAllOpportunities
 from .views import ListOpportunities
@@ -37,6 +38,7 @@ router.register(
     VolunteerOpportunityTeamViewSet,
     basename="volunteer-opportunity-team",
 )
+router.register(r"time-slots", LearnServeOpportunityTimeSlotViewSet, basename="time-slots")
 
 urlpatterns = [
     path(

@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from .models import Interest
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityImage
 from .models import OpportunitySponsorImage
 from .models import VolunteerOpportunity
@@ -1527,3 +1528,81 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
             )
 
         return data
+
+
+class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LearnServeOpportuntiyTimeSlot
+        fields = [
+            "id",
+            "opportunity",
+            "date",
+            "start_time",
+            "end_time",
+            "participants_needed",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, data):
+        # Get the opportunity instance
+        opportunity = data.get("opportunity")
+
+        # Check if opportunity exists
+        if not opportunity:
+            raise serializers.ValidationError("Opportunity is required.")
+
+        # 2. Validate date is within opportunity's start_date and end_date
+        if data.get("date"):
+            if not (opportunity.start_date <= data["date"] <= opportunity.end_date):
+                raise serializers.ValidationError(
+                    "Date must be between opportunity's start_date and end_date."
+                )
+
+        # 3. Validate time is within opportunity's start_time and end_time
+        start_time = data.get("start_time")
+        end_time = data.get("end_time")
+
+        if start_time and end_time and opportunity.start_time and opportunity.end_time:
+            if not (opportunity.start_time <= start_time <= end_time <= opportunity.end_time):
+                raise serializers.ValidationError(
+                    "Time slot must be within opportunity's start_time and end_time."
+                )
+            if start_time >= end_time:
+                raise serializers.ValidationError("Start time must be before end time.")
+
+        # 5. Validate participants_needed
+        participants = data.get("participants_needed")
+        if participants:
+            # Calculate total participants already allocated for this opportunity
+            existing_time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
+                opportunity=opportunity
+            ).exclude(id=self.instance.id if self.instance else None)
+            total_existing_participants = sum(
+                slot.participants_needed for slot in existing_time_slots
+            )
+
+            # Total participants including the new/updated one
+            total_proposed = total_existing_participants + participants
+
+            # Check if it exceeds the opportunity's limit
+            if total_proposed > opportunity.participants_needed:
+                remaining = opportunity.participants_needed - total_existing_participants
+                raise serializers.ValidationError(
+                    f"Participants needed cannot exceed the opportunity's total participants_needed. "
+                    f"Only {remaining} participants remaining for this opportunity."
+                )
+
+        return data
+
+    def create(self, validated_data):
+        # 1. Check if user is the opportunity creator (will be handled in view)
+        return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
+
+    def update(self, instance, validated_data):
+        # 1. Check if user is the opportunity creator (will be handled in view)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance

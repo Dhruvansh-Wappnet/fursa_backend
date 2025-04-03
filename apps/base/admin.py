@@ -4,10 +4,12 @@ from django.contrib import admin
 from django.contrib.auth.models import Group
 from rest_framework.authtoken.models import TokenProxy
 
+from .models import MasterChoice
+
 
 # Register your models here.
 # admin.site.register(ChoiceType)
-# admin.site.register(MasterChoice)
+admin.site.register(MasterChoice)
 
 admin.site.unregister(TokenProxy)
 
