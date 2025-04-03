@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q  # Add this import
 from django.forms import ValidationError
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.views import exception_handler
-from django.core.exceptions import ObjectDoesNotExist
 
 from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
@@ -239,6 +241,36 @@ class ListOrganizationsView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
+    @swagger_auto_schema(
+        operation_description="List all non-deleted organization profiles with optional filtering and pagination",
+        manual_parameters=[
+            openapi.Parameter(
+                "name",
+                openapi.IN_QUERY,
+                description="Filter organizations by name (first name or last name)",
+                type=openapi.TYPE_STRING,
+                required=False,
+            ),
+            openapi.Parameter(
+                "page",
+                openapi.IN_QUERY,
+                description="Page number for pagination (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "limit",
+                openapi.IN_QUERY,
+                description=f"Number of items per page (optional, defaults to {CustomPagination.page_size}, max {CustomPagination.max_page_size})",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OrganizationProfileListSerializer(many=True),
+            400: "Bad Request - Invalid pagination parameters",
+        },
+    )
     def get(self, request):
         # Fetch all non-deleted organization profiles
         organizations = OrganizationProfile.objects.filter(is_deleted=False).select_related(
@@ -253,14 +285,23 @@ class ListOrganizationsView(APIView):
                 | Q(user__last_name__icontains=name_filter)
             )
 
-        # Validate pagination parameters
+        # Get pagination parameters with defaults (making them optional)
         try:
-            page = int(request.query_params.get("page", 1))
-            limit = int(request.query_params.get("limit", self.pagination_class.page_size))
+            page = request.query_params.get("page", None)
+            limit = request.query_params.get("limit", None)
+
+            # Set defaults if parameters are not provided
+            page = int(page) if page is not None else 1
+            limit = int(limit) if limit is not None else self.pagination_class.page_size
+
+            # Validate pagination parameters only if they were provided and converted
             if page < 1:
                 raise ValidationError("Page number must be a positive integer.")
-            if limit < 1 or limit > self.pagination_class.max_page_size:
-                raise ValidationError("Limit must be a positive integer between 1 and 100.")
+            if limit is not None:  # Only validate limit if it was provided
+                if limit < 1 or limit > self.pagination_class.max_page_size:
+                    raise ValidationError(
+                        f"Limit must be between 1 and {self.pagination_class.max_page_size}."
+                    )
         except ValueError:
             raise ValidationError("Page and limit must be valid integers.")
 
