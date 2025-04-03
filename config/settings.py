@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     "apps.notification",
     "apps.sponsors",
     "apps.opportunity",
+    "apps.faq",
     "drf_yasg",
     "django_extensions",
     "corsheaders",
