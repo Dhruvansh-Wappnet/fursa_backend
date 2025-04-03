@@ -8,6 +8,9 @@ from rest_framework import serializers
 
 from .models import Interest
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportunityAssignment
+from .models import LearnServeOpportunityRegistration
+from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityImage
 from .models import OpportunitySponsorImage
 from .models import VolunteerOpportunity
@@ -15,6 +18,7 @@ from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
+from apps.authentication.constants import UserType
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
@@ -1233,47 +1237,52 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
 
                 for registration in existing_registrations:
                     existing_opportunity = registration.opportunity
-                    existing_start_date = existing_opportunity.start_date
-                    existing_end_date = existing_opportunity.end_date
-                    existing_start_time = existing_opportunity.start_time
-                    existing_end_time = existing_opportunity.end_time
 
-                    # Check if date ranges overlap
                     if (
-                        new_end_date < existing_start_date
-                        or existing_end_date < new_start_date
+                        existing_opportunity.opportunity_status
+                        == OpportunityStatusChoices.UPCOMING
                     ):
-                        continue  # No date overlap, skip to next registration
+                        existing_start_date = existing_opportunity.start_date
+                        existing_end_date = existing_opportunity.end_date
+                        existing_start_time = existing_opportunity.start_time
+                        existing_end_time = existing_opportunity.end_time
 
-                    # Date ranges overlap, now check time conflict
-                    if (
-                        new_start_time
-                        and new_end_time
-                        and existing_start_time
-                        and existing_end_time
-                    ):
-                        # Find overlapping days
-                        overlap_start = max(new_start_date, existing_start_date)
-                        overlap_end = min(new_end_date, existing_end_date)  # noqa
-
-                        # For simplicity, assume time applies uniformly across all days
-                        # Check if times overlap
+                        # Check if date ranges overlap
                         if (
-                            new_start_time < existing_end_time
-                            and new_end_time > existing_start_time
+                            new_end_date < existing_start_date
+                            or existing_end_date < new_start_date
                         ):
-                            conflicting_date = overlap_start  # First overlapping day
-                            raise serializers.ValidationError(
-                                {
-                                    "conflict": (
-                                        f"You are already registered for another opportunity (ID: {existing_opportunity.id}) "
-                                        f"that conflicts with this one on {conflicting_date}. "
-                                        f"Time conflict: {new_start_time} to {new_end_time} overlaps with "
-                                        f"{existing_start_time} to {existing_end_time}."
-                                    )
-                                }
-                            )
-                    # If no time conflict (or times not provided), no conflict
+                            continue  # No date overlap, skip to next registration
+
+                        # Date ranges overlap, now check time conflict
+                        if (
+                            new_start_time
+                            and new_end_time
+                            and existing_start_time
+                            and existing_end_time
+                        ):
+                            # Find overlapping days
+                            overlap_start = max(new_start_date, existing_start_date)
+                            overlap_end = min(new_end_date, existing_end_date)  # noqa
+
+                            # For simplicity, assume time applies uniformly across all days
+                            # Check if times overlap
+                            if (
+                                new_start_time < existing_end_time
+                                and new_end_time > existing_start_time
+                            ):
+                                conflicting_date = overlap_start  # First overlapping day
+                                raise serializers.ValidationError(
+                                    {
+                                        "conflict": (
+                                            f"You are already registered for another opportunity (ID: {existing_opportunity.id}) "
+                                            f"that conflicts with this one on {conflicting_date}. "
+                                            f"Time conflict: {new_start_time} to {new_end_time} overlaps with "
+                                            f"{existing_start_time} to {existing_end_time}."
+                                        )
+                                    }
+                                )
+                        # If no time conflict (or times not provided), no conflict
 
         return data
 
@@ -1525,5 +1534,324 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"role": "The role must belong to the same opportunity as the registration."}
             )
+
+        return data
+
+
+class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LearnServeOpportuntiyTimeSlot
+        fields = [
+            "id",
+            "opportunity",
+            "date",
+            "start_time",
+            "end_time",
+            "participants_needed",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, data):
+        # Get the opportunity instance
+        opportunity = data.get("opportunity")
+
+        # Check if opportunity exists
+        if not opportunity:
+            raise serializers.ValidationError("Opportunity is required.")
+
+        # 2. Validate date is within opportunity's start_date and end_date
+        if data.get("date"):
+            if not (opportunity.start_date <= data["date"] <= opportunity.end_date):
+                raise serializers.ValidationError(
+                    "Date must be between opportunity's start_date and end_date."
+                )
+
+        # 3. Validate time is within opportunity's start_time and end_time
+        start_time = data.get("start_time")
+        end_time = data.get("end_time")
+
+        if start_time and end_time and opportunity.start_time and opportunity.end_time:
+            if not (opportunity.start_time <= start_time <= end_time <= opportunity.end_time):
+                raise serializers.ValidationError(
+                    "Time slot must be within opportunity's start_time and end_time."
+                )
+            if start_time >= end_time:
+                raise serializers.ValidationError("Start time must be before end time.")
+
+        # 5. Validate participants_needed
+        participants = data.get("participants_needed")
+        if participants:
+            # Calculate total participants already allocated for this opportunity
+            existing_time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
+                opportunity=opportunity
+            ).exclude(id=self.instance.id if self.instance else None)
+            total_existing_participants = sum(
+                slot.participants_needed for slot in existing_time_slots
+            )
+
+            # Total participants including the new/updated one
+            total_proposed = total_existing_participants + participants
+
+            # Check if it exceeds the opportunity's limit
+            if total_proposed > opportunity.participants_needed:
+                remaining = opportunity.participants_needed - total_existing_participants
+                raise serializers.ValidationError(
+                    f"Participants needed cannot exceed the opportunity's total participants_needed. "
+                    f"Only {remaining} participants remaining for this opportunity."
+                )
+
+        return data
+
+    def create(self, validated_data):
+        # 1. Check if user is the opportunity creator (will be handled in view)
+        return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
+
+    def update(self, instance, validated_data):
+        # 1. Check if user is the opportunity creator (will be handled in view)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance
+
+
+class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
+    time_slot_id = serializers.IntegerField(required=False, allow_null=True, write_only=True)
+
+    class Meta:
+        model = LearnServeOpportunityRegistration
+        fields = [
+            "opportunity",
+            "time_slot_id",
+            "user",
+            "registration_date",
+            "status",
+            "is_attended",
+            "is_certified",
+        ]
+        read_only_fields = [
+            "user",
+            "registration_date",
+            "status",
+            "is_attended",
+            "is_certified",
+        ]
+
+    def validate(self, data):
+        user = self.context["request"].user
+        opportunity = data.get("opportunity")
+        time_slot_id = data.get("time_slot_id")
+        time_slot = None
+
+        # 1. Check if user is a volunteer
+        if user.user_type != UserType.VOLUNTEERS:
+            raise serializers.ValidationError(
+                "Only volunteers can register for opportunities."
+            )
+
+        # 2. Check if user is not the opportunity creator
+        if opportunity.created_by == user:
+            raise serializers.ValidationError(
+                "Opportunity creator cannot register as a volunteer."
+            )
+
+        # 3. Check if opportunity_status is "upcoming"
+        if (
+            opportunity.opportunity_status != "upcoming"
+        ):  # Assuming OpportunityStatusChoices.UPCOMING = 'upcoming'
+            raise serializers.ValidationError("Can only register for upcoming opportunities.")
+
+        # 4. Check total registrations against participants_needed
+        total_registrations = LearnServeOpportunityRegistration.objects.filter(
+            opportunity=opportunity
+        ).count()
+        if total_registrations >= opportunity.participants_needed:
+            raise serializers.ValidationError(
+                "No remaining slots available for this opportunity."
+            )
+
+        # 6. Check if due_date has passed
+        if opportunity.due_date:
+            due_date_only = opportunity.due_date.date()  # Extract date from DateTimeField
+            current_date = timezone.now().date()  # Extract date from current datetime
+            if due_date_only < current_date:
+                raise serializers.ValidationError(
+                    "Cannot register for an opportunity past its due date."
+                )
+
+        if LearnServeOpportunityRegistration.objects.filter(
+            user=user, opportunity=opportunity
+        ).exists():
+            raise serializers.ValidationError(
+                "You are already registered for this opportunity."
+            )
+
+        # 8. Validate time_slot_id if provided and check if it belongs to the opportunity
+        if time_slot_id:
+            try:
+                time_slot = LearnServeOpportuntiyTimeSlot.objects.get(id=time_slot_id)
+                if time_slot.opportunity != opportunity:
+                    raise serializers.ValidationError(
+                        "The provided time_slot_id does not belong to the specified opportunity."
+                    )
+            except LearnServeOpportuntiyTimeSlot.DoesNotExist:
+                raise serializers.ValidationError("Invalid time_slot_id.")
+
+        # 5. Check for conflicts with other opportunities (adapted from VolunteerOpportunityRegistration)
+        existing_registrations = (
+            LearnServeOpportunityRegistration.objects.filter(user=user, is_deleted=False)
+            .exclude(opportunity=opportunity)
+            .select_related("opportunity")
+        )
+
+        if existing_registrations.exists():
+            new_start_date = opportunity.start_date
+            new_end_date = opportunity.end_date
+            new_start_time = opportunity.start_time
+            new_end_time = opportunity.end_time
+
+            for registration in existing_registrations:
+                existing_opportunity = registration.opportunity
+                # Only check conflicts with non-upcoming opportunities (as per your previous request)
+                if (
+                    existing_opportunity.opportunity_status
+                    == OpportunityStatusChoices.UPCOMING
+                ):
+                    existing_start_date = existing_opportunity.start_date
+                    existing_end_date = existing_opportunity.end_date
+                    existing_start_time = existing_opportunity.start_time
+                    existing_end_time = existing_opportunity.end_time
+
+                    # Check if date ranges overlap
+                    if (
+                        new_end_date < existing_start_date
+                        or existing_end_date < new_start_date
+                    ):
+                        continue  # No date overlap, skip to next registration
+
+                    # Date ranges overlap, now check time conflict
+                    if (
+                        new_start_time
+                        and new_end_time
+                        and existing_start_time
+                        and existing_end_time
+                    ):
+                        # Find overlapping days
+                        overlap_start = max(new_start_date, existing_start_date)
+                        overlap_end = min(new_end_date, existing_end_date) #noqa
+
+                        # Check if times overlap
+                        if (
+                            new_start_time < existing_end_time
+                            and new_end_time > existing_start_time
+                        ):
+                            conflicting_date = overlap_start  # First overlapping day
+                            raise serializers.ValidationError(
+                                {
+                                    "conflict": (
+                                        f"You are already registered for another opportunity (ID: {existing_opportunity.id}) "
+                                        f"that conflicts with this one on {conflicting_date}. "
+                                        f"Time conflict: {new_start_time} to {new_end_time} overlaps with "
+                                        f"{existing_start_time} to {existing_end_time}."
+                                    )
+                                }
+                            )
+
+        return data
+
+    def create(self, validated_data):
+        time_slot_id = validated_data.pop("time_slot_id", None)
+        user = self.context["request"].user
+        registration = LearnServeOpportunityRegistration.objects.create(
+            user=user, **validated_data
+        )
+
+        # Create LearnServeOpportunityAssignment if time_slot_id is provided
+        if time_slot_id:
+            # At this point, time_slot_id has been validated in validate()
+            time_slot = LearnServeOpportuntiyTimeSlot.objects.get(id=time_slot_id)
+            print("time_slot_id: ", time_slot_id)
+            LearnServeOpportunityAssignment.objects.create(
+                registration=registration, time_slot=time_slot
+            )
+
+        return registration
+
+    def to_representation(self, instance):
+        # Override to include time_slot_id in the response
+        representation = super().to_representation(instance)
+        assignment = getattr(instance, "learn_serve_assignments", None)
+        if assignment and assignment.time_slot:
+            representation["time_slot_id"] = assignment.time_slot.id
+        return representation
+
+
+class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerializer):
+    user_full_name = serializers.SerializerMethodField()
+    time_slot = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LearnServeOpportunityRegistration
+        fields = [
+            "id",
+            "opportunity",
+            "user",
+            "user_full_name",
+            "registration_date",
+            "status",
+            "is_attended",
+            "is_certified",
+            "time_slot",
+        ]
+
+    def get_user_full_name(self, obj):
+        # Assuming CustomUser has first_name and last_name fields inherited from AbstractUser
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
+
+    def get_time_slot(self, obj):
+        # Fetch time slot details if an assignment exists
+        assignment = getattr(obj, "learn_serve_assignments", None)
+        if assignment and assignment.time_slot:
+            return {
+                "id": assignment.time_slot.id,
+                "date": assignment.time_slot.date,
+                "start_time": assignment.time_slot.start_time,
+                "end_time": assignment.time_slot.end_time,
+                "participants_needed": assignment.time_slot.participants_needed,
+            }
+        return None
+
+
+class UpdateAttendanceSerializer(serializers.Serializer):
+    registration_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
+    mark_all = serializers.BooleanField(default=False)
+    is_attended = serializers.BooleanField(required=True)
+
+    def validate(self, data):
+        registration_ids = data.get("registration_ids")
+        mark_all = data.get("mark_all")
+
+        # Ensure either registration_ids or mark_all is provided, but not both
+        if not mark_all and not registration_ids:
+            raise serializers.ValidationError(
+                "Either 'registration_ids' or 'mark_all' must be provided."
+            )
+        if mark_all and registration_ids:
+            raise serializers.ValidationError(
+                "Cannot provide both 'registration_ids' and 'mark_all'."
+            )
+
+        # If registration_ids are provided, validate they exist for the opportunity
+        if registration_ids:
+            opportunity_id = self.context["view"].kwargs.get("opportunity_id")
+            existing_ids = LearnServeOpportunityRegistration.objects.filter(
+                opportunity_id=opportunity_id, id__in=registration_ids
+            ).values_list("id", flat=True)
+            invalid_ids = set(registration_ids) - set(existing_ids)
+            if invalid_ids:
+                raise serializers.ValidationError(
+                    f"Invalid registration IDs: {invalid_ids} do not belong to this opportunity."
+                )
 
         return data

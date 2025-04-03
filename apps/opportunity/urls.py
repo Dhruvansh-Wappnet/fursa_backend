@@ -5,10 +5,14 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import GetOpportunityDetails
+from .views import LearnServeOpportunityRegistrationListView
+from .views import LearnServeOpportunityRegistrationView
+from .views import LearnServeOpportunityTimeSlotViewSet
 from .views import LearnServeOpportunityViewSet
 from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityViewSet
+from .views import UpdateAttendanceView
 from .views import VolunteerOpportunityRegistrationViewSet
 from .views import VolunteerOpportunityRoleViewSet
 from .views import VolunteerOpportunityTeamViewSet
@@ -37,6 +41,7 @@ router.register(
     VolunteerOpportunityTeamViewSet,
     basename="volunteer-opportunity-team",
 )
+router.register(r"time-slots", LearnServeOpportunityTimeSlotViewSet, basename="time-slots")
 
 urlpatterns = [
     path(
@@ -59,5 +64,20 @@ urlpatterns = [
         "list-all-opportunities/",
         ListAllOpportunities.as_view(),
         name="list_all_opportunities",
+    ),
+    path(
+        "learn-serve-opportunity-registrations/",
+        LearnServeOpportunityRegistrationView.as_view(),
+        name="register-learn-serve-opportunity",
+    ),
+    path(
+        "learn-serve-opportunities/<int:opportunity_id>/registrations/",
+        LearnServeOpportunityRegistrationListView.as_view(),
+        name="learn-serve-opportunity-registrations-list",
+    ),
+    path(
+        "learn-serve-opportunities/<int:opportunity_id>/update-attendance/",
+        UpdateAttendanceView.as_view(),
+        name="update-attendance",
     ),
 ]

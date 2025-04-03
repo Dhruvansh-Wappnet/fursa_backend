@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.db import models
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import generics
 from rest_framework import permissions
+from rest_framework import status
 from rest_framework import status as rest_status
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -14,12 +19,18 @@ from rest_framework.views import APIView
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportunityRegistration
+from .models import LearnServeOpportuntiyTimeSlot
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
+from .serializers import LearnServeOpportunityListRegistrationSerializer
+from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
+from .serializers import LearnServeOpportunityTimeSlotSerializer
+from .serializers import UpdateAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
@@ -333,6 +344,8 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRoleSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRole.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset
@@ -370,7 +383,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         )
 
     def update(self, request, *args, **kwargs):
-        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
+        partial = kwargs.pop("partial", False)
         instance = self.get_object()
         if instance.opportunity.created_by != request.user and not request.user.is_staff:
             self.permission_denied(
@@ -406,6 +419,13 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -418,6 +438,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRegistrationSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRegistration.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset.select_related(
@@ -442,8 +464,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         opportunity_id = request.data.get("opportunity_id")
-        role_id = request.data.get("role_id", None)  # Optional role_id
-        team_id = request.data.get("team_id", None)  # Optional team_id
+        role_id = request.data.get("role_id", None)
+        team_id = request.data.get("team_id", None)
 
         if not opportunity_id:
             return CustomResponse(
@@ -647,6 +669,14 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 message="You do not have permission to view registrations for this opportunity.",
                 status_code=rest_status.HTTP_403_FORBIDDEN,
             )
+
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -683,6 +713,8 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityTeamSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityTeam.objects.filter(is_deleted=False)
+    # Add pagination class
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = self.queryset
@@ -707,11 +739,9 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(opportunity__id=opportunity_id)
             # If no opportunity_id is provided, return an empty queryset
             else:
-                queryset = (
-                    queryset.none()
-                )  # Return empty queryset if no opportunity_id is provided
+                queryset = queryset.none()
         else:
-            # For other actions (create, update, retrieve, destroy), restrict to the opportunity creator
+            # For other actions, restrict to the opportunity creator
             queryset = queryset.filter(
                 opportunity__created_by=self.request.user, opportunity__is_deleted=False
             )
@@ -738,6 +768,13 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         Requires opportunity_id as a query parameter.
         """
         queryset = self.filter_queryset(self.get_queryset())
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Fallback for when pagination is not applied
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
@@ -783,7 +820,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         Update a team (supports PATCH for partial updates).
         Only the opportunity creator can update the team.
         """
-        partial = kwargs.pop("partial", False)  # True for PATCH, False for PUT
+        partial = kwargs.pop("partial", False)
         instance = self.get_object()
 
         # Check if the opportunity exists
@@ -960,3 +997,236 @@ class ListAllOpportunities(APIView):
                 message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
                 status_code=rest_status.HTTP_200_OK,
             )
+
+
+class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
+    serializer_class = LearnServeOpportunityTimeSlotSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["date"]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if not opportunity_id:
+            return LearnServeOpportuntiyTimeSlot.objects.none()
+
+        return LearnServeOpportuntiyTimeSlot.objects.filter(
+            opportunity_id=opportunity_id
+        ).select_related("opportunity")
+
+    def _get_remaining_participants(self, opportunity):
+        """Helper method to calculate remaining participants."""
+        total_existing = (
+            LearnServeOpportuntiyTimeSlot.objects.filter(opportunity=opportunity).aggregate(
+                total=models.Sum("participants_needed")
+            )["total"]
+            or 0
+        )
+        return opportunity.participants_needed - total_existing
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        opportunity_id = request.query_params.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        page = self.paginate_queryset(queryset)
+        remaining = self._get_remaining_participants(opportunity)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response = self.get_paginated_response(serializer.data)
+            # Add remaining participants to meta
+            response.data["meta"]["remaining_participants"] = remaining
+            return response
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slots retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            meta={"remaining_participants": remaining},
+        )
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        opportunity = instance.opportunity
+        serializer = self.get_serializer(instance)
+        remaining = self._get_remaining_participants(opportunity)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            meta={"remaining_participants": remaining},
+        )
+
+    def perform_create(self, serializer):
+        opportunity = serializer.validated_data["opportunity"]
+        if opportunity.created_by != self.request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can create time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        serializer.save()
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot created successfully",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        response = self.perform_create(serializer)
+        if response.status_code >= 400:
+            return response
+        headers = self.get_success_headers(serializer.data)
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot created successfully",
+            status_code=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        if instance.opportunity.created_by != self.request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can update time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        serializer.save()
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        response = self.perform_update(serializer)
+        if response and response.status_code >= 400:
+            return response
+        return CustomResponse(
+            data=serializer.data,
+            message="Time slot updated successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.opportunity.created_by != request.user:
+            return CustomResponse(
+                message="Only the opportunity creator can delete time slots.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                errors={"permission": "Forbidden"},
+            )
+        self.perform_destroy(instance)
+        return CustomResponse(
+            message="Time slot deleted successfully", status_code=status.HTTP_204_NO_CONTENT
+        )
+
+
+class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
+    serializer_class = LearnServeOpportunityRegistrationSerializer
+
+    def _get_remaining_slots(self, opportunity):
+        total_registrations = LearnServeOpportunityRegistration.objects.filter(
+            opportunity=opportunity
+        ).count()
+        return opportunity.participants_needed - total_registrations
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        registration = serializer.save() #noqa
+
+        opportunity = serializer.validated_data["opportunity"]
+        remaining_slots = self._get_remaining_slots(opportunity)
+
+        # 9. Include remaining slots in response
+        return CustomResponse(
+            data=serializer.data,
+            message="Successfully registered for the opportunity",
+            status_code=status.HTTP_201_CREATED,
+            meta={"remaining_slots": remaining_slots},
+        )
+
+
+class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
+    serializer_class = LearnServeOpportunityListRegistrationSerializer
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        opportunity_id = self.kwargs.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        # Check if the user is the opportunity creator
+        if opportunity.created_by != self.request.user:
+            return LearnServeOpportunityRegistration.objects.none()
+
+        queryset = LearnServeOpportunityRegistration.objects.filter(
+            opportunity_id=opportunity_id
+        ).select_related("user", "opportunity")
+
+        # Search by name (first_name or last_name)
+        search_query = self.request.query_params.get("search", None)
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+            )
+
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Registered volunteers retrieved successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class UpdateAttendanceView(generics.UpdateAPIView):
+    serializer_class = UpdateAttendanceSerializer
+
+    def get_queryset(self):
+        opportunity_id = self.kwargs.get("opportunity_id")
+        opportunity = get_object_or_404(LearnServeOpportunity, id=opportunity_id)
+
+        # Check if the user is the opportunity creator
+        if opportunity.created_by != self.request.user:
+            return LearnServeOpportunityRegistration.objects.none()
+
+        return LearnServeOpportunityRegistration.objects.filter(opportunity_id=opportunity_id)
+
+    def update(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        opportunity_id = self.kwargs.get("opportunity_id") #noqa
+        mark_all = serializer.validated_data.get("mark_all")
+        registration_ids = serializer.validated_data.get("registration_ids")
+        is_attended = serializer.validated_data["is_attended"]
+
+        # Determine which registrations to update
+        if mark_all:
+            registrations = self.get_queryset()
+        else:
+            registrations = self.get_queryset().filter(id__in=registration_ids)
+
+        # Update is_attended for the selected registrations
+        updated_count = registrations.update(is_attended=is_attended)
+
+        return CustomResponse(
+            data={"updated_count": updated_count},
+            message=f"Successfully updated attendance for {updated_count} registration(s)",
+            status_code=status.HTTP_200_OK,
+        )
