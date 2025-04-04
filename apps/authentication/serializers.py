@@ -714,7 +714,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         }
 
         organization_data = {
-            "_organizer_type": validated_data.pop("organizer_type", ""),
+            "_organizer_type": validated_data.pop("organizer_type", None),
             "registration_number": validated_data.pop("registration_number", ""),
             "license_number": validated_data.pop("license_number", ""),
             "latitude": validated_data.pop("latitude", None),
