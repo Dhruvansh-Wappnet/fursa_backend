@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import os
+from datetime import datetime
+from io import BytesIO
+
+import openpyxl
 from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
 from rest_framework import status
-from rest_framework import status as rest_status
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
@@ -46,7 +53,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
 
     serializer_class = LearnServeOpportunitySerializer
     queryset = LearnServeOpportunity.objects.all()
-    permission_classes = [permissions.AllowAny]  # Allow non-authenticated access by default
+    permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
         """
@@ -196,7 +203,7 @@ class ListOpportunities(APIView):
             else:
                 return CustomResponse(
                     message=f"Invalid status value: {status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
-                    status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
         paginator = self.pagination_class()
@@ -213,7 +220,7 @@ class ListOpportunities(APIView):
             return CustomResponse(
                 data=serializer.data,
                 message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
-                status_code=rest_status.HTTP_200_OK,
+                status_code=status.HTTP_200_OK,
             )
 
 
@@ -234,7 +241,7 @@ class GetOpportunityDetails(APIView):
                 if not user_id:
                     return CustomResponse(
                         message="This is a private opportunity. User ID is required.",
-                        status_code=rest_status.HTTP_403_FORBIDDEN,
+                        status_code=status.HTTP_403_FORBIDDEN,
                         errors={
                             "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=login_required"
                         },
@@ -247,7 +254,7 @@ class GetOpportunityDetails(APIView):
                     return CustomResponse(
                         data=serializer.data,
                         message="Opportunity details retrieved successfully",
-                        status_code=rest_status.HTTP_200_OK,
+                        status_code=status.HTTP_200_OK,
                     )
 
                 registered_opportunities = request.session.get("registered_opportunities", [])
@@ -258,7 +265,7 @@ class GetOpportunityDetails(APIView):
                     return CustomResponse(
                         data=serializer.data,
                         message="Opportunity details retrieved successfully",
-                        status_code=rest_status.HTTP_200_OK,
+                        status_code=status.HTTP_200_OK,
                     )
 
                 token = request.query_params.get("token")
@@ -271,12 +278,12 @@ class GetOpportunityDetails(APIView):
                     return CustomResponse(
                         data=serializer.data,
                         message="Opportunity details retrieved successfully",
-                        status_code=rest_status.HTTP_200_OK,
+                        status_code=status.HTTP_200_OK,
                     )
 
                 return CustomResponse(
                     message="You are not authorized to view this private opportunity.",
-                    status_code=rest_status.HTTP_403_FORBIDDEN,
+                    status_code=status.HTTP_403_FORBIDDEN,
                     errors={
                         "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=unauthorized"
                     },
@@ -288,12 +295,12 @@ class GetOpportunityDetails(APIView):
             return CustomResponse(
                 data=serializer.data,
                 message="Opportunity details retrieved successfully",
-                status_code=rest_status.HTTP_200_OK,
+                status_code=status.HTTP_200_OK,
             )
 
         except VolunteerOpportunity.DoesNotExist:
             return CustomResponse(
-                message="Opportunity not found", status_code=rest_status.HTTP_404_NOT_FOUND
+                message="Opportunity not found", status_code=status.HTTP_404_NOT_FOUND
             )
 
 
@@ -314,7 +321,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Opportunity created successfully",
-            status_code=rest_status.HTTP_201_CREATED,
+            status_code=status.HTTP_201_CREATED,
         )
 
     def update(self, request, *args, **kwargs):
@@ -328,7 +335,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Opportunity updated successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def destroy(self, request, *args, **kwargs):
@@ -336,7 +343,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         self.perform_destroy(instance)
         return CustomResponse(
             message="Opportunity deleted successfully",
-            status_code=rest_status.HTTP_204_NO_CONTENT,
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
 
@@ -370,7 +377,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Role created successfully",
-            status_code=rest_status.HTTP_201_CREATED,
+            status_code=status.HTTP_201_CREATED,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -379,7 +386,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Role retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def update(self, request, *args, **kwargs):
@@ -397,7 +404,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Role updated successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def perform_update(self, serializer):
@@ -414,7 +421,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         instance.save()
         return CustomResponse(
             message="Role soft deleted successfully",
-            status_code=rest_status.HTTP_204_NO_CONTENT,
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
     def list(self, request, *args, **kwargs):
@@ -430,7 +437,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Roles retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
 
@@ -438,7 +445,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRegistrationSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRegistration.objects.filter(is_deleted=False)
-    # Add pagination class
     pagination_class = CustomPagination
 
     def get_queryset(self):
@@ -448,6 +454,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         opportunity_id = self.request.query_params.get("opportunity_id")
         if opportunity_id:
             queryset = queryset.filter(opportunity_id=opportunity_id)
+
+        # Existing filters for role and team names
         role_name_en = self.request.query_params.get("role_name_en")
         role_name_ar = self.request.query_params.get("role_name_ar")
         team_name_en = self.request.query_params.get("team_name_en")
@@ -460,6 +468,17 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(assignments__team__team_name_en__icontains=team_name_en)
         if team_name_ar:
             queryset = queryset.filter(assignments__team__team_name_ar__icontains=team_name_ar)
+
+        # Search filters for email and name
+        email = self.request.query_params.get("email")
+        name = self.request.query_params.get("name")
+        if email:
+            queryset = queryset.filter(user__email__icontains=email)
+        if name:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=name) | Q(user__last_name__icontains=name)
+            )
+
         return queryset.distinct()
 
     def create(self, request, *args, **kwargs):
@@ -470,7 +489,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         if not opportunity_id:
             return CustomResponse(
                 message="Opportunity ID is required to register.",
-                status_code=rest_status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
@@ -478,7 +497,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         except VolunteerOpportunity.DoesNotExist:
             return CustomResponse(
                 message=f"Opportunity with ID {opportunity_id} does not exist.",
-                status_code=rest_status.HTTP_404_NOT_FOUND,
+                status_code=status.HTTP_404_NOT_FOUND,
             )
 
         # Validate role if provided
@@ -489,7 +508,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if role.opportunity != opportunity:
                     return CustomResponse(
                         message=f"Role with ID {role_id} does not belong to opportunity with ID {opportunity_id}.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
                 assigned_users_for_role = VolunteerOpportunityAssignment.objects.filter(
                     registration__opportunity=opportunity, role=role, is_deleted=False
@@ -497,12 +516,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if assigned_users_for_role >= role.participants_needed:
                     return CustomResponse(
                         message=f"The role with ID {role_id} has no remaining slots available.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
             except VolunteerOpportunityRole.DoesNotExist:
                 return CustomResponse(
                     message=f"Role with ID {role_id} does not exist.",
-                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                    status_code=status.HTTP_404_NOT_FOUND,
                 )
 
         # Validate team if provided
@@ -513,12 +532,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if team.opportunity != opportunity:
                     return CustomResponse(
                         message=f"Team with ID {team_id} does not belong to opportunity with ID {opportunity_id}.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
             except VolunteerOpportunityTeam.DoesNotExist:
                 return CustomResponse(
                     message=f"Team with ID {team_id} does not exist.",
-                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                    status_code=status.HTTP_404_NOT_FOUND,
                 )
 
         # Create registration
@@ -548,7 +567,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 "remaining_slots": remaining_slots,
             },
             message="Successfully registered for the opportunity.",
-            status_code=rest_status.HTTP_201_CREATED,
+            status_code=status.HTTP_201_CREATED,
         )
 
     @action(detail=False, methods=["patch"], url_path="")
@@ -560,7 +579,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         if not registration_id:
             return CustomResponse(
                 message="Registration ID is required to update an assignment.",
-                status_code=rest_status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
@@ -571,12 +590,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             if opportunity.created_by != request.user:
                 return CustomResponse(
                     message="You can only update assignments for opportunities you created.",
-                    status_code=rest_status.HTTP_403_FORBIDDEN,
+                    status_code=status.HTTP_403_FORBIDDEN,
                 )
         except VolunteerOpportunityRegistration.DoesNotExist:
             return CustomResponse(
                 message=f"Registration with ID {registration_id} does not exist or has been deleted.",
-                status_code=rest_status.HTTP_404_NOT_FOUND,
+                status_code=status.HTTP_404_NOT_FOUND,
             )
 
         # Validate role if provided
@@ -587,7 +606,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if role.opportunity != opportunity:
                     return CustomResponse(
                         message=f"Role with ID {role_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
                 assigned_users_for_role = VolunteerOpportunityAssignment.objects.filter(
                     registration__opportunity=opportunity, role=role, is_deleted=False
@@ -595,12 +614,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if assigned_users_for_role >= role.participants_needed:
                     return CustomResponse(
                         message=f"The role with ID {role_id} has no remaining slots available.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
             except VolunteerOpportunityRole.DoesNotExist:
                 return CustomResponse(
                     message=f"Role with ID {role_id} does not exist.",
-                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                    status_code=status.HTTP_404_NOT_FOUND,
                 )
 
         # Validate team if provided
@@ -611,12 +630,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if team.opportunity != opportunity:
                     return CustomResponse(
                         message=f"Team with ID {team_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
-                        status_code=rest_status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_400_BAD_REQUEST,
                     )
             except VolunteerOpportunityTeam.DoesNotExist:
                 return CustomResponse(
                     message=f"Team with ID {team_id} does not exist.",
-                    status_code=rest_status.HTTP_404_NOT_FOUND,
+                    status_code=status.HTTP_404_NOT_FOUND,
                 )
 
         # Update or create assignment
@@ -636,9 +655,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             message="Assignment updated successfully"
             if not created
             else "Assignment created successfully",
-            status_code=rest_status.HTTP_200_OK
-            if not created
-            else rest_status.HTTP_201_CREATED,
+            status_code=status.HTTP_200_OK if not created else status.HTTP_201_CREATED,
         )
 
     def perform_create(self, serializer):
@@ -647,49 +664,146 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     def list(self, request, *args, **kwargs):
         user = request.user
         opportunity_id = self.request.query_params.get("opportunity_id")
+        download = (
+            self.request.query_params.get("download", "false").lower() == "true"
+        )  # Check for download flag
+
         if not opportunity_id:
             return CustomResponse(
                 message="Opportunity ID is required to list registrations.",
-                status_code=rest_status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
+
+        # Get the filtered queryset with all applied filters
         queryset = self.filter_queryset(self.get_queryset())
         if not queryset.exists():
-            return CustomResponse(
-                message=f"No registrations found for opportunity with ID {opportunity_id} or the opportunity does not exist.",
-                status_code=rest_status.HTTP_404_NOT_FOUND,
-            )
+            if not download:
+                return CustomResponse(
+                    data=[],
+                    message="No registrations found for this opportunity.",
+                    status_code=status.HTTP_200_OK,
+                    meta={
+                        "pagination": {
+                            "page": 1,
+                            "limit": self.paginator.get_page_size(request),
+                            "total": 0,
+                            "total_pages": 1,
+                        },
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+            else:
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Validate ownership
         first_registration = queryset.first()
         if not hasattr(first_registration.opportunity, "created_by"):
             return CustomResponse(
                 message="Unable to verify opportunity ownership due to an internal error.",
-                status_code=rest_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         if first_registration.opportunity.created_by != user:
             return CustomResponse(
                 message="You do not have permission to view registrations for this opportunity.",
-                status_code=rest_status.HTTP_403_FORBIDDEN,
+                status_code=status.HTTP_403_FORBIDDEN,
             )
 
-        # Apply pagination
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+        if download:
+            try:
+                # Generate Excel file using the filtered queryset
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Volunteers"
 
-        # Fallback for when pagination is not applied
-        serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message="Registrations retrieved successfully.",
-            status_code=rest_status.HTTP_200_OK,
-        )
+                # Define headers for the Excel file
+                headers = ["Volunteer Name", "Email", "Team", "Role"]
+                worksheet.append(headers)
+
+                # Set column widths for readability
+                column_widths = {"A": 20, "B": 30, "C": 25, "D": 25}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    team_name = (
+                        registration.assignments.team.team_name_en
+                        if registration.assignments and registration.assignments.team
+                        else "Not Assigned"
+                    )
+                    role_name = (
+                        registration.assignments.role.role_name_en
+                        if registration.assignments and registration.assignments.role
+                        else "Not Assigned"
+                    )
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        registration.user.email,
+                        team_name,
+                        role_name,
+                    ]
+                    worksheet.append(row)
+
+                # Save the workbook to a buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Define file path and name
+                filename = "List of Registered Volunteers.xlsx"
+                # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "volunteer_opportunity_sheets",
+                    str(opportunity_id),
+                    filename,
+                )
+                # Save to storage (e.g., S3/MinIO)
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Default list response with pagination
+        try:
+            self.paginator.queryset = queryset
+            page = self.paginate_queryset(queryset)
+        except Exception:
+            page = []
+            serializer = self.get_serializer(page, many=True)
+            return CustomResponse(
+                data=serializer.data,
+                message="Registrations retrieved successfully.",
+                status_code=status.HTTP_200_OK,
+                meta={
+                    "pagination": {
+                        "page": 1,
+                        "limit": self.paginator.get_page_size(request),
+                        "total": queryset.count(),
+                        "total_pages": 1,
+                    },
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+
+        serializer = self.get_serializer(page, many=True)
+        return self.get_paginated_response(serializer.data)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         if instance.user != request.user:
             return CustomResponse(
                 message="You can only delete your own registrations.",
-                status_code=rest_status.HTTP_403_FORBIDDEN,
+                status_code=status.HTTP_403_FORBIDDEN,
             )
         instance.is_deleted = True
         instance.deleted_at = timezone.now()
@@ -705,7 +819,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             assignment.save()
         return CustomResponse(
             message="Registration and associated assignment soft deleted successfully.",
-            status_code=rest_status.HTTP_204_NO_CONTENT,
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
 
@@ -755,7 +869,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Team created successfully",
-            status_code=rest_status.HTTP_201_CREATED,
+            status_code=status.HTTP_201_CREATED,
         )
 
     def perform_create(self, serializer):
@@ -779,7 +893,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Teams retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -812,7 +926,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Team retrieved successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def update(self, request, *args, **kwargs):
@@ -850,7 +964,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Team updated successfully",
-            status_code=rest_status.HTTP_200_OK,
+            status_code=status.HTTP_200_OK,
         )
 
     def perform_update(self, serializer):
@@ -881,7 +995,7 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         instance.save()
         return CustomResponse(
             message="Team soft deleted successfully",
-            status_code=rest_status.HTTP_204_NO_CONTENT,
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
 
@@ -902,7 +1016,7 @@ class ListAllOpportunities(APIView):
             return CustomResponse(
                 message="You have not created any opportunities yet.",
                 data=[],
-                status_code=rest_status.HTTP_200_OK,
+                status_code=status.HTTP_200_OK,
             )
 
         # Apply Date Range Filter
@@ -936,18 +1050,20 @@ class ListAllOpportunities(APIView):
             ).distinct()
 
         # Apply Opportunity Status Filter (using opportunity_status)
-        status = request.query_params.get("opportunity_status")
-        if status:
+        opportunity_status = request.query_params.get("opportunity_status")
+        if opportunity_status:
             # Validate the status value
             valid_statuses = [choice[0] for choice in OpportunityStatusChoices.choices]
-            if status not in valid_statuses:
+            if opportunity_status not in valid_statuses:
                 return CustomResponse(
                     message=f"Invalid opportunity_status value: {status}. Valid options are: {', '.join(valid_statuses)}",
-                    status_code=rest_status.HTTP_400_BAD_REQUEST,
+                    status_code=status.HTTP_400_BAD_REQUEST,
                 )
-            volunteer_opportunities = volunteer_opportunities.filter(opportunity_status=status)
+            volunteer_opportunities = volunteer_opportunities.filter(
+                opportunity_status=opportunity_status
+            )
             learn_serve_opportunities = learn_serve_opportunities.filter(
-                opportunity_status=status
+                opportunity_status=opportunity_status
             )
 
         # Combine both querysets into a list for serialization
@@ -995,7 +1111,7 @@ class ListAllOpportunities(APIView):
             return CustomResponse(
                 data=serialized_data,
                 message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
-                status_code=rest_status.HTTP_200_OK,
+                status_code=status.HTTP_200_OK,
             )
 
 
@@ -1138,7 +1254,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        registration = serializer.save() #noqa
+        registration = serializer.save()  # noqa
 
         opportunity = serializer.validated_data["opportunity"]
         remaining_slots = self._get_remaining_slots(opportunity)
@@ -1179,9 +1295,92 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
         return queryset
 
     def list(self, request, *args, **kwargs):
+        # Check for download flag
+        download = self.request.query_params.get("download", "false").lower() == "true"
+        opportunity_id = self.kwargs.get("opportunity_id")
+        # Get the filtered queryset
         queryset = self.filter_queryset(self.get_queryset())
-        page = self.paginate_queryset(queryset)
 
+        if download:
+            if not opportunity_id:
+                return CustomResponse(
+                    message="Opportunity ID is required to download registrations.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if not queryset.exists():
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                # Determine opportunity type (assuming this is a LearnServe viewset)
+                opportunity = LearnServeOpportunity.objects.get(id=opportunity_id)
+                if opportunity.created_by != request.user:
+                    return CustomResponse(
+                        message="You are not authorized to download this data.",
+                        status_code=status.HTTP_403_FORBIDDEN,
+                    )
+
+                # Generate Excel file
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Volunteers"
+
+                # Define headers for learn_serve
+                headers = ["Volunteer Name", "Attendance"]
+                worksheet.append(headers)
+
+                # Set column widths
+                column_widths = {"A": 20, "B": 15}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        "Attended" if registration.is_attended else "Not Attended",
+                    ]
+                    worksheet.append(row)
+
+                # Save to BytesIO buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Updated lines start here
+                # Generate the filename
+                filename = "List of Registered Volunteers.xlsx"
+                # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "learn_serve_opportunity_sheets",
+                    str(opportunity_id),
+                    filename,
+                )
+                # Updated lines end here
+
+                # Save to storage (e.g., S3/MinIO)
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except LearnServeOpportunity.DoesNotExist:
+                return CustomResponse(
+                    message=f"Learn Serve Opportunity with ID {opportunity_id} not found.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Default list response with pagination
+        page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
             return self.get_paginated_response(serializer.data)
@@ -1211,7 +1410,7 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        opportunity_id = self.kwargs.get("opportunity_id") #noqa
+        opportunity_id = self.kwargs.get("opportunity_id")  # noqa
         mark_all = serializer.validated_data.get("mark_all")
         registration_ids = serializer.validated_data.get("registration_ids")
         is_attended = serializer.validated_data["is_attended"]

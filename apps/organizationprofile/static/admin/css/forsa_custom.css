@@ -11,7 +11,7 @@
     --forsa-extra-light: #ffffff;
     /* Background shade */
     --forsa-white: #FFFFFF;
-    --forsa-bg: #020421;
+    --forsa-bg: #f7f7f7;
 }
 
 /* Body Text Color (Matching Header Background #29246D) */
@@ -116,6 +116,55 @@ body {
 .nav-sidebar .nav-item>.nav-link.active {
     background-color: var(--forsa-bg) !important;
     color: var(--forsa-white) !important;
+}
+
+a.nav-link.active .nav-icon{
+    color: #29246d;
+}
+
+a.nav-link.active p {
+    color: #29246d;
+}
+
+.fa-table-cells-large:before, .fa-th-large:before{
+    content: "\f015"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(3) .fa-circle:before {
+    content: "\f0ce"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(5) .fa-circle:before {
+    content: "\f059"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(7) .fa-circle:before {
+    content: "\f0e8"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(9) .fa-circle:before {
+    content: "\f4c6"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(11) .fa-circle:before {
+    content: "\f509"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(12) .fa-circle:before {
+    content: "\f0c0"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
+}
+.nav-item:nth-of-type(14) .fa-circle:before {
+    content: "\f4c0"; /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
+    font-weight: 900; /* Use solid icons */
 }
 
 /* Buttons */

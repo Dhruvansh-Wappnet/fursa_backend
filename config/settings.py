@@ -220,6 +220,22 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
         "schedule": crontab(minute="*/5"),
     },
+    "update-opportunity-status": {
+        "task": "apps.opportunity.tasks.update_opportunity_status",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    "send-three-day-reminder": {
+        "task": "apps.opportunity.tasks.send_three_day_reminder",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    "send-day-of-notification": {
+        "task": "apps.opportunity.tasks.send_day_of_notification",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    "send-completion-notification": {
+        "task": "apps.opportunity.tasks.send_completion_notification",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
 }
 
 
