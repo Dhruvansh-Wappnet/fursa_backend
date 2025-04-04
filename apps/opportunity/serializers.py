@@ -1108,13 +1108,15 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
-    user_name = serializers.CharField(source="user.username", read_only=True)
+    # user_first_name = serializers.CharField(source="user.first_name", read_only=True)
+    # user_last_name = serializers.CharField(source="user.last_name", read_only=True)
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_contact_number = serializers.CharField(
         source="user.contact_number", read_only=True, allow_null=True
     )
     team = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
+    full_name = serializers.SerializerMethodField()
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -1124,7 +1126,9 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            "user_name",
+            # "user_first_name",
+            # "user_last_name",
+            "full_name",
             "user_email",
             "user_contact_number",
             "team",
@@ -1135,12 +1139,17 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            "user_name",
+            # "user_first_name",
+            # "user_last_name",
+            "full_name",
             "user_email",
             "user_contact_number",
             "team",
             "role",
         ]
+
+    def get_full_name(self, obj):
+        return obj.user.get_full_name() if obj.user else None
 
     def get_team(self, obj):
         assignment = getattr(obj, "assignments", None)
@@ -1739,7 +1748,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     ):
                         # Find overlapping days
                         overlap_start = max(new_start_date, existing_start_date)
-                        overlap_end = min(new_end_date, existing_end_date) #noqa
+                        overlap_end = min(new_end_date, existing_end_date)  # noqa
 
                         # Check if times overlap
                         if (
