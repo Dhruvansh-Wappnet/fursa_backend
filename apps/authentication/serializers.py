@@ -26,21 +26,11 @@ from apps.volunteerprofile.models import VolunteerProfile
 
 
 class UserSerializer(serializers.ModelSerializer):
-    # Accept profile_pic in the request and include its absolute URL in the response.
     profile_pic = serializers.ImageField(required=False)
-    # Include is_social_login from the CustomUser model (read-only)
     is_social_login = serializers.BooleanField(read_only=True)
-
-    # Write-only field to optionally accept volunteer's is_verified status
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
-    # Read-only field to output volunteer profile's is_verified status in the response
     is_verified = serializers.SerializerMethodField(read_only=True)
-
-    # Extra fields for volunteer details (write_only)
-    user_type = serializers.ChoiceField(
-        choices=UserType.choices,
-        required=False,
-    )
+    user_type = serializers.ChoiceField(choices=UserType.choices, required=False)
     nickname = serializers.CharField(required=False, write_only=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
@@ -48,10 +38,7 @@ class UserSerializer(serializers.ModelSerializer):
         required=False,
     )
     gender_display = serializers.SerializerMethodField()
-
     organization_id = serializers.IntegerField(write_only=True, required=False)
-
-    # Extra fields for organizer details (write_only)
     organizer_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
         write_only=True,
@@ -65,6 +52,10 @@ class UserSerializer(serializers.ModelSerializer):
     )
     latitude = serializers.FloatField(required=False)
     longitude = serializers.FloatField(required=False)
+    # Added country_code and replaced dob with birth_year
+    country_code = serializers.CharField(max_length=5, required=False)
+    birth_year = serializers.IntegerField(required=False)
+    nationality = serializers.CharField(required=False)  # Add nationality field
 
     class Meta:
         model = User
@@ -72,10 +63,11 @@ class UserSerializer(serializers.ModelSerializer):
             "id",
             "first_name",
             "last_name",
-            "dob",
+            "birth_year",  # Replaced dob
             "email",
             "password",
             "phone_number",
+            "country_code",  # Added
             "profile_pic",
             "is_social_login",
             "is_verified",
@@ -92,15 +84,18 @@ class UserSerializer(serializers.ModelSerializer):
             "documents",
             "latitude",
             "longitude",
+            "nationality",  # Add nationality
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
             "first_name": {"required": False},
             "last_name": {"required": False},
-            "dob": {"required": False},
+            "birth_year": {"required": False},  # Updated from dob
             "email": {"required": False},
             "phone_number": {"required": False},
+            "country_code": {"required": False},  # Added
             "profile_pic": {"required": False},
+            "nationality": {"required": False},  # Add nationality
         }
 
     def get_gender_display(self, obj):
@@ -126,16 +121,14 @@ class UserSerializer(serializers.ModelSerializer):
                     else instance.profile_pic.url
                 )
             elif instance.social_profile_pic_url:
-                ret["profile_pic"] = instance.social_profile_pic_url  # Use social profile URL
+                ret["profile_pic"] = instance.social_profile_pic_url
         else:
-            # For normal login, always return profile_pic if available
             if instance.profile_pic:
                 ret["profile_pic"] = (
                     request.build_absolute_uri(instance.profile_pic.url)
                     if request
                     else instance.profile_pic.url
                 )
-        # Only include is_verified for volunteer users
         if instance.user_type != UserType.VOLUNTEERS:
             ret.pop("is_verified", None)
         return ret
@@ -147,14 +140,11 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, attrs):
-        # Check for duplicate email and generate a unique username if email is provided.
         email = attrs.get("email")
         if not email:
             raise ValidationError("Email is required")
-
         if email and User.objects.filter(email=email).exists():
             raise ValidationError(f"User already exists with the email '{email}'")
-
         if email:
             username = email.split("@")[0]
             rand_digit = ""
@@ -165,11 +155,9 @@ class UserSerializer(serializers.ModelSerializer):
                     break
                 rand_digit = str(random.randint(100, 999))
             attrs["username"] = username
-
         return super().validate(attrs)
 
     def create(self, validated_data):
-        # Extract custom fields from validated_data.
         user_type = validated_data.pop("user_type", None)
         nickname = validated_data.pop("nickname", None)
         gender = validated_data.pop("gender", None)
@@ -180,16 +168,21 @@ class UserSerializer(serializers.ModelSerializer):
         registration_number = validated_data.pop("registration_number", None)
         license_number = validated_data.pop("license_number", None)
         documents = validated_data.pop("documents", [])
-        # Pop volunteer_is_verified if provided; default to False if not.
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
+        # Extract new fields
+        birth_year = validated_data.pop("birth_year", None)
+        country_code = validated_data.pop("country_code", None)
+        nationality = validated_data.pop("nationality", None)  # Extract nationality
         validated_data["is_active"] = False
 
-        # Create the user instance.
         user = User.objects.create_user(**validated_data, user_type=user_type)
         user.manual_id = generate_manual_id()
+        # Set new fields
+        user.birth_year = birth_year
+        user.country_code = country_code
+        user.nationality = nationality  # Set nationality
         user.save()
 
-        # Create associated profiles based on the user_type.
         if user_type == UserType.VOLUNTEERS:
             VolunteerProfile.objects.create(
                 user=user,
@@ -208,31 +201,19 @@ class UserSerializer(serializers.ModelSerializer):
                 latitude=latitude,
                 longitude=longitude,
             )
-            # Create OrganizerDocument instances if documents are provided.
             for document in documents:
                 OrganizationDocument.objects.create(
                     organizer_profile=organizer_profile, document=document
                 )
 
         send_account_activate_mail(user)
-
         return user
 
 
 class BaseEmailSerializer(serializers.Serializer):
-    """
-    Base serializer for handling email validation.
-    Used as a parent class for serializers that require email validation.
-    """
-
     email = serializers.EmailField(required=True)
 
     def validate(self, attrs):
-        """
-        Validate the email and check if the user exists and is active.
-
-        - If the user is inactive, sends an account activation email.
-        """
         email = attrs.get("email")
         user = User.objects.filter(email=email).last()
         if not user:
@@ -250,54 +231,26 @@ class BaseEmailSerializer(serializers.Serializer):
 
 
 class LoginSerializer(BaseEmailSerializer):
-    """
-    Serializer for handling user login.
-    Validates user credentials and authenticates the user.
-    """
-
     password = serializers.CharField(required=True)
 
     def validate(self, attrs):
-        """
-        Validate user credentials and handle the login process.
-
-        - Authenticates the user.
-        - If authentication fails, raises an error.
-        """
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
         password = attrs.get("password")
-
-        # if user.user_type == UserType.VOLUNTEERS:
-        #     if not user.volunteer_profile.is_verified:
-        #         raise ValidationError("User is not verified.")
-
-        # Check if the user signed up via social login
         if user.is_social_login:
             raise ValidationError(
                 "This account was created using a social login. "
                 "Please log in using your social account."
             )
-
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
-
         if not user:
             raise ValidationError("Invalid password.")
-
         return attrs
 
 
 class ForgotPasswordSerializer(BaseEmailSerializer):
-    """
-    Serializer for handling the forgot password process.
-    Sends a forgot password email to the user.
-    """
-
     def validate(self, attrs):
-        """
-        Validate the email and send a forgot password email.
-        """
         attrs = super().validate(attrs)
         user = attrs.pop("user")
         if user.is_social_login:
@@ -307,92 +260,58 @@ class ForgotPasswordSerializer(BaseEmailSerializer):
 
 
 class ChangePasswordSerializer(BaseEmailSerializer):
-    """
-    Serializer for handling password change requests.
-    Validates the token or OTP and resets the user's password.
-    """
-
     token = serializers.CharField(required=False)
     password = serializers.CharField(required=True)
     old_password = serializers.CharField(required=False)
 
     def validate(self, attrs):
-        """
-        Validate the token or OTP and reset the user's password.
-        - Checks if the token or OTP is valid and not expired.
-        - Marks the token or OTP as used after a successful password reset.
-        """
         attrs = super().validate(attrs)
         token = attrs.get("token")
         password = attrs.get("password")
         old_password = attrs.get("old_password")
         if not old_password and not password:
             raise serializers.ValidationError("Invalid params")
-
         user: User = attrs.get("user")
         if user.is_social_login:
             raise ValidationError("Password reset is not allowed for social media accounts.")
-
         if old_password:
             if user.check_password(old_password):
                 user.set_password(password)
                 user.save()
                 return attrs
-
         instance = TokenVerification.objects.filter(
             user=user,
             token=token,
             verification_type=vt.FORGOT_PASSWORD,
             is_used=False,
         ).first()
-
         if token:
             if not instance or instance.is_expired():
                 raise ValidationError("Token is expired, please try again")
-
-            # Mark the OTP or token as used
             instance.is_used = True
             instance.save()
-
-        # Update user's password
         user.password_length = len(password)
         user.set_password(password)
         user.save()
-
         return attrs
 
 
 class VerifyAccountOTPSerializer(serializers.Serializer):
-    """
-    Serializer for handling OTP verification during account activation.
-    Validates the OTP provided by the user.
-    """
-
     email = serializers.EmailField(required=True)
     verify_type = serializers.CharField(required=True)
     otp = serializers.CharField(max_length=6, required=True)
-
-    # attribute to hold the token value for the forgot password
     token: str = ""
     user_id: int
 
     def validate(self, attrs):
-        """
-        Validate the OTP provided by the user.
-
-        - Checks if the OTP is valid and not expired.
-        - Marks the OTP as used after successful verification.
-        """
         attrs = super().validate(attrs)
         email = attrs.get("email")
         verify_type = attrs.get("verify_type")
         otp = attrs.get("otp")
-
         user = User.objects.filter(email=email).last()
         self.user_id = user.id
         if not user:
             raise ValidationError(f"User with email '{email}' does not exist")
-
         otp_db = OTPVerification.objects.filter(
             otp=otp,
             user=user,
@@ -400,25 +319,18 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
                 vt.ACCOUNT_ACTIVATION if verify_type == "register" else vt.FORGOT_PASSWORD
             ),
         ).last()
-
         if not otp_db:
             raise ValidationError("Invalid OTP provided")
-
         if otp_db.is_used:
             raise ValidationError("OTP is already used, please resend again.")
-
         if otp_db.is_expired():
             raise ValidationError(f"'{otp_db.otp}' OTP is expired, please try again")
-
-        # Mark the OTP as used
         otp_db.is_used = True
         otp_db.save()
-
         if verify_type == "register":
             self.verify_registraion_otp(user)
         else:
             self.verify_change_password_otp(user)
-
         return attrs
 
     def verify_change_password_otp(self, user):
@@ -430,8 +342,6 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     def verify_registraion_otp(self, user):
         user.is_active = True
         user.save()
-
-        # Delete existing token and generate a new one
         Token.objects.filter(user=user).delete()
         auth_token = Token.objects.create(user=user)
         self.token = auth_token.key
@@ -446,20 +356,14 @@ class ResendOtpSerializer(serializers.Serializer):
         email = attrs.get("email")
         resend_type = attrs.get("resend_type")
         user = User.objects.filter(email=email).first()
-
         if not user:
             raise ValidationError(
-                {
-                    "status": False,
-                    "message": f"User with email '{email}' does not exist",
-                }
+                {"status": False, "message": f"User with email '{email}' does not exist"}
             )
-
         if resend_type == "register":
             self.resend_otp_for_registration(user)
         else:
             self.resend_otp_for_password(user)
-
         return attrs
 
     def resend_otp_for_password(self, user):
@@ -468,15 +372,17 @@ class ResendOtpSerializer(serializers.Serializer):
     def resend_otp_for_registration(self, user):
         if user.is_active:
             raise ValidationError({"status": False, "message": "User is already active."})
-
         send_account_activate_mail(user)
 
 
 class AccountInfoSerializer(serializers.ModelSerializer):
-    # This field is computed using CustomUser.get_full_name()
     full_name = serializers.SerializerMethodField(read_only=True)
     profile_pic = serializers.ImageField(allow_empty_file=True, required=False)
     email = serializers.EmailField(required=False)
+    # Added country_code and replaced dob with birth_year
+    country_code = serializers.CharField(required=False)
+    birth_year = serializers.IntegerField(required=False)
+    nationality = serializers.CharField(required=False)  # Add nationality field
 
     class Meta:
         model = User
@@ -488,30 +394,29 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "full_name",
             "email",
             "phone_number",
+            "country_code",  # Added
+            "birth_year",  # Replaced dob
             "password",
             "manual_id",
             "user_type",
             "password_length",
+            "nationality",  # Add nationality
         ]
         extra_kwargs = {
-            # Mark these fields as read-only to prevent editing.
             "password": {"read_only": True},
             "manual_id": {"read_only": True},
             "user_type": {"read_only": True},
+            "birth_year": {"required": False},  # Added
+            "country_code": {"required": False},  # Added
+            "nationality": {"required": False},  # Add nationality
         }
 
     def get_full_name(self, obj):
         return obj.get_full_name()
 
     def to_representation(self, instance):
-        """Override to customize the profile_pic field in the response."""
-        # Get the default representation
         representation = super().to_representation(instance)
-
-        # Get the request from context
         request = self.context.get("request")
-
-        # Customize profile_pic based on your get_profile_pic logic
         if instance.is_social_login:
             if instance.profile_pic:
                 representation["profile_pic"] = (
@@ -532,21 +437,16 @@ class AccountInfoSerializer(serializers.ModelSerializer):
                 )
             else:
                 representation["profile_pic"] = None
-
         return representation
 
 
 class SocialAuthSerializer(serializers.ModelSerializer):
-    email = serializers.EmailField(validators=[])  # Remove unique validator for email
+    email = serializers.EmailField(validators=[])
     is_new_user = serializers.SerializerMethodField(read_only=True)
     manual_id = serializers.CharField(read_only=True)
     organization_id = serializers.IntegerField(write_only=True, required=False)
-    # Write-only field to optionally accept volunteer's is_verified status
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
-    # Read-only field to output volunteer profile's is_verified status in the response
     is_verified = serializers.SerializerMethodField(read_only=True)
-
-    # New optional fields for volunteers
     nickname = serializers.CharField(required=False, allow_blank=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
@@ -554,28 +454,26 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         required=False,
     )
     gender_display = serializers.SerializerMethodField()
-
-    dob = serializers.DateField(required=False, allow_null=True)
+    # Replaced dob with birth_year
+    birth_year = serializers.IntegerField(required=False, allow_null=True)
     phone_number = serializers.CharField(required=False, allow_blank=True)
-
-    # New optional fields for organizations
+    # Added country_code
+    country_code = serializers.CharField(max_length=5, required=False, allow_blank=True)
     organizer_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
         write_only=True,
         required=False,
     )
     organizer_type_display = serializers.SerializerMethodField()
-
     registration_number = serializers.CharField(required=False, allow_blank=True)
     license_number = serializers.CharField(required=False, allow_blank=True)
     documents = serializers.ListField(
         child=serializers.FileField(), required=False, write_only=True
     )
-
     social_profile_pic_url = serializers.URLField(required=False, allow_null=True)
-
     latitude = serializers.FloatField(required=False)
     longitude = serializers.FloatField(required=False)
+    nationality = serializers.CharField(required=False)  # Add nationality field
 
     class Meta:
         model = User
@@ -594,8 +492,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nickname",
             "gender",
             "gender_display",
-            "dob",
+            "birth_year",  # Replaced dob
             "phone_number",
+            "country_code",  # Added
             "organizer_type",
             "organizer_type_display",
             "registration_number",
@@ -605,32 +504,31 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "is_verified",
             "latitude",
             "longitude",
+            "nationality",  # Add nationality
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
             "social_media_id": {"required": False},
             "social_media_provider": {"required": True},
             "user_type": {"required": False, "allow_null": True},
+            "birth_year": {"required": False},  # Updated
+            "country_code": {"required": False},  # Added
+            "nationality": {"required": False},  # Add nationality
         }
 
     def get_gender_display(self, obj):
-        """Return the serialized gender details from VolunteerProfile."""
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile._gender:
             return MasterChoiceSerializer(obj.volunteer_profile._gender).data
         return None
 
     def get_organizer_type_display(self, obj):
-        """Return the serialized `_organizer_type` details from OrganizationProfile."""
         if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
             return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
         return None
 
     def to_representation(self, instance):
-        """Override to include absolute URL for profile_pic
-        and conditionally include profile details."""
         ret = super().to_representation(instance)
         request = self.context.get("request")
-
         if instance.is_social_login:
             if instance.profile_pic:
                 ret["profile_pic"] = (
@@ -639,17 +537,14 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                     else instance.profile_pic.url
                 )
             elif instance.social_profile_pic_url:
-                ret["profile_pic"] = instance.social_profile_pic_url  # Use social profile URL
+                ret["profile_pic"] = instance.social_profile_pic_url
         else:
-            # For normal login, always return profile_pic if available
             if instance.profile_pic:
                 ret["profile_pic"] = (
                     request.build_absolute_uri(instance.profile_pic.url)
                     if request
                     else instance.profile_pic.url
                 )
-
-        # Include additional details based on user type
         if instance.user_type == UserType.VOLUNTEERS and hasattr(
             instance, "volunteer_profile"
         ):
@@ -668,12 +563,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 "id": instance.organizer_profile.id,
                 "organization_status": instance.organizer_profile.organization_status,
             }
-
         return ret
 
     def get_is_verified(self, obj):
-        """Return the is_verified flag from the volunteer profile
-        if the user is a volunteer."""
         if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
             return obj.volunteer_profile.is_verified
         return None
@@ -688,17 +580,13 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         return value.lower()
 
     def validate(self, data):
-        # For new users, make user_type required
         email = data.get("email")
         user_type = data.get("user_type")
-
-        # Check if user exists
         user = User.objects.filter(email=email).first()
         if not user and user_type is None:
             raise serializers.ValidationError(
                 {"user_type": "This field is required for new users."}
             )
-
         return data
 
     def create(self, validated_data):
@@ -707,12 +595,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)  # noqa
         organization_id = validated_data.pop("organization_id", None)
         profile_pic = validated_data.pop("social_profile_pic_url", None)
+        # Extract new fields
+        birth_year = validated_data.pop("birth_year", None)
+        country_code = validated_data.pop("country_code", None)
+        nationality = validated_data.pop("nationality", None)  # Extract nationality
 
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
             "_gender": validated_data.pop("gender", None),
         }
-
         organization_data = {
             "_organizer_type": validated_data.pop("organizer_type", None),
             "registration_number": validated_data.pop("registration_number", ""),
@@ -733,18 +624,14 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                         )
                     }
                 )
-
             if user.social_media_id != validated_data.get("social_media_id"):
                 raise serializers.ValidationError(
                     {
                         "social_media_id": (
-                            "This social media ID is already registered "
-                            "with another account."
+                            "This social media ID is already registered with another account."
                         )
                     }
                 )
-
-            # For existing users, don't validate user_type change if it's null
             if (
                 "user_type" in validated_data
                 and validated_data["user_type"] is not None
@@ -753,19 +640,18 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"user_type": "You cannot change your user type after registration."}
                 )
-            # Update existing user
             user.first_name = validated_data.get("first_name", user.first_name)
             user.last_name = validated_data.get("last_name", user.last_name)
             user.social_media_id = validated_data.get("social_media_id", user.social_media_id)
             user.social_media_provider = validated_data.get(
                 "social_media_provider", user.social_media_provider
             )
-            # user.user_type = validated_data.get("user_type", user.user_type)
-
-            if profile_pic:
-                if not user.profile_pic:
-                    user.social_profile_pic_url = profile_pic
-
+            if profile_pic and not user.profile_pic:
+                user.social_profile_pic_url = profile_pic
+            # Update new fields
+            user.birth_year = birth_year
+            user.country_code = country_code
+            user.nationality = nationality  # Set nationality
             user.last_login = now()
             user.save()
             user._is_new_user = False
@@ -777,16 +663,16 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             validated_data["username"] = username
             validated_data["is_social_login"] = True
             validated_data["last_login"] = now()
-
             user = User.objects.create_user(**validated_data)
             user._is_new_user = True
-
             if profile_pic:
                 user.social_profile_pic_url = profile_pic
-
+            # Set new fields
+            user.birth_year = birth_year
+            user.country_code = country_code
+            user.nationality = nationality  # Set nationality
             user.save()
 
-        # Create or update VolunteerProfile
         if user_type == UserType.VOLUNTEERS:
             volunteer_profile, created = VolunteerProfile.objects.get_or_create(user=user)
             for attr, value in volunteer_data.items():
@@ -794,15 +680,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             volunteer_profile.organization = organization_id
             volunteer_profile.is_public = True
             volunteer_profile.save()
-        # Create or update OrganizationProfile
         elif user_type == UserType.ORGANIZATIONS:
             org_profile, created = OrganizationProfile.objects.get_or_create(user=user)
             for attr, value in organization_data.items():
-                if attr != "documents":  # Skip documents field
+                if attr != "documents":
                     setattr(org_profile, attr, value)
             org_profile.save()
-
-            # Store organization documents
             if organization_data["documents"]:
                 OrganizationDocument.objects.bulk_create(
                     [
@@ -817,7 +700,6 @@ class CheckUserSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        """Check if the email exists in the database."""
         is_new_user = not User.objects.filter(email=value).exists()
         return {"email": value, "is_new_user": is_new_user}
 

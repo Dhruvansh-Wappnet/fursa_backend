@@ -303,6 +303,8 @@ class AccountInfoView(generics.RetrieveUpdateAPIView):
       - full_name (computed)
       - email
       - phone_number
+      - country_code
+      - birth_year
     Non-editable fields:
       - password
       - manual_id

@@ -26,6 +26,9 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     twitter_link = serializers.URLField(
         source="user.twitter_link", required=False, allow_null=True, allow_blank=True
     )
+    nationality = serializers.CharField(
+        source="user.nationality", required=False
+    )  # Add nationality
 
     socialMedia = serializers.SerializerMethodField()
     gender = serializers.PrimaryKeyRelatedField(
@@ -71,6 +74,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "user",  # For request (with ID & name)"
             "interests",  # For response (with ID & name)
             "interest_names",  # For request (only names)
+            "nationality",  # Add nationality
         ]
 
     def get_gender_display(self, obj):

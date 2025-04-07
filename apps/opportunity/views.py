@@ -33,6 +33,7 @@ from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
+from .serializers import calculate_age
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
@@ -540,7 +541,30 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-        # Create registration
+        # Calculate user's age from birth_year
+        user_age = calculate_age(request.user.birth_year)
+        if user_age is None:
+            return CustomResponse(
+                message="Please provide your birth year to check age eligibility.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Get the required age from the opportunity
+        required_age = opportunity.age
+        if required_age is None:
+            return CustomResponse(
+                message="Required age for this opportunity is not specified.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Check if user's age meets the required age
+        if user_age < required_age:
+            return CustomResponse(
+                message=f"User age ({user_age}) is below the required age ({required_age}) for this opportunity.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Age requirement met, proceed with registration
         serializer = self.get_serializer(
             data={"opportunity": opportunity_id}, context={"request": request}
         )
@@ -560,11 +584,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         ).count()
         remaining_slots = max(0, total_required - total_assigned)
         response_serializer = self.get_serializer(registration)
+
         return CustomResponse(
             data={
                 "registration": response_serializer.data,
                 "assignment_id": assignment.id if assignment else None,
                 "remaining_slots": remaining_slots,
+                "user_age": user_age,
+                "required_age": required_age,
+                "meets_age_requirement": True,  # Since we already validated, this is true
             },
             message="Successfully registered for the opportunity.",
             status_code=status.HTTP_201_CREATED,
@@ -754,14 +782,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
                 # Define file path and name
                 filename = "List of Registered Volunteers.xlsx"
-                # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
                 file_path = os.path.join(
                     settings.STORAGE_PATH,
                     "volunteer_opportunity_sheets",
                     str(opportunity_id),
                     filename,
                 )
-                # Save to storage (e.g., S3/MinIO)
                 default_storage.save(file_path, ContentFile(buffer.getvalue()))
                 download_url = default_storage.url(file_path)
 
@@ -1249,7 +1275,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
         total_registrations = LearnServeOpportunityRegistration.objects.filter(
             opportunity=opportunity
         ).count()
-        return opportunity.participants_needed - total_registrations
+        return max(0, opportunity.participants_needed - total_registrations)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -1259,12 +1285,19 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
         opportunity = serializer.validated_data["opportunity"]
         remaining_slots = self._get_remaining_slots(opportunity)
 
-        # 9. Include remaining slots in response
+        # Include age details in response
+        user_age = calculate_age(request.user.birth_year)
+        required_age = opportunity.age
+
         return CustomResponse(
             data=serializer.data,
             message="Successfully registered for the opportunity",
             status_code=status.HTTP_201_CREATED,
-            meta={"remaining_slots": remaining_slots},
+            meta={
+                "remaining_slots": remaining_slots,
+                "user_age": user_age,
+                "required_age": required_age,
+            },
         )
 
 
