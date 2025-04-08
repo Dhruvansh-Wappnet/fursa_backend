@@ -63,6 +63,12 @@ class Command(BaseCommand):
                 {"value_en": "Community Service", "value_ar": "خدمة المجتمع"},
                 {"value_en": "Social Development", "value_ar": "تنمية اجتماعية"},
             ],
+            "event_type": [
+                {"value_en": "Exhibition", "value_ar": "معرض"},
+                {"value_en": "Carnivals", "value_ar": "كرنفال"},
+                {"value_en": "Seminar", "value_ar": "ندوة"},
+                {"value_en": "Sports Events", "value_ar": "الأحداث الرياضية"},
+            ],
         }
 
         for choice_type_name, master_choices in choice_data.items():
