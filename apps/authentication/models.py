@@ -75,6 +75,9 @@ class CustomUser(BaseModel, AbstractUser):
     email = models.EmailField(_("email address"), unique=True)
     dob = models.DateField(blank=True, null=True)
     phone_number = models.CharField(max_length=15, blank=True, null=True)
+
+    country_code = models.CharField(max_length=5, blank=True, null=True)
+
     is_social_login = models.BooleanField(default=False)
     social_media_id = models.CharField(max_length=255, blank=True, null=True)
     social_media_provider = models.CharField(
@@ -93,6 +96,9 @@ class CustomUser(BaseModel, AbstractUser):
     user_type = models.CharField(max_length=20, choices=UserType.choices)
     interests = models.ManyToManyField("Interest", related_name="users", blank=True)
     password_length = models.IntegerField(blank=True, null=True)
+
+    nationality = models.CharField(max_length=100, blank=True, null=True)
+    birth_year = models.IntegerField(blank=True, null=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]

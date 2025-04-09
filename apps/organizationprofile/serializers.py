@@ -73,6 +73,10 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         child=serializers.FileField(), write_only=True, required=False
     )
 
+    nationality = serializers.CharField(
+        source="user.nationality", required=False
+    )  # Add nationality
+
     class Meta:
         model = OrganizationProfile
         fields = [
@@ -96,6 +100,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "new_documents",
             "longitude",
             "latitude",
+            "nationality",  # Add nationality
         ]
 
     def get_organizer_type_display(self, obj):

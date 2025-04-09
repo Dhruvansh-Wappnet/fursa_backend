@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import FeedbackLikeView
 from .views import GetOpportunityDetails
 from .views import LearnServeOpportunityRegistrationListView
 from .views import LearnServeOpportunityRegistrationView
@@ -11,6 +12,7 @@ from .views import LearnServeOpportunityTimeSlotViewSet
 from .views import LearnServeOpportunityViewSet
 from .views import ListAllOpportunities
 from .views import ListOpportunities
+from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
 from .views import UpdateAttendanceView
 from .views import VolunteerOpportunityRegistrationViewSet
@@ -42,6 +44,9 @@ router.register(
     basename="volunteer-opportunity-team",
 )
 router.register(r"time-slots", LearnServeOpportunityTimeSlotViewSet, basename="time-slots")
+router.register(
+    r"opportunity-feedbacks", OpportunityFeedbackViewSet, basename="opportunity-feedback"
+)
 
 urlpatterns = [
     path(
@@ -79,5 +84,10 @@ urlpatterns = [
         "learn-serve-opportunities/<int:opportunity_id>/update-attendance/",
         UpdateAttendanceView.as_view(),
         name="update-attendance",
+    ),
+    path(
+        "opportunity-feedback/<int:feedback_id>/like/",
+        FeedbackLikeView.as_view(),
+        name="opportunity-feedback-like",
     ),
 ]

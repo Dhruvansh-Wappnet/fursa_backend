@@ -373,3 +373,48 @@ class LearnServeOpportunityAssignment(BaseModel):
 
     def __str__(self):
         return f"Assignment for {self.registration.user} in {self.registration.opportunity}"
+
+
+class OpportunityFeedback(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="opportunity_feedbacks",
+    )
+    learn_serve_opportunity = models.ForeignKey(
+        LearnServeOpportunity,
+        on_delete=models.SET_NULL,
+        related_name="opportunity_feedbacks",
+        null=True,
+        blank=True,
+    )
+    rating = models.PositiveIntegerField()
+    comment_en = models.TextField(null=True, blank=True)
+    comment_ar = models.TextField(null=True, blank=True)
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+
+    def __str__(self):
+        return f"Feedback by {self.user} for {self.learn_serve_opportunity}"
+
+
+class FeedbackLike(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="opportunity_feedback_likes",
+    )
+    feedback = models.ForeignKey(
+        OpportunityFeedback,
+        on_delete=models.CASCADE,
+        related_name="opportunity_likes",
+    )
+    is_liked = models.BooleanField(default=False)
+
+    class Meta:
+        # Ensure a user can only like a feedback once
+        unique_together = ("user", "feedback")
+
+    def __str__(self):
+        return f"Like by {self.user} on feedback {self.feedback.id}"

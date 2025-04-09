@@ -25,18 +25,23 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .constants import OpportunityStatusChoices
+from .models import FeedbackLike
 from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
+from .models import OpportunityFeedback
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
+from .serializers import calculate_age
+from .serializers import FeedbackLikeSerializer
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
+from .serializers import OpportunityFeedbackSerializer
 from .serializers import UpdateAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
@@ -196,13 +201,15 @@ class ListOpportunities(APIView):
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
 
-        status = request.query_params.get("status")
-        if status:
-            if status in [choice[0] for choice in OpportunityStatusChoices.choices]:
-                opportunities = opportunities.filter(opportunity_status=status)
+        opportunity_status = request.query_params.get("status")
+        if opportunity_status:
+            if opportunity_status in [
+                choice[0] for choice in OpportunityStatusChoices.choices
+            ]:
+                opportunities = opportunities.filter(opportunity_status=opportunity_status)
             else:
                 return CustomResponse(
-                    message=f"Invalid status value: {status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    message=f"Invalid status value: {opportunity_status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -540,7 +547,30 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-        # Create registration
+        # Calculate user's age from birth_year
+        user_age = calculate_age(request.user.birth_year)
+        if user_age is None:
+            return CustomResponse(
+                message="Please provide your birth year to check age eligibility.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Get the required age from the opportunity
+        required_age = opportunity.age
+        if required_age is None:
+            return CustomResponse(
+                message="Required age for this opportunity is not specified.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Check if user's age meets the required age
+        if user_age < required_age:
+            return CustomResponse(
+                message=f"User age ({user_age}) is below the required age ({required_age}) for this opportunity.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Age requirement met, proceed with registration
         serializer = self.get_serializer(
             data={"opportunity": opportunity_id}, context={"request": request}
         )
@@ -560,11 +590,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         ).count()
         remaining_slots = max(0, total_required - total_assigned)
         response_serializer = self.get_serializer(registration)
+
         return CustomResponse(
             data={
                 "registration": response_serializer.data,
                 "assignment_id": assignment.id if assignment else None,
                 "remaining_slots": remaining_slots,
+                "user_age": user_age,
+                "required_age": required_age,
+                "meets_age_requirement": True,  # Since we already validated, this is true
             },
             message="Successfully registered for the opportunity.",
             status_code=status.HTTP_201_CREATED,
@@ -754,14 +788,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
                 # Define file path and name
                 filename = "List of Registered Volunteers.xlsx"
-                # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
                 file_path = os.path.join(
                     settings.STORAGE_PATH,
                     "volunteer_opportunity_sheets",
                     str(opportunity_id),
                     filename,
                 )
-                # Save to storage (e.g., S3/MinIO)
                 default_storage.save(file_path, ContentFile(buffer.getvalue()))
                 download_url = default_storage.url(file_path)
 
@@ -1236,7 +1268,9 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_403_FORBIDDEN,
                 errors={"permission": "Forbidden"},
             )
-        self.perform_destroy(instance)
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.save()
         return CustomResponse(
             message="Time slot deleted successfully", status_code=status.HTTP_204_NO_CONTENT
         )
@@ -1249,7 +1283,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
         total_registrations = LearnServeOpportunityRegistration.objects.filter(
             opportunity=opportunity
         ).count()
-        return opportunity.participants_needed - total_registrations
+        return max(0, opportunity.participants_needed - total_registrations)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -1259,12 +1293,19 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
         opportunity = serializer.validated_data["opportunity"]
         remaining_slots = self._get_remaining_slots(opportunity)
 
-        # 9. Include remaining slots in response
+        # Include age details in response
+        user_age = calculate_age(request.user.birth_year)
+        required_age = opportunity.age
+
         return CustomResponse(
             data=serializer.data,
             message="Successfully registered for the opportunity",
             status_code=status.HTTP_201_CREATED,
-            meta={"remaining_slots": remaining_slots},
+            meta={
+                "remaining_slots": remaining_slots,
+                "user_age": user_age,
+                "required_age": required_age,
+            },
         )
 
 
@@ -1427,5 +1468,63 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         return CustomResponse(
             data={"updated_count": updated_count},
             message=f"Successfully updated attendance for {updated_count} registration(s)",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
+    queryset = OpportunityFeedback.objects.filter(is_deleted=False)
+    serializer_class = OpportunityFeedbackSerializer
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        return self.queryset.filter(is_deleted=False)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message="You can only update your own feedback.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message="You can only delete your own feedback.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.save()
+        return CustomResponse(
+            message="Feedback deleted successfully.",
+            status_code=status.HTTP_204_NO_CONTENT,
+        )
+
+
+class FeedbackLikeView(APIView):
+    def post(self, request, feedback_id):
+        feedback = get_object_or_404(OpportunityFeedback, id=feedback_id, is_deleted=False)
+        like, created = FeedbackLike.objects.get_or_create(
+            user=request.user, feedback=feedback
+        )
+
+        if not created:
+            like.is_liked = not like.is_liked
+            like.save()
+
+        feedback.is_read = True
+        feedback.save()
+
+        serializer = FeedbackLikeSerializer(like)
+        return CustomResponse(
+            data=serializer.data,
+            message="Feedback like status updated successfully.",
             status_code=status.HTTP_200_OK,
         )

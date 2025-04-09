@@ -6,11 +6,13 @@ from django.utils import timezone
 from googletrans import Translator
 from rest_framework import serializers
 
+from .models import FeedbackLike
 from .models import Interest
 from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityAssignment
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
+from .models import OpportunityFeedback
 from .models import OpportunityImage
 from .models import OpportunitySponsorImage
 from .models import VolunteerOpportunity
@@ -19,6 +21,7 @@ from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from apps.authentication.constants import UserType
+from apps.authentication.models import CustomUser as User
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
@@ -90,6 +93,26 @@ class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
         fields = ["id", "image", "organization", "position"]
 
 
+class CustomUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(source="get_full_name", read_only=True)
+
+    class Meta:
+        model = User  # Assuming CustomUser, not User
+        fields = [
+            "id",
+            "username",
+            "email",
+            "user_type",
+            "first_name",
+            "last_name",
+            "full_name",  # Include the built-in full_name
+            "profile_pic",
+            "phone_number",
+            "nationality",
+        ]
+        read_only_fields = ["id", "email", "user_type", "full_name"]
+
+
 class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     opportunity_images = OpportunityImageSerializer(many=True, read_only=True)
     opportunity_sponsor_images = OpportunitySponsorImageSerializer(many=True, read_only=True)
@@ -111,6 +134,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     gender_display = serializers.SerializerMethodField()
 
     opportunity_type = serializers.SerializerMethodField()
+
+    registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
+    created_by = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = VolunteerOpportunity
@@ -152,6 +178,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "registration_link",
             "after_completed_images_count",
             "opportunity_type",
+            "registered_volunteers_count",
         ]
         read_only_fields = [
             "id",
@@ -163,6 +190,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "registration_link",
             "after_completed_images_count",
             "opportunity_type",
+            "registered_volunteers_count",
         ]
 
     def get_opportunity_type(self, obj):
@@ -174,6 +202,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     def get_after_completed_images_count(self, obj):
         """Count only images with is_after_completed=True."""
         return obj.opportunity_images.filter(is_after_completed=True).count()
+
+    def get_registered_volunteers_count(self, obj):
+        """Count the number of registered volunteers for this opportunity."""
+        return obj.registrations.all().count()
 
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
@@ -435,6 +467,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
+        request = self.context.get("request")
+        # Add is_creator field
+        if request and request.user.is_authenticated:
+            representation["is_creator"] = instance.created_by == request.user
+        else:
+            representation["is_creator"] = False
         return representation
 
 
@@ -1625,6 +1663,21 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         return instance
 
 
+def calculate_age(birth_year):
+    """
+    Calculate age based on birth_year (integer).
+    Returns None if birth_year is not provided or invalid.
+    """
+    print("birth_year: ", birth_year, "type:", type(birth_year))
+    if not birth_year or not isinstance(birth_year, int):  # Ensure birth_year is an integer
+        return None
+    current_year = timezone.now().year
+    print("current_year: ", current_year, "type:", type(current_year))
+    age = current_year - birth_year
+    print("age: ", age, "type:", type(age))
+    return age
+
+
 class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
     time_slot_id = serializers.IntegerField(required=False, allow_null=True, write_only=True)
 
@@ -1666,9 +1719,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             )
 
         # 3. Check if opportunity_status is "upcoming"
-        if (
-            opportunity.opportunity_status != "upcoming"
-        ):  # Assuming OpportunityStatusChoices.UPCOMING = 'upcoming'
+        if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
             raise serializers.ValidationError("Can only register for upcoming opportunities.")
 
         # 4. Check total registrations against participants_needed
@@ -1707,7 +1758,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             except LearnServeOpportuntiyTimeSlot.DoesNotExist:
                 raise serializers.ValidationError("Invalid time_slot_id.")
 
-        # 5. Check for conflicts with other opportunities (adapted from VolunteerOpportunityRegistration)
+        # 5. Check for conflicts with other opportunities
         existing_registrations = (
             LearnServeOpportunityRegistration.objects.filter(user=user, is_deleted=False)
             .exclude(opportunity=opportunity)
@@ -1722,7 +1773,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
 
             for registration in existing_registrations:
                 existing_opportunity = registration.opportunity
-                # Only check conflicts with non-upcoming opportunities (as per your previous request)
+                # Only check conflicts with upcoming opportunities
                 if (
                     existing_opportunity.opportunity_status
                     == OpportunityStatusChoices.UPCOMING
@@ -1767,6 +1818,29 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                 }
                             )
 
+        # 7. Add age validation (ensure age meets or exceeds required age)
+        user_age = calculate_age(user.birth_year)
+        print("user_age: ", user_age, "type:", type(user_age))
+
+        if user_age is None:
+            raise serializers.ValidationError(
+                "User birth year is not provided or invalid in the database."
+            )
+
+        required_age = opportunity.age
+        print("required_age: ", required_age, "type:", type(required_age))
+        if required_age is None:
+            raise serializers.ValidationError(
+                "Required age for this opportunity is not specified in the database."
+            )
+
+        # Ensure user's age is greater than or equal to required age
+        print("user_age >= required_age: ", user_age >= required_age)
+        if user_age < required_age:  # Changed from < to enforce >=
+            raise serializers.ValidationError(
+                f"User age ({user_age}) must be greater than or equal to the required age ({required_age}) for this opportunity."
+            )
+
         return data
 
     def create(self, validated_data):
@@ -1780,7 +1854,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
         if time_slot_id:
             # At this point, time_slot_id has been validated in validate()
             time_slot = LearnServeOpportuntiyTimeSlot.objects.get(id=time_slot_id)
-            print("time_slot_id: ", time_slot_id)
             LearnServeOpportunityAssignment.objects.create(
                 registration=registration, time_slot=time_slot
             )
@@ -1864,3 +1937,60 @@ class UpdateAttendanceSerializer(serializers.Serializer):
                 )
 
         return data
+
+
+class OpportunityFeedbackSerializer(serializers.ModelSerializer):
+    user = CustomUserSerializer(read_only=True)
+
+    class Meta:
+        model = OpportunityFeedback
+        fields = [
+            "id",
+            "user",
+            "learn_serve_opportunity",
+            "rating",
+            "comment_en",
+            "comment_ar",
+            "primary_language",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    def validate(self, data):
+        user = self.context["request"].user
+        opportunity = data.get("learn_serve_opportunity")
+
+        # Ensure the user has attended the opportunity
+        if not LearnServeOpportunityRegistration.objects.filter(
+            user=user, opportunity=opportunity, is_attended=True
+        ).exists():
+            raise serializers.ValidationError(
+                "You can only provide feedback for opportunities you have attended."
+            )
+
+        return data
+
+    def create(self, validated_data):
+        primary_language = validated_data.get("primary_language")
+        comment_en = validated_data.get("comment_en", "")
+        comment_ar = validated_data.get("comment_ar", "")
+
+        # Translate the comment based on the primary language
+        if primary_language == "en" and not comment_ar:
+            validated_data["comment_ar"] = translate_opportunity_data(
+                {"description_en": comment_en, "primary_language": "en"}
+            )["description_ar"]
+        elif primary_language == "ar" and not comment_en:
+            validated_data["comment_en"] = translate_opportunity_data(
+                {"description_ar": comment_ar, "primary_language": "ar"}
+            )["description_en"]
+
+        return super().create(validated_data)
+
+
+class FeedbackLikeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FeedbackLike
+        fields = ["id", "user", "feedback", "is_liked", "created_at", "updated_at"]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]

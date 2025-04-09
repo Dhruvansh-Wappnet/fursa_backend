@@ -48,6 +48,7 @@ class Sponsor(BaseModel):
     )
     person_name = models.CharField(max_length=255)
     email = models.EmailField()
+    country_code = models.CharField(max_length=5, blank=True, null=True)
     phone_number = models.CharField(max_length=20, blank=True, null=True)
     _type_of_support = models.ForeignKey(
         MasterChoice,

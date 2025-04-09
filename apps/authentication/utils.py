@@ -4,6 +4,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
 
+from .tasks import send_advanced_email_task
 from .tasks import send_email_task
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import OTPVerification
@@ -14,16 +15,7 @@ from apps.base.constants import VerificationType as vt
 def send_account_activate_mail(user: User):
     """
     Generate and send an account activation link or OTP to the user's email.
-
-    This function checks the configured authentication method (OTP or Token) and accordingly:
-    - Generates and saves an OTP or token in the database.
-    - Constructs an activation link or includes the OTP in the email context.
-    - Sends the activation email asynchronously using Celery.
-
-    Args:
-        user (User): The user object to whom the activation email is to be sent.
     """
-
     subject = "Activate your account"
     method = settings.AUTHENTICATION_METHOD
     context = {
@@ -34,44 +26,30 @@ def send_account_activate_mail(user: User):
     }
 
     if method == "OTP":
-        # Create OTP for account activation
         otp = OTPVerification.objects.create(
             user=user, verification_type=vt.ACCOUNT_ACTIVATION
         )
         context["otp_code"] = otp.otp
     else:
-        # Create token for account activation
         token = TokenVerification.objects.create(
             user=user, verification_type=vt.ACCOUNT_ACTIVATION
         )
-        # Construct the activation link
         context[
             "activation_link"
         ] = f"{settings.BACKEND_HOST}/api/auth/register/verify/{token.token}/"
 
-    # Render the email content
     html_message = render_to_string(
         "authentication/account_activation_link.html", context=context
     )
     plain_message = strip_tags(html_message)
 
-    # Send the email asynchronously
     send_email_task.delay(subject, plain_message, [user.email], html_message)
 
 
 def send_forgot_password_mail(user: User):
     """
     Generate and send a password reset link or OTP to the user's email.
-
-    This function checks the configured authentication method (OTP or Token) and accordingly:
-    - Generates and saves an OTP or token in the database.
-    - Constructs a password reset link or includes the OTP in the email context.
-    - Sends the forgot password email asynchronously using Celery.
-
-    Args:
-        user (User): The user object to whom the password reset email is to be sent.
     """
-
     subject = "Forgot Password"
     method = settings.AUTHENTICATION_METHOD
     context = {
@@ -82,22 +60,60 @@ def send_forgot_password_mail(user: User):
     }
 
     if method == "OTP":
-        # Create OTP for password reset
         otp = OTPVerification.objects.create(user=user, verification_type=vt.FORGOT_PASSWORD)
         context["otp_code"] = otp.otp
     else:
-        # Create token for password reset
         token = TokenVerification.objects.create(
             user=user, verification_type=vt.FORGOT_PASSWORD
         )
-        # Construct the reset password link
         context[
             "reset_password_link"
         ] = f"{settings.FRONTEND_HOST}/login/forgot-password/{token.token}/"
 
-    # Render the email content
     html_message = render_to_string("authentication/forgot_password.html", context=context)
     plain_message = strip_tags(html_message)
 
-    # Send the email asynchronously
     send_email_task.delay(subject, plain_message, [user.email], html_message)
+
+
+def send_contact_us_mail(contact):
+    """
+    Send a notification email to superusers when a new Contact Us submission is received, rendering the form template.
+
+    This function:
+    - Passes all contact data (name_en, name_ar, email, message_en, message_ar, primary_language) to the template.
+    - Renders the contact_us.html template with the provided context.
+    - Sends the email asynchronously to all superusers using Celery with reply_to support.
+
+    Args:
+        contact: The ContactUsModel instance containing submission details.
+    """
+    admin_emails = list(User.objects.filter(is_superuser=True).values_list("email", flat=True))
+    if not admin_emails:
+        return  # No superusers to notify
+
+    subject = "New Contact Us Submission"
+    context = {
+        "name_en": contact.name_en,
+        "name_ar": contact.name_ar,
+        "email": contact.email,
+        "message_en": contact.message_en,
+        "message_ar": contact.message_ar,
+        "primary_language": contact.primary_language,
+        "title": "New Contact Us Submission",
+        # Ensure all data is passed, even if optional fields are None
+        "all_data": True,  # Flag to indicate we're rendering all data in the email
+    }
+
+    # Render the contact_us.html template with all contact data
+    html_message = render_to_string("authentication/contact_us_form.html", context=context)
+    plain_message = strip_tags(html_message)
+
+    # Send email to admins with reply_to set to the submitter's email
+    send_advanced_email_task.delay(
+        subject=subject,
+        plain_message=plain_message,
+        recipient_list=admin_emails,
+        reply_to=[contact.email],
+        html_message=html_message,
+    )

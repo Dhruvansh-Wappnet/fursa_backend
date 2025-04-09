@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import os
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.authentication.models import CustomUser as User
+from apps.base.models import BaseModel
+from apps.opportunity.constants import LanguageChoices
+
+
+class Post(BaseModel):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="posts")
+    title_en = models.CharField(max_length=255, blank=True, null=True)
+    title_ar = models.CharField(max_length=255, blank=True, null=True)
+    idea_text_en = models.TextField(null=True, blank=True)
+    idea_text_ar = models.TextField(null=True, blank=True)
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+    proposing_idea = models.BooleanField(default=False)
+    needs_support = models.BooleanField(default=False)
+    is_funding_required = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.title_en or self.title_ar or "Untitled Post"
+
+    def clean(self):
+        if not self.title_en and not self.title_ar:
+            raise ValidationError("At least one title (English or Arabic) must be provided.")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+def get_post_image_path(instance, filename):
+    post_id = instance.post.pk if instance.post else "unsaved_post"
+    return os.path.join(settings.STORAGE_PATH, "post_images", str(post_id), filename)
+
+
+def get_reply_image_path(instance, filename):
+    reply_id = instance.reply.pk if instance.reply else "unsaved_reply"
+    return os.path.join(settings.STORAGE_PATH, "reply_images", str(reply_id), filename)
+
+
+class PostImage(BaseModel):
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="post_images")
+    image = models.ImageField(upload_to=get_post_image_path)
+
+    def __str__(self):
+        return f"Image for Post: {self.post.title_en or self.post.title_ar}"
+
+
+class Reply(BaseModel):
+    text_en = models.TextField(blank=True, null=True)
+    text_ar = models.TextField(blank=True, null=True)
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="replies")
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="replies")
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="child_replies"
+    )
+
+    def __str__(self):
+        return f"Reply by {self.user} on Post {self.post.id}"
+
+    def clean(self):
+        if not self.text_en and not self.text_ar:
+            raise ValidationError("At least one text (English or Arabic) must be provided.")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class ReplyImage(BaseModel):
+    reply = models.ForeignKey(Reply, on_delete=models.CASCADE, related_name="images")
+    image = models.ImageField(upload_to=get_reply_image_path)
+
+    def __str__(self):
+        return f"Image for Reply {self.reply.id}"
+
+
+class Like(BaseModel):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="likes")
+    post = models.ForeignKey(
+        Post, on_delete=models.CASCADE, null=True, blank=True, related_name="likes"
+    )
+    reply = models.ForeignKey(
+        Reply, on_delete=models.CASCADE, null=True, blank=True, related_name="likes"
+    )
+    is_liked = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "post"],
+                condition=models.Q(reply__isnull=True),
+                name="unique_user_post_like",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "reply"],
+                condition=models.Q(post__isnull=True),
+                name="unique_user_reply_like",
+            ),
+        ]
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if self.post and self.reply:
+            raise ValidationError(
+                "A like/dislike can only be associated with either a post or a reply, not both."
+            )
+        if not self.post and not self.reply:
+            raise ValidationError(
+                "A like/dislike must be associated with either a post or a reply."
+            )
+
+    def __str__(self):
+        action = "liked" if self.is_liked else "disliked"
+        if self.post:
+            return f"{self.user.username} {action} Post: {self.post.title_en or self.post.title_ar}"
+        return f"{self.user.username} {action} Reply: {self.reply.id}"
