@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from .models import Event
 from .models import EventImage
+from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
@@ -249,3 +250,137 @@ class EventSerializer(serializers.ModelSerializer):
 
         instance.refresh_from_db()
         return instance
+
+
+class EventRegistrationSerializer(serializers.ModelSerializer):
+    user_email = serializers.EmailField(source="user.email", read_only=True)
+    user_name = serializers.SerializerMethodField(read_only=True)
+    event_title = serializers.SerializerMethodField(read_only=True)
+    payment_required = serializers.SerializerMethodField(read_only=True)
+    payment_status_details = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = EventRegistration
+        fields = [
+            "id",
+            "event",
+            "event_title",
+            "user",
+            "user_email",
+            "user_name",
+            "registration_date",
+            "status",
+            "is_attended",
+            "payment_status",
+            "payment_status_details",
+            "payment_required",
+        ]
+        read_only_fields = [
+            "id",
+            "user",
+            "registration_date",
+            "status",
+            "is_attended",
+            "payment_status",
+        ]
+
+    def get_user_name(self, obj):
+        return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.email
+
+    def get_event_title(self, obj):
+        return obj.event.title_en or obj.event.title_ar
+
+    def get_payment_required(self, obj):
+        return obj.event.paid_registration
+
+    def get_payment_status_details(self, obj):
+        if obj.payment_status:
+            return {
+                "id": obj.payment_status.id,
+                "value_en": obj.payment_status.value_en,
+                "value_ar": obj.payment_status.value_ar,
+            }
+        return None
+
+    def validate(self, data):
+        request = self.context.get("request")
+        user = request.user
+        event = data.get("event")
+
+        if request.method == "POST":
+            # 1. Check if event requires registration
+            if not event.registration_required:
+                raise serializers.ValidationError(
+                    {"event": "This event does not require registration."}
+                )
+
+            # 2. Check if event is in the future
+            from django.utils import timezone
+
+            current_date = timezone.now().date()
+            if event.start_date < current_date:
+                raise serializers.ValidationError(
+                    {"event": "Cannot register for past events."}
+                )
+
+            # 3. Check if due date has passed
+            if event.due_date and event.due_date < timezone.now():
+                raise serializers.ValidationError(
+                    {
+                        "event": f"Registration is closed. The due date ({event.due_date}) has passed."
+                    }
+                )
+
+            # 4. Check total registrations against participants_needed
+            if event.participants_needed > 0:  # Only check if there's a limit
+                total_registrations = EventRegistration.objects.filter(
+                    event=event, is_deleted=False
+                ).count()
+                remaining_slots = max(0, event.participants_needed - total_registrations)
+
+                if total_registrations >= event.participants_needed:
+                    # Add remaining slots to the error context for consistent response
+                    self._remaining_slots = 0
+                    raise serializers.ValidationError(
+                        {
+                            "opportunity": f"No remaining slots available for this event. All {event.participants_needed} spots are filled."
+                        }
+                    )
+                # Store remaining slots for view to use in response
+                self._remaining_slots = remaining_slots
+
+            # 5. Check for duplicate registration
+            if EventRegistration.objects.filter(
+                user=user, event=event, is_deleted=False
+            ).exists():
+                raise serializers.ValidationError(
+                    {"registration": "You are already registered for this event."}
+                )
+
+        return data
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        validated_data["user"] = user
+
+        # Set payment status based on whether the event requires payment
+        event = validated_data["event"]
+        if event.paid_registration:
+            # Find the 'pending' payment status
+            from apps.base.models import MasterChoice
+
+            pending_status = MasterChoice.objects.filter(
+                choice_type__name="payment_status", value_en__iexact="Pending"
+            ).first()
+            validated_data["payment_status"] = pending_status
+        else:
+            # Find the 'paid' payment status (for events that don't require payment)
+            from apps.base.models import MasterChoice
+
+            paid_status = MasterChoice.objects.filter(
+                choice_type__name="payment_status", value_en__iexact="Paid"
+            ).first()
+            validated_data["payment_status"] = paid_status
+
+        registration = EventRegistration.objects.create(**validated_data)
+        return registration

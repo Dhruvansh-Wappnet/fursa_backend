@@ -239,6 +239,18 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.opportunity.tasks.send_completion_notification",
         "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
+    "update-volunteer-statistics": {
+        "task": "apps.volunteerprofile.tasks.update_volunteer_statistics",
+        "schedule": crontab(minute="*/1"),  # Run daily at midnight
+    },
+    "cleanup-old-statistics": {
+        "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
+        "schedule": crontab(minute="*/1"),  # Run monthly
+    },
+    "recalculate-badges": {
+        "task": "apps.volunteerprofile.tasks.recalculate_badges",
+        "schedule": crontab(minute="*/1"),  # Run daily at midnight
+    },
 }
 
 

@@ -5,9 +5,11 @@ import os
 from django.conf import settings
 from django.db import models
 
+from apps.authentication.models import CustomUser
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
 
@@ -103,3 +105,39 @@ class EventSponsorImage(BaseModel):
 
     def __str__(self):
         return f"Sponsor Image for {self.event}"
+
+
+class EventRegistration(BaseModel):
+    """Registration model for event participants"""
+
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="registrations",
+    )
+    user = models.ForeignKey(
+        CustomUser,
+        on_delete=models.CASCADE,
+        related_name="event_registrations",
+    )
+    registration_date = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    is_attended = models.BooleanField(default=False)
+    payment_status = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="event_registrations_payment_status",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "payment_status"},
+    )
+
+    class Meta:
+        unique_together = ("event", "user")
+
+    def __str__(self):
+        return f"{self.user} registered for {self.event}"
