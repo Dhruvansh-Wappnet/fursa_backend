@@ -25,19 +25,23 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .constants import OpportunityStatusChoices
+from .models import FeedbackLike
 from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
+from .models import OpportunityFeedback
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
+from .serializers import FeedbackLikeSerializer
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
+from .serializers import OpportunityFeedbackSerializer
 from .serializers import UpdateAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
@@ -197,13 +201,15 @@ class ListOpportunities(APIView):
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
 
-        status = request.query_params.get("status")
-        if status:
-            if status in [choice[0] for choice in OpportunityStatusChoices.choices]:
-                opportunities = opportunities.filter(opportunity_status=status)
+        opportunity_status = request.query_params.get("status")
+        if opportunity_status:
+            if opportunity_status in [
+                choice[0] for choice in OpportunityStatusChoices.choices
+            ]:
+                opportunities = opportunities.filter(opportunity_status=opportunity_status)
             else:
                 return CustomResponse(
-                    message=f"Invalid status value: {status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    message=f"Invalid status value: {opportunity_status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -1262,7 +1268,9 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_403_FORBIDDEN,
                 errors={"permission": "Forbidden"},
             )
-        self.perform_destroy(instance)
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.save()
         return CustomResponse(
             message="Time slot deleted successfully", status_code=status.HTTP_204_NO_CONTENT
         )
@@ -1460,5 +1468,63 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         return CustomResponse(
             data={"updated_count": updated_count},
             message=f"Successfully updated attendance for {updated_count} registration(s)",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
+    queryset = OpportunityFeedback.objects.filter(is_deleted=False)
+    serializer_class = OpportunityFeedbackSerializer
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        return self.queryset.filter(is_deleted=False)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message="You can only update your own feedback.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message="You can only delete your own feedback.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.save()
+        return CustomResponse(
+            message="Feedback deleted successfully.",
+            status_code=status.HTTP_204_NO_CONTENT,
+        )
+
+
+class FeedbackLikeView(APIView):
+    def post(self, request, feedback_id):
+        feedback = get_object_or_404(OpportunityFeedback, id=feedback_id, is_deleted=False)
+        like, created = FeedbackLike.objects.get_or_create(
+            user=request.user, feedback=feedback
+        )
+
+        if not created:
+            like.is_liked = not like.is_liked
+            like.save()
+
+        feedback.is_read = True
+        feedback.save()
+
+        serializer = FeedbackLikeSerializer(like)
+        return CustomResponse(
+            data=serializer.data,
+            message="Feedback like status updated successfully.",
             status_code=status.HTTP_200_OK,
         )
