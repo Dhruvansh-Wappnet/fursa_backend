@@ -10,12 +10,14 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Q
+from django.db.models import Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
+from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -24,6 +26,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .constants import AttendanceStatusChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
@@ -32,6 +35,7 @@ from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
+from .models import VolunteerOpportunityAttendance
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
@@ -43,12 +47,15 @@ from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
 from .serializers import OpportunityFeedbackSerializer
 from .serializers import UpdateAttendanceSerializer
+from .serializers import VolunteerOpportunityAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.volunteerprofile.models import VolunteerProfile
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -1526,5 +1533,287 @@ class FeedbackLikeView(APIView):
         return CustomResponse(
             data=serializer.data,
             message="Feedback like status updated successfully.",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class VolunteerAttendanceView(APIView):
+    """
+    API View to handle volunteer QR code scanning for attendance tracking.
+    POST: Scan a volunteer's QR code to record entry/exit time automatically
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        opportunity_id = request.data.get("opportunity_id")
+        volunteer_uuid = request.data.get("volunteer_uuid")
+        attendance_type = request.data.get("attendance_type")  # Optional
+
+        # Validate required parameters
+        missing_params = []
+        if not opportunity_id:
+            missing_params.append("opportunity_id")
+
+        if not volunteer_uuid:
+            missing_params.append("volunteer_uuid")
+
+        if missing_params:
+            return CustomResponse(
+                message=f"Missing required parameter(s): {', '.join(missing_params)}",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate attendance_type if provided
+        if attendance_type and attendance_type not in [
+            AttendanceStatusChoices.ENTRY,
+            AttendanceStatusChoices.EXIT,
+        ]:
+            return CustomResponse(
+                message=f"Attendance type must be either '{AttendanceStatusChoices.ENTRY}' or '{AttendanceStatusChoices.EXIT}'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate the opportunity exists and user has permission
+        try:
+            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id, is_deleted=False)
+
+            # Check if user has permission to manage attendance for this opportunity
+            if not request.user.is_staff and opportunity.created_by != request.user:
+                return CustomResponse(
+                    message="You don't have permission to manage attendance for this opportunity.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+
+        except VolunteerOpportunity.DoesNotExist:
+            return CustomResponse(
+                message=f"Opportunity with ID {opportunity_id} does not exist.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate the volunteer exists
+        try:
+            volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+        except VolunteerProfile.DoesNotExist:
+            return CustomResponse(
+                message=f"Volunteer with UUID {volunteer_uuid} does not exist.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate registration
+        try:
+            registration = VolunteerOpportunityRegistration.objects.get(
+                opportunity=opportunity, user=volunteer.user, is_deleted=False
+            )
+
+            if registration.status != OrganizationStatusChoices.APPROVED:
+                return CustomResponse(
+                    message=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        except VolunteerOpportunityRegistration.DoesNotExist:
+            return CustomResponse(
+                message="This volunteer is not registered for this opportunity. Please register before checking in.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
+
+        # Add attendance_type only if it's provided
+        if attendance_type:
+            data["attendance_type"] = attendance_type
+
+        serializer = VolunteerOpportunityAttendanceSerializer(
+            data=data, context={"request": request}
+        )
+
+        try:
+            serializer.is_valid(raise_exception=True)
+            attendance = serializer.save()
+
+            volunteer_name = (
+                attendance.registration.user.get_full_name()
+                or attendance.registration.user.email
+            )
+
+            # Determine the type of action that was taken
+            if attendance.attendance_status == AttendanceStatusChoices.ENTRY:
+                # Entry was recorded
+                # Get total attendance for this volunteer at this opportunity
+                total_attendance_count = VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=attendance.registration.user,
+                    registration__opportunity=attendance.registration.opportunity,
+                    is_deleted=False,
+                ).count()
+
+                # Get completed attendance count
+                completed_attendance_count = VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=attendance.registration.user,
+                    registration__opportunity=attendance.registration.opportunity,
+                    attendance_status=AttendanceStatusChoices.COMPLETED,
+                    is_deleted=False,
+                ).count()
+
+                return CustomResponse(
+                    message=f"Entry time recorded for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "status": AttendanceStatusChoices.ENTRY,
+                        "total_attendances": total_attendance_count,
+                        "completed_attendances": completed_attendance_count,
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+            elif attendance.attendance_status == AttendanceStatusChoices.COMPLETED:
+                # Exit was recorded - include statistics
+                volunteer = attendance.registration.user.volunteer_profile
+
+                # Calculate total hours for this volunteer at this opportunity
+                total_hours = (
+                    VolunteerOpportunityAttendance.objects.filter(
+                        registration__user=attendance.registration.user,
+                        registration__opportunity=attendance.registration.opportunity,
+                        attendance_status=AttendanceStatusChoices.COMPLETED,
+                        is_deleted=False,
+                    ).aggregate(Sum("total_hours"))["total_hours__sum"]
+                    or 0
+                )
+
+                return CustomResponse(
+                    message=f"Exit time recorded for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "exit_time": attendance.exit_time,
+                        "hours_contributed": attendance.total_hours,
+                        "status": AttendanceStatusChoices.COMPLETED,
+                        "total_hours_at_opportunity": round(total_hours, 2),
+                        "volunteer_statistics": {
+                            "total_hours": volunteer.total_volunteer_hours,
+                            "current_year_hours": volunteer.current_year_hours,
+                            "total_opportunities": volunteer.total_opportunities,
+                        },
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+            else:
+                return CustomResponse(
+                    message=f"Attendance status updated for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "exit_time": attendance.exit_time,
+                        "status": attendance.attendance_status,
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+
+        except serializers.ValidationError as e:
+            error_detail = e.detail
+            error_message = "Validation error"
+
+            # Extract more specific error messages if available
+            if isinstance(error_detail, dict):
+                if "registration" in error_detail:
+                    error_message = error_detail["registration"]
+                elif "attendance_type" in error_detail:
+                    error_message = error_detail["attendance_type"]
+
+            return CustomResponse(
+                message=error_message,
+                data=error_detail,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class VolunteerAttendanceHistoryView(generics.ListAPIView):
+    """
+    View to retrieve attendance history for volunteers or opportunities
+    """
+
+    serializer_class = VolunteerOpportunityAttendanceSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = VolunteerOpportunityAttendance.objects.filter(is_deleted=False)
+
+        # Filter by opportunity if provided
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(registration__opportunity_id=opportunity_id)
+
+        # Filter by volunteer if provided
+        volunteer_uuid = self.request.query_params.get("volunteer_uuid")
+        if volunteer_uuid:
+            queryset = queryset.filter(
+                registration__user__volunteer_profile__uuid=volunteer_uuid
+            )
+
+        # Filter by registration if provided
+        registration_id = self.request.query_params.get("registration_id")
+        if registration_id:
+            queryset = queryset.filter(registration_id=registration_id)
+
+        # Filter by date range if provided
+        start_date = self.request.query_params.get("start_date")
+        if start_date:
+            queryset = queryset.filter(attended_date__gte=start_date)
+
+        end_date = self.request.query_params.get("end_date")
+        if end_date:
+            queryset = queryset.filter(attended_date__lte=end_date)
+
+        # Ensure user has appropriate permissions
+        user = self.request.user
+        if not user.is_staff:
+            # Regular users can only view attendance for:
+            # 1. Opportunities they created (as organization)
+            # 2. Their own volunteer attendance
+            queryset = queryset.filter(
+                Q(registration__opportunity__created_by=user)
+                | Q(  # Opportunities they created
+                    registration__user=user
+                )  # Their own attendance
+            )
+
+        return queryset.order_by("-attended_date", "-entry_time")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        page = self.paginate_queryset(queryset)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginated_response = self.get_paginated_response(serializer.data)
+
+            # Calculate total hours for the filtered data
+            total_hours = queryset.aggregate(Sum("total_hours"))["total_hours__sum"] or 0
+
+            # Add total hours to response data
+            response_data = paginated_response.data
+            response_data["total_hours"] = round(total_hours, 2)
+
+            return CustomResponse(
+                data=response_data,
+                message="Attendance records retrieved successfully",
+                status_code=status.HTTP_200_OK,
+            )
+
+        serializer = self.get_serializer(queryset, many=True)
+        total_hours = queryset.aggregate(Sum("total_hours"))["total_hours__sum"] or 0
+
+        return CustomResponse(
+            data={
+                "results": serializer.data,
+                "total_hours": round(total_hours, 2),
+                "count": queryset.count(),
+            },
+            message="Attendance records retrieved successfully",
             status_code=status.HTTP_200_OK,
         )

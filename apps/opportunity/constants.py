@@ -13,3 +13,10 @@ class OpportunityStatusChoices(models.TextChoices):
     INPROGRESS = "inprogress", "In Progress"
     COMPLETED = "completed", "Completed"
     CANCELLED = "cancelled", "Cancelled"
+
+
+class AttendanceStatusChoices(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    ENTRY = "ENTRY", "Entry Recorded"
+    EXIT = "EXIT", "Exit Recorded"
+    COMPLETED = "COMPLETED", "Completed"

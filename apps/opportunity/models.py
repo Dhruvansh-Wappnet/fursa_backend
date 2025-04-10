@@ -4,7 +4,9 @@ import os
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Sum
 
+from .constants import AttendanceStatusChoices
 from .constants import LanguageChoices
 from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
@@ -245,6 +247,17 @@ class VolunteerOpportunityRegistration(BaseModel):
     def __str__(self):
         return f"{self.user} registered for {self.opportunity}"
 
+    def get_total_attendance_hours(self):
+        """Calculate the total hours attended for this registration"""
+        total_hours = (
+            self.attendances.filter(
+                attendance_status=AttendanceStatusChoices.COMPLETED, is_deleted=False
+            ).aggregate(Sum("total_hours"))["total_hours__sum"]
+            or 0
+        )
+
+        return round(total_hours, 2)
+
 
 class VolunteerOpportunityTeam(BaseModel):
     opportunity = models.ForeignKey(
@@ -347,7 +360,6 @@ class LearnServeOpportunityRegistration(BaseModel):
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
-    is_attended = models.BooleanField(default=False)
     is_certified = models.BooleanField(default=False)
 
     class Meta:
@@ -418,3 +430,54 @@ class FeedbackLike(BaseModel):
 
     def __str__(self):
         return f"Like by {self.user} on feedback {self.feedback.id}"
+
+
+class VolunteerOpportunityAttendance(BaseModel):
+    """
+    Model to track volunteer attendance at opportunities via QR code scanning.
+    Records entry and exit times for each volunteer at a specific opportunity.
+    """
+
+    registration = models.ForeignKey(
+        VolunteerOpportunityRegistration,
+        on_delete=models.CASCADE,
+        related_name="attendances",
+    )
+    entry_time = models.DateTimeField(null=True, blank=True)
+    exit_time = models.DateTimeField(null=True, blank=True)
+    attended_date = models.DateField(auto_now_add=True)
+    total_hours = models.FloatField(null=True, blank=True)
+    attendance_status = models.CharField(
+        max_length=20,
+        choices=AttendanceStatusChoices.choices,
+        default=AttendanceStatusChoices.PENDING,
+    )
+
+    class Meta:
+        verbose_name = "Volunteer Opportunity Attendance"
+        verbose_name_plural = "Volunteer Opportunity Attendances"
+        ordering = ["-attended_date", "-entry_time"]
+
+    def __str__(self):
+        return f"{self.registration.user.email} - {self.registration.opportunity.title_en or self.registration.opportunity.title_ar} - {self.attended_date}"
+
+    def calculate_hours(self):
+        """Calculate the total hours if both entry and exit times are available"""
+        if self.entry_time and self.exit_time and self.exit_time > self.entry_time:
+            delta = self.exit_time - self.entry_time
+            return round(
+                delta.total_seconds() / 3600, 2
+            )  # Convert to hours with 2 decimal precision
+        return None
+
+    def save(self, *args, **kwargs):
+        # Set attendance status based on entry/exit times
+        if self.entry_time and self.exit_time:
+            self.attendance_status = AttendanceStatusChoices.COMPLETED
+            self.total_hours = self.calculate_hours()
+        elif self.entry_time:
+            self.attendance_status = AttendanceStatusChoices.ENTRY
+        else:
+            self.attendance_status = AttendanceStatusChoices.PENDING
+
+        super().save(*args, **kwargs)
