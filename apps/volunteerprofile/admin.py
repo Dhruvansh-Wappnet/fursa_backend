@@ -42,6 +42,7 @@ from django import forms
 from django.contrib import admin
 from django.utils.html import format_html
 
+from .models import Badge
 from .models import VolunteerProfile
 
 
@@ -68,6 +69,14 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         return cleaned_data
 
 
+@admin.register(Badge)
+class BadgeAdmin(admin.ModelAdmin):
+    list_display = ("name", "min_hours", "max_hours", "priority")
+    list_filter = ("min_hours",)
+    search_fields = ("name", "description")
+    ordering = ("-priority", "-min_hours")
+
+
 @admin.register(VolunteerProfile)
 class VolunteerProfileAdmin(admin.ModelAdmin):
     """
@@ -84,10 +93,20 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "is_public",
         "is_verified",
         "qr_code_preview",
+        "current_rank",
+        "current_year_hours",
+        "total_volunteer_hours",
     )
-    list_filter = ("_gender", "is_public", "is_verified", "organization")
-    search_fields = ("user__email", "user__username", "nickname", "organization__company_name")
+    list_filter = ("_gender", "is_public", "is_verified", "organization", "current_badge")
+    search_fields = (
+        "user__email",
+        "user__username",
+        "nickname",
+        "organization__company_name",
+        "occupation",
+    )
     readonly_fields = ("uuid", "qr_code_preview")  # Keep uuid and preview read-only
+    raw_id_fields = ("user", "organization", "current_badge")
 
     fieldsets = (
         (

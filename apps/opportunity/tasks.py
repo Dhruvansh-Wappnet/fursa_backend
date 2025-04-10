@@ -142,3 +142,57 @@ def send_completion_notification():
             send_email_task.delay(
                 subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
             )
+
+
+# @shared_task
+# def update_volunteer_statistics():
+#     """Task to update volunteer statistics for all users"""
+#     current_year = timezone.now().year
+
+#     # Get all volunteer registrations grouped by user and year
+#     registrations = VolunteerOpportunityRegistration.objects.filter(
+#         is_deleted=False,
+#         opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED
+#     ).values('user').annotate(
+#         total_hours=Sum('opportunity__volunteer_hours_per_day'),
+#         total_opportunities=Count('id'),
+#         current_year_hours=Sum(
+#             'opportunity__volunteer_hours_per_day',
+#             filter=models.Q(opportunity__end_date__year=current_year)
+#         )
+#     )
+
+#     # Get opportunities organized by users
+#     opportunities_created = VolunteerOpportunity.objects.filter(
+#         is_deleted=False,
+#         opportunity_status=OpportunityStatusChoices.COMPLETED
+#     ).values('created_by').annotate(
+#         opportunities_organized=Count('id')
+#     )
+
+#     # Update volunteer profiles
+#     for reg in registrations:
+#         profile = VolunteerProfile.objects.get(user_id=reg['user'])
+#         profile.total_volunteer_hours = reg['total_hours'] or 0
+#         profile.total_opportunities = reg['total_opportunities']
+#         profile.current_year_hours = reg['current_year_hours'] or 0
+#         profile.save()
+
+#     # Update opportunities organized
+#     for opp in opportunities_created:
+#         try:
+#             profile = VolunteerProfile.objects.get(user_id=opp['created_by'])
+#             profile.opportunities_organized = opp['opportunities_organized']
+#             profile.save()
+#         except VolunteerProfile.DoesNotExist:
+#             continue
+
+#     # Update rankings based on current year hours
+#     volunteers = VolunteerProfile.objects.filter(
+#         current_year_hours__gt=0
+#     ).order_by('-current_year_hours')
+
+#     # Update ranks
+#     for rank, profile in enumerate(volunteers, 1):
+#         profile.current_rank = rank
+#         profile.save()  # This will trigger badge calculation in save method

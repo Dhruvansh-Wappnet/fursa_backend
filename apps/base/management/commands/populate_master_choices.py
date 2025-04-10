@@ -69,6 +69,12 @@ class Command(BaseCommand):
                 {"value_en": "Seminar", "value_ar": "ندوة"},
                 {"value_en": "Sports Events", "value_ar": "الأحداث الرياضية"},
             ],
+            "payment_status": [
+                {"value_en": "Pending", "value_ar": "قيد الانتظار"},
+                {"value_en": "Paid", "value_ar": "مدفوع"},
+                {"value_en": "Refunded", "value_ar": "مسترد"},
+                {"value_en": "Failed", "value_ar": "فشل الدفع"},
+            ],
         }
 
         for choice_type_name, master_choices in choice_data.items():
