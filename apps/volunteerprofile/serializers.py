@@ -205,6 +205,7 @@ class TopVolunteerSerializer(serializers.ModelSerializer):
     user_profile_pic = serializers.SerializerMethodField()
     user_nickname = serializers.SerializerMethodField()
     badge_info = serializers.SerializerMethodField()
+    rank = serializers.SerializerMethodField()
 
     class Meta:
         model = VolunteerStatistics
@@ -233,6 +234,9 @@ class TopVolunteerSerializer(serializers.ModelSerializer):
         if hasattr(obj.user, "volunteer_profile"):
             return obj.user.volunteer_profile.nickname
         return None
+
+    def get_rank(self, obj):
+        return getattr(obj, "computed_rank", obj.rank)
 
     def get_badge_info(self, obj):
         if not obj.badge:

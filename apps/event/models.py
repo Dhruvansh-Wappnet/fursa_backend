@@ -5,7 +5,8 @@ import os
 from django.conf import settings
 from django.db import models
 
-from apps.authentication.models import CustomUser
+from .constants import PaymentStatusChoices
+from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
@@ -113,27 +114,24 @@ class EventRegistration(BaseModel):
     event = models.ForeignKey(
         Event,
         on_delete=models.CASCADE,
-        related_name="registrations",
+        related_name="event_registrations",
     )
     user = models.ForeignKey(
-        CustomUser,
+        User,
         on_delete=models.CASCADE,
         related_name="event_registrations",
     )
     registration_date = models.DateTimeField(auto_now_add=True)
-    status = models.CharField(
+    registration_status = models.CharField(
         max_length=20,
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
     is_attended = models.BooleanField(default=False)
-    payment_status = models.ForeignKey(
-        MasterChoice,
-        on_delete=models.SET_NULL,
-        related_name="event_registrations_payment_status",
-        blank=True,
-        null=True,
-        limit_choices_to={"choice_type__name": "payment_status"},
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PaymentStatusChoices.choices,
+        default=PaymentStatusChoices.PENDING,
     )
 
     class Meta:

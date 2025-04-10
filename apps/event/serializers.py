@@ -4,6 +4,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from googletrans import Translator
 from rest_framework import serializers
 
+from .constants import PaymentStatusChoices
 from .models import Event
 from .models import EventImage
 from .models import EventRegistration
@@ -255,6 +256,8 @@ class EventSerializer(serializers.ModelSerializer):
 class EventRegistrationSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_name = serializers.SerializerMethodField(read_only=True)
+    user_phone = serializers.CharField(source="user.phone_number", read_only=True)
+    user_country_code = serializers.CharField(source="user.country_code", read_only=True)
     event_title = serializers.SerializerMethodField(read_only=True)
     payment_required = serializers.SerializerMethodField(read_only=True)
     payment_status_details = serializers.SerializerMethodField(read_only=True)
@@ -268,8 +271,10 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "user_email",
             "user_name",
+            "user_phone",
+            "user_country_code",
             "registration_date",
-            "status",
+            "registration_status",
             "is_attended",
             "payment_status",
             "payment_status_details",
@@ -279,7 +284,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "id",
             "user",
             "registration_date",
-            "status",
+            "registration_status",
             "is_attended",
             "payment_status",
         ]
@@ -295,11 +300,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
 
     def get_payment_status_details(self, obj):
         if obj.payment_status:
-            return {
-                "id": obj.payment_status.id,
-                "value_en": obj.payment_status.value_en,
-                "value_ar": obj.payment_status.value_ar,
-            }
+            # Get the display name from the choices
+            status_display = dict(PaymentStatusChoices.choices).get(obj.payment_status)
+            return {"status": obj.payment_status, "display": status_display}
         return None
 
     def validate(self, data):
@@ -308,30 +311,48 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
         event = data.get("event")
 
         if request.method == "POST":
-            # 1. Check if event requires registration
+            # 1. Check if user is the event creator
+            if (
+                hasattr(user, "organizer_profile")
+                and event.created_by == user.organizer_profile
+            ):
+                raise serializers.ValidationError(
+                    {"event": "Event creators cannot register for their own events."}
+                )
+
+            # 2. Check if event is deleted
+            if event.is_deleted:
+                raise serializers.ValidationError(
+                    {"event": "Cannot register for a deleted event."}
+                )
+
+            # 3. Check if event requires registration
             if not event.registration_required:
                 raise serializers.ValidationError(
                     {"event": "This event does not require registration."}
                 )
 
-            # 2. Check if event is in the future
+            # 4. Check if due date has passed
             from django.utils import timezone
 
-            current_date = timezone.now().date()
-            if event.start_date < current_date:
-                raise serializers.ValidationError(
-                    {"event": "Cannot register for past events."}
-                )
+            current_datetime = timezone.now()
 
-            # 3. Check if due date has passed
-            if event.due_date and event.due_date < timezone.now():
+            # Due date check - convert both to same type for comparison
+            if event.due_date and event.due_date < current_datetime:
                 raise serializers.ValidationError(
                     {
                         "event": f"Registration is closed. The due date ({event.due_date}) has passed."
                     }
                 )
 
-            # 4. Check total registrations against participants_needed
+            # 5. Check if event is in the future - compare dates correctly
+            current_date = current_datetime.date()
+            if event.start_date < current_date:
+                raise serializers.ValidationError(
+                    {"event": "Cannot register for past events."}
+                )
+
+            # 6. Check total registrations against participants_needed
             if event.participants_needed > 0:  # Only check if there's a limit
                 total_registrations = EventRegistration.objects.filter(
                     event=event, is_deleted=False
@@ -343,13 +364,13 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     self._remaining_slots = 0
                     raise serializers.ValidationError(
                         {
-                            "opportunity": f"No remaining slots available for this event. All {event.participants_needed} spots are filled."
+                            "event": f"No remaining slots available for this event. All {event.participants_needed} spots are filled."
                         }
                     )
                 # Store remaining slots for view to use in response
                 self._remaining_slots = remaining_slots
 
-            # 5. Check for duplicate registration
+            # 7. Check for duplicate registration
             if EventRegistration.objects.filter(
                 user=user, event=event, is_deleted=False
             ).exists():
@@ -357,30 +378,25 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     {"registration": "You are already registered for this event."}
                 )
 
+            # 8. Check for conflicts with other events (optional, could be added if needed)
+            # This would involve checking for time conflicts with other registered events
+
         return data
 
     def create(self, validated_data):
         user = self.context["request"].user
         validated_data["user"] = user
 
-        # Set payment status based on whether the event requires payment
+        # Ensure we use the proper field name for payment statuses
         event = validated_data["event"]
+
         if event.paid_registration:
-            # Find the 'pending' payment status
-            from apps.base.models import MasterChoice
-
-            pending_status = MasterChoice.objects.filter(
-                choice_type__name="payment_status", value_en__iexact="Pending"
-            ).first()
-            validated_data["payment_status"] = pending_status
+            validated_data["payment_status"] = PaymentStatusChoices.PENDING
         else:
-            # Find the 'paid' payment status (for events that don't require payment)
-            from apps.base.models import MasterChoice
+            validated_data["payment_status"] = PaymentStatusChoices.PAID  # No payment needed
 
-            paid_status = MasterChoice.objects.filter(
-                choice_type__name="payment_status", value_en__iexact="Paid"
-            ).first()
-            validated_data["payment_status"] = paid_status
+        # Use registration_status field
+        validated_data["registration_status"] = "pending"
 
         registration = EventRegistration.objects.create(**validated_data)
         return registration

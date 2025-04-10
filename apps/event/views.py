@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+import os
+from io import BytesIO
+
+import openpyxl
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.db.models import Q
+from django.http import JsonResponse
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework import status
@@ -100,6 +109,147 @@ class EventViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
+
+        # Check for download flag
+        download = request.query_params.get("download", "false").lower() == "true"
+
+        # Filter by event if provided
+        event_id = request.query_params.get("event")
+        if event_id:
+            queryset = queryset.filter(event_id=event_id)
+
+        # Filter by registration status if provided
+        status_param = request.query_params.get("status")
+        if status_param:
+            queryset = queryset.filter(registration_status=status_param)
+
+        # Filter by payment status if provided
+        payment_status = request.query_params.get("payment_status")
+        if payment_status:
+            queryset = queryset.filter(payment_status=payment_status)
+
+        # Filter by attendance status if provided
+        attendance = request.query_params.get("is_attended")
+        if attendance is not None:
+            is_attended = attendance.lower() == "true"
+            queryset = queryset.filter(is_attended=is_attended)
+
+        # Search functionality
+        search_query = request.query_params.get("search")
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+                | Q(user__email__icontains=search_query)
+                | Q(user__phone_number__icontains=search_query)
+            )
+
+        # Sorting functionality
+        sort_by = request.query_params.get("sort_by", "registration_date")
+        sort_order = request.query_params.get("sort_order", "desc")
+
+        # Define allowed sort fields
+        allowed_sort_fields = {
+            "registration_date": "registration_date",
+            "name": "user__first_name",
+            "email": "user__email",
+            "status": "registration_status",
+            "attendance": "is_attended",
+            "payment": "payment_status",
+        }
+
+        # Get the actual field to sort by
+        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+        # Apply sorting
+        if sort_order.lower() == "asc":
+            queryset = queryset.order_by(sort_field)
+        else:
+            queryset = queryset.order_by(f"-{sort_field}")
+
+        # Handle download request
+        if download:
+            if not event_id:
+                return CustomResponse(
+                    message="Event ID is required to download registrations.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if not queryset.exists():
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                # Validate ownership
+                first_registration = queryset.first()
+                if not hasattr(first_registration.event, "created_by"):
+                    return CustomResponse(
+                        message="Unable to verify event ownership due to an internal error.",
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    )
+
+                user = request.user
+                if not (
+                    hasattr(user, "organizer_profile")
+                    and user.organizer_profile
+                    and first_registration.event.created_by == user.organizer_profile
+                ):
+                    return CustomResponse(
+                        message="You do not have permission to download registrations for this event.",
+                        status_code=status.HTTP_403_FORBIDDEN,
+                    )
+
+                # Generate Excel file
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Event Registrations"
+
+                # Define headers for the Excel file
+                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
+                worksheet.append(headers)
+
+                # Set column widths for readability
+                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        registration.user.email,
+                        registration.user.country_code or "",
+                        registration.user.phone_number,
+                    ]
+                    worksheet.append(row)
+
+                # Save the workbook to a buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Define file path and name
+                filename = "Event_Registrations.xlsx"
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "event_registration_sheets",
+                    str(event_id),
+                    filename,
+                )
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Default list response with pagination
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -108,15 +258,34 @@ class EventViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Events retrieved successfully",
+            message="Registrations retrieved successfully.",
             status_code=status.HTTP_200_OK,
         )
 
     def retrieve(self, request, *args, **kwargs):
+        """
+        Retrieve a single event by its ID.
+        """
         instance = self.get_object()
         serializer = self.get_serializer(instance)
+
+        # Add information about remaining slots
+        data = serializer.data
+
+        # Calculate registration statistics
+        if instance.registration_required and instance.participants_needed > 0:
+            total_registrations = EventRegistration.objects.filter(
+                event=instance, is_deleted=False
+            ).count()
+            remaining_slots = max(0, instance.participants_needed - total_registrations)
+
+            # Add slot information to the response
+            data["remaining_slots"] = remaining_slots
+            data["total_slots"] = instance.participants_needed
+            data["slots_filled"] = total_registrations
+
         return CustomResponse(
-            data=serializer.data,
+            data=data,
             message="Event retrieved successfully",
             status_code=status.HTTP_200_OK,
         )
@@ -154,8 +323,8 @@ class EventViewSet(viewsets.ModelViewSet):
                 )
             except serializers.ValidationError as e:
                 # Check for slots error
-                if "opportunity" in e.detail and "No remaining slots" in str(
-                    e.detail.get("opportunity", [""])[0]
+                if "event" in e.detail and "No remaining slots" in str(
+                    e.detail.get("event", [""])[0]
                 ):
                     # Get slots information
                     if hasattr(serializer, "_remaining_slots"):
@@ -176,7 +345,21 @@ class EventViewSet(viewsets.ModelViewSet):
                             "remaining_slots": remaining_slots,
                             "total_slots": event.participants_needed,
                         },
-                        message=str(e.detail.get("opportunity", ["No slots available"])[0]),
+                        message=str(e.detail.get("event", ["No slots available"])[0]),
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        errors=e.detail,
+                    )
+                # Handle due date error
+                elif "event" in e.detail and "due date" in str(e.detail.get("event", [""])[0]):
+                    return CustomResponse(
+                        data={
+                            "event": {
+                                "id": event.id,
+                                "title": event.title_en or event.title_ar,
+                            },
+                            "due_date": event.due_date,
+                        },
+                        message=str(e.detail.get("event", ["Registration closed"])[0]),
                         status_code=status.HTTP_400_BAD_REQUEST,
                         errors=e.detail,
                     )
@@ -195,6 +378,34 @@ class EventViewSet(viewsets.ModelViewSet):
 
 
 class EventRegistrationViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing event registrations.
+
+    Features:
+    - Organization users can manage registrations for their events
+    - Regular users can only see their own registrations
+    - Filter registrations by event, status, payment status, and attendance
+    - Search registrations by user's first name and last name
+    - Sort results by registration date, user name, status, etc.
+
+    Filtering parameters:
+    - event: Filter by event ID (e.g., ?event=123)
+    - status: Filter by registration status (e.g., ?status=pending)
+    - payment_status: Filter by payment status (e.g., ?payment_status=paid)
+    - is_attended: Filter by attendance status (e.g., ?is_attended=true)
+
+    Search parameter:
+    - search: Search only in user's first name and last name (e.g., ?search=john)
+
+    Sorting parameters:
+    - sort_by: Field to sort by [registration_date, name, email, status, attendance, payment]
+    - sort_order: Sort direction [asc, desc] (default: desc)
+
+    Example queries:
+    - /event-registrations/?search=john&status=approved&sort_by=name&sort_order=asc
+    - /event-registrations/?event=123&is_attended=true
+    """
+
     serializer_class = EventRegistrationSerializer
     pagination_class = CustomPagination
     permission_classes = [IsAuthenticated]
@@ -255,8 +466,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
         except serializers.ValidationError as e:
             # Check for slots error
-            if "opportunity" in e.detail and "No remaining slots" in str(
-                e.detail.get("opportunity", [""])[0]
+            if "event" in e.detail and "No remaining slots" in str(
+                e.detail.get("event", [""])[0]
             ):
                 # Get slots information
                 if hasattr(serializer, "_remaining_slots"):
@@ -274,7 +485,30 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         "remaining_slots": remaining_slots,
                         "total_slots": event.participants_needed,
                     },
-                    message=str(e.detail.get("opportunity", ["No slots available"])[0]),
+                    message=str(e.detail.get("event", ["No slots available"])[0]),
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=e.detail,
+                )
+            # Handle due date error
+            elif "event" in e.detail and "due date" in str(e.detail.get("event", [""])[0]):
+                return CustomResponse(
+                    data={
+                        "event": {"id": event.id, "title": event.title_en or event.title_ar},
+                        "due_date": event.due_date,
+                    },
+                    message=str(e.detail.get("event", ["Registration closed"])[0]),
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=e.detail,
+                )
+            # Handle creator cannot register error
+            elif "event" in e.detail and "creators cannot register" in str(
+                e.detail.get("event", [""])[0]
+            ):
+                return CustomResponse(
+                    data={
+                        "event": {"id": event.id, "title": event.title_en or event.title_ar}
+                    },
+                    message=str(e.detail.get("event", ["Creator cannot register"])[0]),
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
@@ -299,6 +533,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 message="Only the event organizer can update registrations.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
+
+        # Handle field name mappings for backwards compatibility
+        if "status" in request.data and "registration_status" not in request.data:
+            request.data["registration_status"] = request.data.pop("status")
 
         serializer = self.get_serializer(
             instance, data=request.data, partial=True, context={"request": request}
@@ -342,16 +580,146 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
 
+        # Check for download flag
+        download = request.query_params.get("download", "false").lower() == "true"
+
         # Filter by event if provided
         event_id = request.query_params.get("event")
         if event_id:
             queryset = queryset.filter(event_id=event_id)
 
-        # Filter by status if provided
+        # Filter by registration status if provided
         status_param = request.query_params.get("status")
         if status_param:
-            queryset = queryset.filter(status=status_param)
+            queryset = queryset.filter(registration_status=status_param)
 
+        # Filter by payment status if provided
+        payment_status = request.query_params.get("payment_status")
+        if payment_status:
+            queryset = queryset.filter(payment_status=payment_status)
+
+        # Filter by attendance status if provided
+        attendance = request.query_params.get("is_attended")
+        if attendance is not None:
+            is_attended = attendance.lower() == "true"
+            queryset = queryset.filter(is_attended=is_attended)
+
+        # Search functionality
+        search_query = request.query_params.get("search")
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+                | Q(user__email__icontains=search_query)
+                | Q(user__phone_number__icontains=search_query)
+            )
+
+        # Sorting functionality
+        sort_by = request.query_params.get("sort_by", "registration_date")
+        sort_order = request.query_params.get("sort_order", "desc")
+
+        # Define allowed sort fields
+        allowed_sort_fields = {
+            "registration_date": "registration_date",
+            "name": "user__first_name",
+            "email": "user__email",
+            "status": "registration_status",
+            "attendance": "is_attended",
+            "payment": "payment_status",
+        }
+
+        # Get the actual field to sort by
+        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+        # Apply sorting
+        if sort_order.lower() == "asc":
+            queryset = queryset.order_by(sort_field)
+        else:
+            queryset = queryset.order_by(f"-{sort_field}")
+
+        # Handle download request
+        if download:
+            if not event_id:
+                return CustomResponse(
+                    message="Event ID is required to download registrations.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if not queryset.exists():
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                # Validate ownership
+                first_registration = queryset.first()
+                if not hasattr(first_registration.event, "created_by"):
+                    return CustomResponse(
+                        message="Unable to verify event ownership due to an internal error.",
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    )
+
+                user = request.user
+                if not (
+                    hasattr(user, "organizer_profile")
+                    and user.organizer_profile
+                    and first_registration.event.created_by == user.organizer_profile
+                ):
+                    return CustomResponse(
+                        message="You do not have permission to download registrations for this event.",
+                        status_code=status.HTTP_403_FORBIDDEN,
+                    )
+
+                # Generate Excel file
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Event Registrations"
+
+                # Define headers for the Excel file
+                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
+                worksheet.append(headers)
+
+                # Set column widths for readability
+                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        registration.user.email,
+                        registration.user.country_code or "",
+                        registration.user.phone_number,
+                    ]
+                    worksheet.append(row)
+
+                # Save the workbook to a buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Define file path and name
+                filename = "Event_Registrations.xlsx"
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "event_registration_sheets",
+                    str(event_id),
+                    filename,
+                )
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Default list response with pagination
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -361,16 +729,6 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         return CustomResponse(
             data=serializer.data,
             message="Registrations retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
-
-    def retrieve(self, request, *args, **kwargs):
-        instance = self.get_object()
-        serializer = self.get_serializer(instance)
-
-        return CustomResponse(
-            data=serializer.data,
-            message="Registration retrieved successfully.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -384,7 +742,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         # Filter by status if provided
         status_param = request.query_params.get("status")
         if status_param:
-            queryset = queryset.filter(status=status_param)
+            queryset = queryset.filter(registration_status=status_param)
 
         # Filter by upcoming/past events
         time_filter = request.query_params.get("time")
@@ -406,58 +764,404 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             status_code=status.HTTP_200_OK,
         )
 
-    @action(detail=False, methods=["get"], url_path="event-registrations/(?P<event_id>[^/.]+)")
-    def event_registrations(self, request, event_id=None):
-        """Get all registrations for a specific event (for organizers only)"""
+    @action(detail=True, methods=["get"], url_path="registrations")
+    def event_registrations(self, request, pk=None):
+        """
+        Get all registrations for a specific event with search, filtering, and sorting.
+        """
+        # Check for download flag
+        download = request.query_params.get("download", "false").lower() == "true"
+
+        # Check if the event exists and if the user has permission to view it
         try:
-            event = Event.objects.get(pk=event_id)
+            event = Event.objects.get(id=pk, is_deleted=False)
+        except Event.DoesNotExist:
+            return CustomResponse(
+                message=f"Event with ID {pk} does not exist.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Check permission to access registrations
+        user = request.user
+        is_organizer = (
+            hasattr(user, "organizer_profile")
+            and user.organizer_profile
+            and event.created_by == user.organizer_profile
+        )
+
+        if not is_organizer:
+            return CustomResponse(
+                message="Only the event organizer can view all registrations.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Get registrations for this event
+        queryset = EventRegistration.objects.filter(
+            event_id=pk, is_deleted=False
+        ).select_related("user", "event")
+
+        # Apply search, filtering, and sorting
+
+        # Filter by registration status if provided
+        status_param = request.query_params.get("status")
+        if status_param:
+            queryset = queryset.filter(registration_status=status_param)
+
+        # Filter by payment status if provided
+        payment_status = request.query_params.get("payment_status")
+        if payment_status:
+            queryset = queryset.filter(payment_status=payment_status)
+
+        # Filter by attendance status if provided
+        attendance = request.query_params.get("is_attended")
+        if attendance is not None:
+            is_attended = attendance.lower() == "true"
+            queryset = queryset.filter(is_attended=is_attended)
+
+        # Search functionality - exact filtering on name
+        search_query = request.query_params.get("search")
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+            )
+
+        # Sorting functionality
+        sort_by = request.query_params.get("sort_by", "registration_date")
+        sort_order = request.query_params.get("sort_order", "desc")
+
+        # Define allowed sort fields
+        allowed_sort_fields = {
+            "registration_date": "registration_date",
+            "name": "user__first_name",
+            "email": "user__email",
+            "status": "registration_status",
+            "attendance": "is_attended",
+            "payment": "payment_status",
+        }
+
+        # Get the actual field to sort by
+        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+        # Apply sorting
+        if sort_order.lower() == "asc":
+            queryset = queryset.order_by(sort_field)
+        else:
+            queryset = queryset.order_by(f"-{sort_field}")
+
+        # Calculate statistics
+        total_registrations = queryset.count()
+        pending = queryset.filter(registration_status="pending").count()
+        approved = queryset.filter(registration_status="approved").count()
+        rejected = queryset.filter(registration_status="rejected").count()
+        attended = queryset.filter(is_attended=True).count()
+
+        # Calculate available slots
+        total_slots = event.participants_needed
+        slots_available = max(0, total_slots - total_registrations)
+
+        # Handle download request
+        if download:
+            if not queryset.exists():
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                # Generate Excel file
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Event Registrations"
+
+                # Define headers for the Excel file
+                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
+                worksheet.append(headers)
+
+                # Set column widths for readability
+                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        registration.user.email,
+                        registration.user.country_code or "",
+                        registration.user.phone_number,
+                    ]
+                    worksheet.append(row)
+
+                # Save the workbook to a buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Define file path and name
+                filename = "Event_Registrations.xlsx"
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "event_registration_sheets",
+                    str(pk),
+                    filename,
+                )
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Paginate results
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response_data = {
+                "registrations": serializer.data,
+                "stats": {
+                    "total": total_registrations,
+                    "pending": pending,
+                    "approved": approved,
+                    "rejected": rejected,
+                    "attended": attended,
+                    "slots_available": slots_available,
+                },
+            }
+            return self.get_paginated_response(response_data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        response_data = {
+            "registrations": serializer.data,
+            "stats": {
+                "total": total_registrations,
+                "pending": pending,
+                "approved": approved,
+                "rejected": rejected,
+                "attended": attended,
+                "slots_available": slots_available,
+            },
+        }
+
+        return CustomResponse(
+            data=response_data,
+            message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def get_paginated_response(self, data):
+        """
+        Override to handle custom response format with stats.
+        """
+        if isinstance(data, dict) and "registrations" in data and "stats" in data:
+            # If we already have the proper structure with registrations and stats
+            return self.paginator.get_paginated_response(data)
+        else:
+            # Default case - wrap standard data
+            return self.paginator.get_paginated_response(data)
+
+    def event_registrations_by_id(self, request, event_id=None):
+        """
+        Get all registrations for a specific event by direct event ID.
+        Supports optional search and filtering.
+        """
+        # Check for download flag
+        download = request.query_params.get("download", "false").lower() == "true"
+
+        # Check if the event exists and if the user has permission to view it
+        try:
+            event = Event.objects.get(id=event_id, is_deleted=False)
         except Event.DoesNotExist:
             return CustomResponse(
                 message=f"Event with ID {event_id} does not exist.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        # Check if user is the organizer
+        # Check permission to access registrations
         user = request.user
-        if not (
+        is_organizer = (
             hasattr(user, "organizer_profile")
             and user.organizer_profile
             and event.created_by == user.organizer_profile
-        ):
+        )
+
+        if not is_organizer:
             return CustomResponse(
                 message="Only the event organizer can view all registrations.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
+        # Get all registrations for this event
         queryset = EventRegistration.objects.filter(
-            event=event, is_deleted=False
-        ).select_related("user")
+            event_id=event_id, is_deleted=False
+        ).select_related("user", "event")
 
-        # Filter by status if provided
+        # Apply search on user name only if search parameter is provided
+        search_query = request.query_params.get("search")
+        if search_query:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search_query)
+                | Q(user__last_name__icontains=search_query)
+            )
+
+        # Filter by registration status if provided
         status_param = request.query_params.get("status")
         if status_param:
-            queryset = queryset.filter(status=status_param)
+            queryset = queryset.filter(registration_status=status_param)
 
-        # Get registration stats
-        registration_stats = {
-            "total": queryset.count(),
-            "pending": queryset.filter(status="pending").count(),
-            "approved": queryset.filter(status="approved").count(),
-            "rejected": queryset.filter(status="rejected").count(),
-            "attended": queryset.filter(is_attended=True).count(),
-            "slots_available": max(0, event.participants_needed - queryset.count()),
+        # Filter by payment status if provided
+        payment_status = request.query_params.get("payment_status")
+        if payment_status:
+            queryset = queryset.filter(payment_status=payment_status)
+
+        # Filter by attendance status if provided
+        attendance = request.query_params.get("is_attended")
+        if attendance is not None:
+            is_attended = attendance.lower() == "true"
+            queryset = queryset.filter(is_attended=is_attended)
+
+        # Handle download request
+        if download:
+            if not queryset.exists():
+                return CustomResponse(
+                    message="No registrations found to generate an Excel file.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                # Generate Excel file
+                workbook = openpyxl.Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Event Registrations"
+
+                # Define headers for the Excel file
+                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
+                worksheet.append(headers)
+
+                # Set column widths for readability
+                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
+                for col, width in column_widths.items():
+                    worksheet.column_dimensions[col].width = width
+
+                # Populate Excel with data from the filtered queryset
+                for registration in queryset:
+                    row = [
+                        registration.user.get_full_name() or registration.user.username,
+                        registration.user.email,
+                        registration.user.country_code or "",
+                        registration.user.phone_number,
+                    ]
+                    worksheet.append(row)
+
+                # Save the workbook to a buffer
+                buffer = BytesIO()
+                workbook.save(buffer)
+                buffer.seek(0)
+
+                # Define file path and name
+                filename = "Event_Registrations.xlsx"
+                file_path = os.path.join(
+                    settings.STORAGE_PATH,
+                    "event_registration_sheets",
+                    str(event_id),
+                    filename,
+                )
+                default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                download_url = default_storage.url(file_path)
+
+                return JsonResponse({"downloadUrl": download_url})
+
+            except Exception as e:
+                return CustomResponse(
+                    message=f"Failed to generate Excel file: {str(e)}",
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        # Calculate statistics - get stats for all registrations for this event
+        all_registrations = EventRegistration.objects.filter(
+            event_id=event_id, is_deleted=False
+        )
+        total_registrations = all_registrations.count()
+        pending = all_registrations.filter(registration_status="pending").count()
+        approved = all_registrations.filter(registration_status="approved").count()
+        rejected = all_registrations.filter(registration_status="rejected").count()
+        attended = all_registrations.filter(is_attended=True).count()
+
+        # Calculate available slots
+        total_slots = event.participants_needed
+        slots_available = max(0, total_slots - total_registrations)
+
+        # Apply sorting
+        sort_by = request.query_params.get("sort_by", "registration_date")
+        sort_order = request.query_params.get("sort_order", "desc")
+
+        # Define allowed sort fields
+        allowed_sort_fields = {
+            "registration_date": "registration_date",
+            "name": "user__first_name",
+            "email": "user__email",
+            "status": "registration_status",
+            "attendance": "is_attended",
+            "payment": "payment_status",
         }
 
+        # Get the actual field to sort by
+        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+        # Apply sorting
+        if sort_order.lower() == "asc":
+            queryset = queryset.order_by(sort_field)
+        else:
+            queryset = queryset.order_by(f"-{sort_field}")
+
+        # Paginate results
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            paginated_response = self.get_paginated_response(serializer.data)
-            paginated_response.data["stats"] = registration_stats
-            return paginated_response
+            response_data = {
+                "registrations": serializer.data,
+                "stats": {
+                    "total": total_registrations,
+                    "pending": pending,
+                    "approved": approved,
+                    "rejected": rejected,
+                    "attended": attended,
+                    "slots_available": slots_available,
+                },
+            }
+            return self.get_paginated_response(response_data)
 
         serializer = self.get_serializer(queryset, many=True)
+        response_data = {
+            "registrations": serializer.data,
+            "stats": {
+                "total": total_registrations,
+                "pending": pending,
+                "approved": approved,
+                "rejected": rejected,
+                "attended": attended,
+                "slots_available": slots_available,
+            },
+        }
+
         return CustomResponse(
-            data={"registrations": serializer.data, "stats": registration_stats},
+            data=response_data,
             message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Retrieve a single event registration.
+        """
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return CustomResponse(
+            data=serializer.data,
+            message="Registration retrieved successfully.",
             status_code=status.HTTP_200_OK,
         )

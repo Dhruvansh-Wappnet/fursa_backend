@@ -14,5 +14,10 @@ router.register(
 )
 
 urlpatterns = [
+    # Custom path for direct access to event registrations - must come before router URLs
+    path(
+        "event-registrations/<int:event_id>/",
+        EventRegistrationViewSet.as_view({"get": "event_registrations_by_id"}),
+    ),
     path("", include(router.urls)),
 ]

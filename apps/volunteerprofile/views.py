@@ -284,9 +284,9 @@ class TopVolunteersView(generics.ListAPIView):
         if user_type:
             queryset = queryset.filter(user__user_type=user_type)
 
-        # Annotate with ranks and order by hours
+        # Annotate with ranks and order by hours - avoid conflict with the model's rank field
         queryset = queryset.annotate(
-            rank=Window(expression=DenseRank(), order_by=F("volunteer_hours").desc())
+            computed_rank=Window(expression=DenseRank(), order_by=F("volunteer_hours").desc())
         ).order_by("-volunteer_hours")
 
         return queryset
