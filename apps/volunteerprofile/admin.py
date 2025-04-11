@@ -42,8 +42,9 @@ from django import forms
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Badge
 from .models import VolunteerProfile
+
+# from .models import Badge
 
 
 class VolunteerProfileAdminForm(forms.ModelForm):
@@ -69,12 +70,12 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         return cleaned_data
 
 
-@admin.register(Badge)
-class BadgeAdmin(admin.ModelAdmin):
-    list_display = ("name", "min_hours", "max_hours", "priority")
-    list_filter = ("min_hours",)
-    search_fields = ("name", "description")
-    ordering = ("-priority", "-min_hours")
+# @admin.register(Badge)
+# class BadgeAdmin(admin.ModelAdmin):
+#     list_display = ("name", "min_hours", "max_hours", "priority")
+#     list_filter = ("min_hours",)
+#     search_fields = ("name", "description")
+#     ordering = ("-priority", "-min_hours")
 
 
 @admin.register(VolunteerProfile)

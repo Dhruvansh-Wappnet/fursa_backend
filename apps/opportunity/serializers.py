@@ -105,12 +105,42 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "user_type",
             "first_name",
             "last_name",
-            "full_name",  # Include the built-in full_name
+            "full_name",
             "profile_pic",
             "phone_number",
             "nationality",
+            "instagram_link",
+            "whatsapp_link",
+            "linkedin_link",
+            "facebook_link",
+            "twitter_link",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        request = self.context.get("request")
+        if instance.is_social_login:
+            if instance.profile_pic:
+                representation["profile_pic"] = (
+                    request.build_absolute_uri(instance.profile_pic.url)
+                    if request
+                    else instance.profile_pic.url
+                )
+            elif instance.social_profile_pic_url:
+                representation["profile_pic"] = instance.social_profile_pic_url
+            else:
+                representation["profile_pic"] = None
+        else:
+            if instance.profile_pic:
+                representation["profile_pic"] = (
+                    request.build_absolute_uri(instance.profile_pic.url)
+                    if request
+                    else instance.profile_pic.url
+                )
+            else:
+                representation["profile_pic"] = None
+        return representation
 
 
 class VolunteerOpportunitySerializer(serializers.ModelSerializer):
@@ -124,7 +154,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     user_type = serializers.CharField(source="created_by.user_type", read_only=True)
     registration_link = serializers.URLField(source="generated_link", read_only=True)
     gender = serializers.PrimaryKeyRelatedField(
-        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
         source="_gender",
         write_only=True,
         required=False,
@@ -249,7 +279,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
         start_date = data.get("start_date")
         end_date = data.get("end_date")
-        if start_date and end_date and start_date >= end_date:
+        if start_date and end_date and start_date > end_date:
             raise serializers.ValidationError(
                 {"end_date": "End date must be after start date."}
             )
@@ -273,6 +303,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
+        print("validated_data: ", validated_data)
         interest_names = validated_data.pop("interest_names", [])
         validated_data = translate_opportunity_data(validated_data)
         user = self.context["request"].user
@@ -638,7 +669,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     def _validate_dates(self, data):
         start_date = data.get("start_date")
         end_date = data.get("end_date")
-        if start_date and end_date and start_date >= end_date:
+        if start_date and end_date and start_date > end_date:
             raise serializers.ValidationError(
                 {"end_date": "End date must be after start date."}
             )
@@ -1601,6 +1632,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, data):
+        print("data: ", data)
         # Get the opportunity instance
         opportunity = data.get("opportunity")
 
@@ -1618,13 +1650,14 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         # 3. Validate time is within opportunity's start_time and end_time
         start_time = data.get("start_time")
         end_time = data.get("end_time")
+        print("start_time: ", start_time, "end_time: ", end_time)
 
         if start_time and end_time and opportunity.start_time and opportunity.end_time:
             if not (opportunity.start_time <= start_time <= end_time <= opportunity.end_time):
                 raise serializers.ValidationError(
                     "Time slot must be within opportunity's start_time and end_time."
                 )
-            if start_time >= end_time:
+            if start_time > end_time:
                 raise serializers.ValidationError("Start time must be before end time.")
 
         # 5. Validate participants_needed
@@ -1656,6 +1689,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
 
     def update(self, instance, validated_data):
+        print("validated_data: ", validated_data)
         # 1. Check if user is the opportunity creator (will be handled in view)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
