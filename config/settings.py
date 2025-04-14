@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.contactUs",
     "apps.community",
     "apps.event",
+    "apps.my_calendar",
     "drf_yasg",
     "django_extensions",
     "corsheaders",

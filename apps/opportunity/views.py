@@ -469,28 +469,23 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         if opportunity_id:
             queryset = queryset.filter(opportunity_id=opportunity_id)
 
-        # Existing filters for role and team names
-        role_name_en = self.request.query_params.get("role_name_en")
-        role_name_ar = self.request.query_params.get("role_name_ar")
-        team_name_en = self.request.query_params.get("team_name_en")
-        team_name_ar = self.request.query_params.get("team_name_ar")
-        if role_name_en:
-            queryset = queryset.filter(assignments__role__role_name_en__icontains=role_name_en)
-        if role_name_ar:
-            queryset = queryset.filter(assignments__role__role_name_ar__icontains=role_name_ar)
-        if team_name_en:
-            queryset = queryset.filter(assignments__team__team_name_en__icontains=team_name_en)
-        if team_name_ar:
-            queryset = queryset.filter(assignments__team__team_name_ar__icontains=team_name_ar)
+        # Use role_id and team_id filters - support for multiple values
+        role_ids = self.request.query_params.getlist("role_id")
+        team_ids = self.request.query_params.getlist("team_id")
+
+        if role_ids:
+            queryset = queryset.filter(assignments__role_id__in=role_ids)
+        if team_ids:
+            queryset = queryset.filter(assignments__team_id__in=team_ids)
 
         # Search filters for email and name
-        email = self.request.query_params.get("email")
-        name = self.request.query_params.get("name")
-        if email:
-            queryset = queryset.filter(user__email__icontains=email)
-        if name:
+        search = self.request.query_params.get("search")
+
+        if search:
             queryset = queryset.filter(
-                Q(user__first_name__icontains=name) | Q(user__last_name__icontains=name)
+                Q(user__email__icontains=search)
+                | Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
             )
 
         return queryset.distinct()
