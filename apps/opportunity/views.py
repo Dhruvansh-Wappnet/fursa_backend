@@ -1166,7 +1166,7 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
             return LearnServeOpportuntiyTimeSlot.objects.none()
 
         return LearnServeOpportuntiyTimeSlot.objects.filter(
-            opportunity_id=opportunity_id
+            opportunity_id=opportunity_id, is_deleted=False
         ).select_related("opportunity")
 
     def _get_remaining_participants(self, opportunity):
@@ -1244,21 +1244,24 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
+        print("serializer: ", serializer)
         instance = self.get_object()
+        print("instance: ", instance)
         if instance.opportunity.created_by != self.request.user:
             return CustomResponse(
                 message="Only the opportunity creator can update time slots.",
                 status_code=status.HTTP_403_FORBIDDEN,
-                errors={"permission": "Forbidden"},
             )
         serializer.save()
 
     def update(self, request, *args, **kwargs):
+        print("request.data: ", request.data)
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         response = self.perform_update(serializer)
+        print("response: ", response)
         if response and response.status_code >= 400:
             return response
         return CustomResponse(

@@ -9,8 +9,10 @@ from .views import VolunteerStatisticsListView
 from .views import VolunteerStatisticsSummaryView
 
 urlpatterns = [
-    path("profile/", VolunteerProfileView.as_view(), name="volunteer-profile"),
-    path("qr-code/", VolunteerQRCodeView.as_view(), name="volunteer-qr-code"),
+    path("volunteer-profile/", VolunteerProfileView.as_view(), name="volunteer-profile"),
+    path(
+        "volunteer-profile/qr-code/", VolunteerQRCodeView.as_view(), name="volunteer-qr-code"
+    ),
     path(
         "statistics/", VolunteerStatisticsListView.as_view(), name="volunteer-statistics-list"
     ),

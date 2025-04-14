@@ -54,6 +54,7 @@ class SponsorSerializer(serializers.ModelSerializer):
             "_org_type_id",
             "person_name",
             "email",
+            "country_code",
             "phone_number",
             "_type_of_support",
             "_type_of_support_id",

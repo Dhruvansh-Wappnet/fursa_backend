@@ -81,7 +81,7 @@ class VolunteerOpportunity(Opportunity):
         related_name="volunteer_opportunity_genders",
         blank=True,
         null=True,
-        limit_choices_to={"choice_type__name": "gender"},
+        limit_choices_to={"choice_type__name": "opportunity_gender"},
     )
     is_public = models.BooleanField(default=True)
     license_image = models.ImageField(
