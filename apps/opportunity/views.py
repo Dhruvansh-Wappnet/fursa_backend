@@ -66,6 +66,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
     serializer_class = LearnServeOpportunitySerializer
     queryset = LearnServeOpportunity.objects.all()
     permission_classes = [permissions.AllowAny]
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         """
@@ -74,6 +75,8 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If not authenticated, return all opportunities with query params applied.
         """
         queryset = self.queryset
+
+        queryset = queryset.filter(approval_status="approved")
 
         # Apply authentication-based filtering
         if self.request.user.is_authenticated:
@@ -124,18 +127,19 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         """
-        Custom list method to return all opportunities, with is_creator for authenticated users.
+        Custom list method to return all opportunities, with pagination.
         """
         queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
         serializer = self.get_serializer(queryset, many=True)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Opportunities retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunities retrieved successfully",
+            status_code=status.HTTP_200_OK,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -144,14 +148,52 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         instance = self.get_object()
         serializer = self.get_serializer(instance)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Opportunity retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity retrieved successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def create(self, request, *args, **kwargs):
+        """
+        Custom create method using CustomResponse.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity created successfully",
+            status_code=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def update(self, request, *args, **kwargs):
+        """
+        Custom update method using CustomResponse.
+        """
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity updated successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Custom destroy method using CustomResponse.
+        """
+        instance = self.get_object()
+        self.perform_destroy(instance)
+        return CustomResponse(
+            data=None,
+            message="Opportunity deleted successfully",
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
     @action(detail=False, methods=["get"], permission_classes=[permissions.IsAuthenticated])
@@ -160,15 +202,16 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         Custom action to get all opportunities created by the current user.
         """
         queryset = self.queryset.filter(created_by=request.user)
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
         serializer = self.get_serializer(queryset, many=True)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Your opportunities retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Your opportunities retrieved successfully",
+            status_code=status.HTTP_200_OK,
         )
 
 

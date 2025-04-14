@@ -1181,8 +1181,6 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
-    # user_first_name = serializers.CharField(source="user.first_name", read_only=True)
-    # user_last_name = serializers.CharField(source="user.last_name", read_only=True)
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_contact_number = serializers.CharField(
         source="user.contact_number", read_only=True, allow_null=True
@@ -1190,6 +1188,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     team = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -1199,8 +1198,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            # "user_first_name",
-            # "user_last_name",
             "full_name",
             "user_email",
             "user_contact_number",
@@ -1212,8 +1209,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            # "user_first_name",
-            # "user_last_name",
             "full_name",
             "user_email",
             "user_contact_number",
@@ -1243,6 +1238,32 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 "name_ar": assignment.role.role_name_ar,
             }
         return None
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        request = self.context.get("request")
+        user = instance.user
+        if user.is_social_login:
+            if user.profile_pic:
+                representation["user"]["profile_pic"] = (
+                    request.build_absolute_uri(user.profile_pic.url)
+                    if request
+                    else user.profile_pic.url
+                )
+            elif user.social_profile_pic_url:
+                representation["user"]["profile_pic"] = user.social_profile_pic_url
+            else:
+                representation["user"]["profile_pic"] = None
+        else:
+            if user.profile_pic:
+                representation["user"]["profile_pic"] = (
+                    request.build_absolute_uri(user.profile_pic.url)
+                    if request
+                    else user.profile_pic.url
+                )
+            else:
+                representation["user"]["profile_pic"] = None
+        return representation
 
     def validate(self, data):
         request = self.context.get("request")
