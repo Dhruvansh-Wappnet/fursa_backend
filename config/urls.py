@@ -60,5 +60,6 @@ urlpatterns = [
     path("api/", include("apps.contactUs.urls")),
     path("api/", include("apps.community.urls")),
     path("api/", include("apps.event.urls")),
+    path("api/", include("apps.my_calendar.urls")),
     path("admin/", admin.site.urls),
 ]

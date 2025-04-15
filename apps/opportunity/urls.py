@@ -15,6 +15,8 @@ from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
 from .views import UpdateAttendanceView
+from .views import VolunteerAttendanceHistoryView
+from .views import VolunteerAttendanceView
 from .views import VolunteerOpportunityRegistrationViewSet
 from .views import VolunteerOpportunityRoleViewSet
 from .views import VolunteerOpportunityTeamViewSet
@@ -89,5 +91,15 @@ urlpatterns = [
         "opportunity-feedback/<int:feedback_id>/like/",
         FeedbackLikeView.as_view(),
         name="opportunity-feedback-like",
+    ),
+    path(
+        "volunteer-attendance/scan/",
+        VolunteerAttendanceView.as_view(),
+        name="volunteer-attendance-scan",
+    ),
+    path(
+        "volunteer-attendance/history/",
+        VolunteerAttendanceHistoryView.as_view(),
+        name="volunteer-attendance-history",
     ),
 ]

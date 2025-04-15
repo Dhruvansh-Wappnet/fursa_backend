@@ -6,6 +6,7 @@ from django.utils import timezone
 from googletrans import Translator
 from rest_framework import serializers
 
+from .constants import AttendanceStatusChoices
 from .models import FeedbackLike
 from .models import Interest
 from .models import LearnServeOpportunity
@@ -17,6 +18,7 @@ from .models import OpportunityImage
 from .models import OpportunitySponsorImage
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
+from .models import VolunteerOpportunityAttendance
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
@@ -31,6 +33,8 @@ from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
+from apps.volunteerprofile.models import VolunteerProfile
+from apps.volunteerprofile.models import VolunteerStatistics
 
 translator = Translator()
 
@@ -1177,8 +1181,6 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
-    # user_first_name = serializers.CharField(source="user.first_name", read_only=True)
-    # user_last_name = serializers.CharField(source="user.last_name", read_only=True)
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_contact_number = serializers.CharField(
         source="user.contact_number", read_only=True, allow_null=True
@@ -1186,6 +1188,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     team = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -1195,8 +1198,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            # "user_first_name",
-            # "user_last_name",
             "full_name",
             "user_email",
             "user_contact_number",
@@ -1208,8 +1209,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            # "user_first_name",
-            # "user_last_name",
             "full_name",
             "user_email",
             "user_contact_number",
@@ -1239,6 +1238,32 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 "name_ar": assignment.role.role_name_ar,
             }
         return None
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        request = self.context.get("request")
+        user = instance.user
+        if user.is_social_login:
+            if user.profile_pic:
+                representation["user"]["profile_pic"] = (
+                    request.build_absolute_uri(user.profile_pic.url)
+                    if request
+                    else user.profile_pic.url
+                )
+            elif user.social_profile_pic_url:
+                representation["user"]["profile_pic"] = user.social_profile_pic_url
+            else:
+                representation["user"]["profile_pic"] = None
+        else:
+            if user.profile_pic:
+                representation["user"]["profile_pic"] = (
+                    request.build_absolute_uri(user.profile_pic.url)
+                    if request
+                    else user.profile_pic.url
+                )
+            else:
+                representation["user"]["profile_pic"] = None
+        return representation
 
     def validate(self, data):
         request = self.context.get("request")
@@ -2028,3 +2053,255 @@ class FeedbackLikeSerializer(serializers.ModelSerializer):
         model = FeedbackLike
         fields = ["id", "user", "feedback", "is_liked", "created_at", "updated_at"]
         read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+
+class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
+    volunteer_uuid = serializers.CharField(write_only=True, required=True)
+    opportunity_id = serializers.IntegerField(write_only=True, required=True)
+    attendance_type = serializers.ChoiceField(
+        choices=[
+            (AttendanceStatusChoices.ENTRY, "Entry"),
+            (AttendanceStatusChoices.EXIT, "Exit"),
+        ],
+        write_only=True,
+        required=False,
+    )
+    volunteer_name = serializers.SerializerMethodField(read_only=True)
+    opportunity_title = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = VolunteerOpportunityAttendance
+        fields = [
+            "id",
+            "registration",
+            "volunteer_uuid",
+            "volunteer_name",
+            "opportunity_id",
+            "opportunity_title",
+            "entry_time",
+            "exit_time",
+            "attended_date",
+            "total_hours",
+            "attendance_status",
+            "attendance_type",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "registration",
+            "volunteer_name",
+            "opportunity_title",
+            "total_hours",
+            "attendance_status",
+            "attended_date",
+            "created_at",
+            "updated_at",
+            "entry_time",
+            "exit_time",
+        ]
+
+    def get_volunteer_name(self, obj):
+        if obj.registration and obj.registration.user:
+            user = obj.registration.user
+            return user.get_full_name() or user.email
+        return None
+
+    def get_opportunity_title(self, obj):
+        if obj.registration and obj.registration.opportunity:
+            return (
+                obj.registration.opportunity.title_en or obj.registration.opportunity.title_ar
+            )
+        return None
+
+    def validate(self, data):
+        volunteer_uuid = data.get("volunteer_uuid")
+        opportunity_id = data.get("opportunity_id")
+
+        try:
+            volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+        except VolunteerProfile.DoesNotExist:
+            raise serializers.ValidationError(
+                {"volunteer_uuid": "Volunteer with this UUID does not exist."}
+            )
+
+        try:
+            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id, is_deleted=False)
+        except VolunteerOpportunity.DoesNotExist:
+            raise serializers.ValidationError(
+                {"opportunity_id": "Opportunity with this ID does not exist."}
+            )
+
+        # Check if volunteer is registered for this opportunity with approved status
+        try:
+            registration = VolunteerOpportunityRegistration.objects.get(
+                opportunity=opportunity, user=volunteer.user, is_deleted=False
+            )
+
+            # Check if registration is approved
+            if registration.status != OrganizationStatusChoices.APPROVED:
+                raise serializers.ValidationError(
+                    {
+                        "registration": f"Volunteer registration has not been approved. Current status: {registration.status}"
+                    }
+                )
+
+        except VolunteerOpportunityRegistration.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "registration": "This volunteer is not registered for this opportunity. Please register before checking in."
+                }
+            )
+
+        data["registration"] = registration
+        return data
+
+    def create(self, validated_data):
+        registration = validated_data.get("registration")
+        # If attendance_type is not provided, automatically determine it
+        attendance_type = validated_data.pop("attendance_type", None)
+        validated_data.pop("volunteer_uuid", None)
+        validated_data.pop("opportunity_id", None)
+
+        today = timezone.now().date()
+        current_time = timezone.now()
+
+        # Try to get attendance records for today - use filter() instead of get() to handle multiple records
+        attendance_records = VolunteerOpportunityAttendance.objects.filter(
+            registration=registration, attended_date=today, is_deleted=False
+        ).order_by(
+            "-created_at"
+        )  # Get the most recent one first
+
+        # If attendance records exist for today
+        if attendance_records.exists():
+            # Get the most recent attendance record
+            attendance = attendance_records.first()
+
+            # If attendance_type is explicitly provided, use it
+            if attendance_type:
+                if attendance_type == AttendanceStatusChoices.ENTRY:
+                    attendance.entry_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.ENTRY
+                elif attendance_type == AttendanceStatusChoices.EXIT and attendance.entry_time:
+                    attendance.exit_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.COMPLETED
+            else:
+                # Auto-determine entry/exit based on current record state
+                if not attendance.entry_time:
+                    # No entry time, set it
+                    attendance.entry_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.ENTRY
+                elif not attendance.exit_time:
+                    # Has entry but no exit, set exit time
+                    attendance.exit_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.COMPLETED
+                else:
+                    # Both entry and exit are set, create a new record
+                    # First, update volunteer statistics from the completed record
+                    self._update_volunteer_statistics(registration, attendance)
+
+                    # Create a new attendance record for a new session
+                    attendance = VolunteerOpportunityAttendance.objects.create(
+                        registration=registration,
+                        entry_time=current_time,
+                        attended_date=today,
+                        attendance_status=AttendanceStatusChoices.ENTRY,
+                    )
+                    return attendance
+
+            attendance.save()
+
+            # Update volunteer statistics if the attendance is complete
+            if attendance.entry_time and attendance.exit_time:
+                self._update_volunteer_statistics(registration, attendance)
+
+            return attendance
+        else:
+            # No record exists for today, create a new one with entry time
+            attendance = VolunteerOpportunityAttendance.objects.create(
+                registration=registration,
+                entry_time=current_time,
+                attended_date=today,
+                attendance_status=AttendanceStatusChoices.ENTRY,
+            )
+            return attendance
+
+    def _update_volunteer_statistics(self, registration, attendance):
+        """Update volunteer statistics with the hours from the completed attendance"""
+        if not attendance.entry_time or not attendance.exit_time:
+            return
+
+        volunteer = registration.user.volunteer_profile
+        hours_contributed = attendance.total_hours or 0
+
+        if hours_contributed <= 0:
+            return
+
+        # Update volunteer profile statistics
+        if volunteer.current_year_hours is not None:
+            volunteer.current_year_hours += hours_contributed
+        else:
+            volunteer.current_year_hours = hours_contributed
+
+        if volunteer.total_volunteer_hours is not None:
+            volunteer.total_volunteer_hours += hours_contributed
+        else:
+            volunteer.total_volunteer_hours = hours_contributed
+
+        # Update opportunity count if this is the first completed attendance for this registration
+        if (
+            not VolunteerOpportunityAttendance.objects.filter(
+                registration=registration,
+                attendance_status=AttendanceStatusChoices.COMPLETED,
+                is_deleted=False,
+            )
+            .exclude(id=attendance.id)
+            .exists()
+        ):
+            # This is the first completed attendance, increment total_opportunities
+            if volunteer.total_opportunities is not None:
+                volunteer.total_opportunities += 1
+            else:
+                volunteer.total_opportunities = 1
+
+        volunteer.save()
+
+        # Update yearly statistics
+        current_year = timezone.now().year
+        stats, created = VolunteerStatistics.objects.get_or_create(
+            user=volunteer.user,
+            year=current_year,
+            defaults={
+                "volunteer_hours": hours_contributed,
+                "opportunities_participated": 1
+                if not VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=volunteer.user,
+                    registration__opportunity=registration.opportunity,
+                    attendance_status=AttendanceStatusChoices.COMPLETED,
+                    is_deleted=False,
+                )
+                .exclude(id=attendance.id)
+                .exists()
+                else 0,
+            },
+        )
+
+        if not created:  # If not created
+            # Always add the hours
+            stats.volunteer_hours += hours_contributed
+
+            # Increment opportunities count only if this is the first completed attendance for this opportunity
+            if (
+                not VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=volunteer.user,
+                    registration__opportunity=registration.opportunity,
+                    attendance_status=AttendanceStatusChoices.COMPLETED,
+                    is_deleted=False,
+                )
+                .exclude(id=attendance.id)
+                .exists()
+            ):
+                stats.opportunities_participated += 1
+
+            stats.save()

@@ -10,12 +10,14 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Q
+from django.db.models import Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
+from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -24,6 +26,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .constants import AttendanceStatusChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
@@ -32,6 +35,7 @@ from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
+from .models import VolunteerOpportunityAttendance
 from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
@@ -43,12 +47,15 @@ from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
 from .serializers import OpportunityFeedbackSerializer
 from .serializers import UpdateAttendanceSerializer
+from .serializers import VolunteerOpportunityAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.volunteerprofile.models import VolunteerProfile
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -59,6 +66,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
     serializer_class = LearnServeOpportunitySerializer
     queryset = LearnServeOpportunity.objects.all()
     permission_classes = [permissions.AllowAny]
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         """
@@ -67,6 +75,8 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If not authenticated, return all opportunities with query params applied.
         """
         queryset = self.queryset
+
+        queryset = queryset.filter(approval_status="approved")
 
         # Apply authentication-based filtering
         if self.request.user.is_authenticated:
@@ -117,18 +127,19 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         """
-        Custom list method to return all opportunities, with is_creator for authenticated users.
+        Custom list method to return all opportunities, with pagination.
         """
         queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
         serializer = self.get_serializer(queryset, many=True)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Opportunities retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunities retrieved successfully",
+            status_code=status.HTTP_200_OK,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -137,14 +148,52 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         instance = self.get_object()
         serializer = self.get_serializer(instance)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Opportunity retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity retrieved successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def create(self, request, *args, **kwargs):
+        """
+        Custom create method using CustomResponse.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity created successfully",
+            status_code=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def update(self, request, *args, **kwargs):
+        """
+        Custom update method using CustomResponse.
+        """
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return CustomResponse(
+            data=serializer.data,
+            message="Opportunity updated successfully",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Custom destroy method using CustomResponse.
+        """
+        instance = self.get_object()
+        self.perform_destroy(instance)
+        return CustomResponse(
+            data=None,
+            message="Opportunity deleted successfully",
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
     @action(detail=False, methods=["get"], permission_classes=[permissions.IsAuthenticated])
@@ -153,15 +202,16 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         Custom action to get all opportunities created by the current user.
         """
         queryset = self.queryset.filter(created_by=request.user)
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
         serializer = self.get_serializer(queryset, many=True)
-        return Response(
-            {
-                "status": "success",
-                "code": 200,
-                "message": "Your opportunities retrieved successfully",
-                "data": serializer.data,
-                "meta": {},
-            }
+        return CustomResponse(
+            data=serializer.data,
+            message="Your opportunities retrieved successfully",
+            status_code=status.HTTP_200_OK,
         )
 
 
@@ -462,28 +512,23 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         if opportunity_id:
             queryset = queryset.filter(opportunity_id=opportunity_id)
 
-        # Existing filters for role and team names
-        role_name_en = self.request.query_params.get("role_name_en")
-        role_name_ar = self.request.query_params.get("role_name_ar")
-        team_name_en = self.request.query_params.get("team_name_en")
-        team_name_ar = self.request.query_params.get("team_name_ar")
-        if role_name_en:
-            queryset = queryset.filter(assignments__role__role_name_en__icontains=role_name_en)
-        if role_name_ar:
-            queryset = queryset.filter(assignments__role__role_name_ar__icontains=role_name_ar)
-        if team_name_en:
-            queryset = queryset.filter(assignments__team__team_name_en__icontains=team_name_en)
-        if team_name_ar:
-            queryset = queryset.filter(assignments__team__team_name_ar__icontains=team_name_ar)
+        # Use role_id and team_id filters - support for multiple values
+        role_ids = self.request.query_params.getlist("role_id")
+        team_ids = self.request.query_params.getlist("team_id")
+
+        if role_ids:
+            queryset = queryset.filter(assignments__role_id__in=role_ids)
+        if team_ids:
+            queryset = queryset.filter(assignments__team_id__in=team_ids)
 
         # Search filters for email and name
-        email = self.request.query_params.get("email")
-        name = self.request.query_params.get("name")
-        if email:
-            queryset = queryset.filter(user__email__icontains=email)
-        if name:
+        search = self.request.query_params.get("search")
+
+        if search:
             queryset = queryset.filter(
-                Q(user__first_name__icontains=name) | Q(user__last_name__icontains=name)
+                Q(user__email__icontains=search)
+                | Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
             )
 
         return queryset.distinct()
@@ -1032,65 +1077,259 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
 
 
 class ListAllOpportunities(APIView):
-    permission_classes = [IsAuthenticated]  # Only authenticated users can access
+    # Allow both authenticated and unauthenticated users
+    permission_classes = [AllowAny]
     pagination_class = CustomPagination
 
     def get(self, request):
-        # Fetch Volunteer Opportunities created by the user
-        volunteer_opportunities = VolunteerOpportunity.objects.filter(created_by=request.user)
+        # Check if user is authenticated
+        is_authenticated = request.user and request.user.is_authenticated
+        token_from_params = request.query_params.get("token")
+        search_term = request.query_params.get("search", "").lower()
+        opportunity_type = request.query_params.get("opportunity_type", "").lower()
+        filter_type = request.query_params.get("filter_type", "").lower()
 
-        # Fetch Learn & Serve Opportunities created by the user
-        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
-            created_by=request.user
-        )
+        # Initialize empty querysets
+        volunteer_opportunities = VolunteerOpportunity.objects.none()
+        learn_serve_opportunities = LearnServeOpportunity.objects.none()
 
-        if not volunteer_opportunities.exists() and not learn_serve_opportunities.exists():
-            return CustomResponse(
-                message="You have not created any opportunities yet.",
-                data=[],
-                status_code=status.HTTP_200_OK,
+        # Base visibility logic for authenticated vs unauthenticated users
+        if is_authenticated:
+            # For authenticated users without token
+            if not token_from_params:
+                # Show public approved opportunities + user's own
+                public_volunteer = VolunteerOpportunity.objects.filter(
+                    is_public=True, is_deleted=False, approval_status="approved"
+                )
+                own_volunteer = VolunteerOpportunity.objects.filter(
+                    created_by=request.user, is_deleted=False
+                )
+                volunteer_opportunities = (public_volunteer | own_volunteer).distinct()
+
+                # Same for learn_serve
+                if hasattr(LearnServeOpportunity, "is_public"):
+                    public_learn_serve = LearnServeOpportunity.objects.filter(
+                        is_public=True, approval_status="approved"
+                    )
+                    own_learn_serve = LearnServeOpportunity.objects.filter(
+                        created_by=request.user
+                    )
+                    learn_serve_opportunities = (
+                        public_learn_serve | own_learn_serve
+                    ).distinct()
+                else:
+                    # If no is_public field, show approved + own
+                    public_learn_serve = LearnServeOpportunity.objects.filter(
+                        approval_status="approved"
+                    )
+                    own_learn_serve = LearnServeOpportunity.objects.filter(
+                        created_by=request.user
+                    )
+                    learn_serve_opportunities = (
+                        public_learn_serve | own_learn_serve
+                    ).distinct()
+            else:
+                # With token, access all opportunities
+                volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
+                learn_serve_opportunities = LearnServeOpportunity.objects.all()
+        else:
+            # For unauthenticated users, only show public approved opportunities
+            volunteer_opportunities = VolunteerOpportunity.objects.filter(
+                is_public=True, is_deleted=False, approval_status="approved"
             )
 
-        # Apply Date Range Filter
-        start_date = request.query_params.get("start_date")
-        end_date = request.query_params.get("end_date")
-        if start_date:
-            volunteer_opportunities = volunteer_opportunities.filter(
-                start_date__gte=start_date
-            )
-            learn_serve_opportunities = learn_serve_opportunities.filter(
-                start_date__gte=start_date
-            )
-        if end_date:
-            volunteer_opportunities = volunteer_opportunities.filter(end_date__lte=end_date)
-            learn_serve_opportunities = learn_serve_opportunities.filter(
-                end_date__lte=end_date
-            )
+            if hasattr(LearnServeOpportunity, "is_public"):
+                learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+                    is_public=True, approval_status="approved"
+                )
+            else:
+                learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+                    approval_status="approved"
+                )
 
-        # Apply Categories Filter (using interests, case-insensitive)
-        categories = request.query_params.getlist(
-            "categories"
-        )  # e.g., ?categories=community,education
-        if categories:
-            # Convert categories to lowercase for case-insensitive matching
-            categories_lower = [category.lower() for category in categories]  # noqa
-            volunteer_opportunities = volunteer_opportunities.filter(
-                Q(interests__name_en__in=categories) | Q(interests__name_ar__in=categories)
-            ).distinct()
-            learn_serve_opportunities = learn_serve_opportunities.filter(
-                Q(interests__name_en__in=categories) | Q(interests__name_ar__in=categories)
-            ).distinct()
+        # Apply filter_type parameter for different filter options
+        if filter_type:
+            if filter_type == "organized":
+                # Show opportunities created by the user
+                if is_authenticated:
+                    volunteer_opportunities = VolunteerOpportunity.objects.filter(
+                        created_by=request.user, is_deleted=False
+                    )
+                    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+                        created_by=request.user
+                    )
+                else:
+                    # For unauthenticated users, return empty querysets
+                    volunteer_opportunities = VolunteerOpportunity.objects.none()
+                    learn_serve_opportunities = LearnServeOpportunity.objects.none()
 
-        # Apply Opportunity Status Filter (using opportunity_status)
+            elif filter_type == "volunteer":
+                # Show volunteer opportunities the user has registered for
+                if is_authenticated:
+                    volunteer_registrations = VolunteerOpportunityRegistration.objects.filter(
+                        user=request.user, is_deleted=False
+                    ).values_list("opportunity_id", flat=True)
+
+                    volunteer_opportunities = VolunteerOpportunity.objects.filter(
+                        id__in=volunteer_registrations, is_deleted=False
+                    )
+                    learn_serve_opportunities = LearnServeOpportunity.objects.none()
+                else:
+                    volunteer_opportunities = VolunteerOpportunity.objects.none()
+                    learn_serve_opportunities = LearnServeOpportunity.objects.none()
+
+            elif filter_type == "attendee":
+                # Show learn & serve opportunities the user has registered for
+                if is_authenticated:
+                    learn_serve_registrations = (
+                        LearnServeOpportunityRegistration.objects.filter(
+                            user=request.user
+                        ).values_list("opportunity_id", flat=True)
+                    )
+
+                    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+                        id__in=learn_serve_registrations
+                    )
+                    volunteer_opportunities = VolunteerOpportunity.objects.none()
+                else:
+                    volunteer_opportunities = VolunteerOpportunity.objects.none()
+                    learn_serve_opportunities = LearnServeOpportunity.objects.none()
+
+            elif filter_type == "sponsored":
+                # Show opportunities sponsored by the organization user
+                if (
+                    is_authenticated
+                    and hasattr(request.user, "user_type")
+                    and request.user.user_type == "organization"
+                ):
+                    # Check volunteer opportunities sponsored by this organization
+                    volunteer_opportunities = VolunteerOpportunity.objects.filter(
+                        opportunity_sponsor_images__organization__user=request.user,
+                        is_deleted=False,
+                    ).distinct()
+
+                    # Check learn_serve opportunities sponsored by this organization
+                    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+                        opportunity_sponsor_images__organization__user=request.user
+                    ).distinct()
+                else:
+                    volunteer_opportunities = VolunteerOpportunity.objects.none()
+                    learn_serve_opportunities = LearnServeOpportunity.objects.none()
+
+        # Apply opportunity_type filter with exact matching
+        if opportunity_type:
+            # Exact matching for volunteer type
+            if opportunity_type == "volunteer":
+                learn_serve_opportunities = LearnServeOpportunity.objects.none()
+
+                # Apply volunteer-specific filters
+                # Date Range Filter for volunteer opportunities
+                start_date = request.query_params.get("start_date")
+                end_date = request.query_params.get("end_date")
+
+                if start_date:
+                    volunteer_opportunities = volunteer_opportunities.filter(
+                        start_date__gte=start_date
+                    )
+                if end_date:
+                    volunteer_opportunities = volunteer_opportunities.filter(
+                        end_date__lte=end_date
+                    )
+
+                # Hour Range Filter for volunteer opportunities
+                min_hours = request.query_params.get("min_hours")
+                max_hours = request.query_params.get("max_hours")
+
+                if min_hours:
+                    volunteer_opportunities = volunteer_opportunities.filter(
+                        volunteer_hours_per_day__gte=float(min_hours)
+                    )
+                if max_hours:
+                    volunteer_opportunities = volunteer_opportunities.filter(
+                        volunteer_hours_per_day__lte=float(max_hours)
+                    )
+
+                # Tags/Interests Filter
+                tags = request.query_params.getlist("tags")
+                if tags:
+                    volunteer_opportunities = volunteer_opportunities.filter(
+                        Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                    ).distinct()
+
+                # Filter by user's interests if requested
+                my_interests = request.query_params.get("my_interests", "").lower() == "true"
+                if my_interests and is_authenticated:
+                    # Get the user's interests
+                    user_interests = []
+                    if (
+                        hasattr(request.user, "volunteer_profile")
+                        and request.user.volunteer_profile
+                    ):
+                        user_interests = list(
+                            request.user.volunteer_profile.interests.all().values_list(
+                                "id", flat=True
+                            )
+                        )
+
+                    if user_interests:
+                        volunteer_opportunities = volunteer_opportunities.filter(
+                            interests__id__in=user_interests
+                        ).distinct()
+                    else:
+                        # If user has no interests, return empty set to avoid showing irrelevant opportunities
+                        volunteer_opportunities = VolunteerOpportunity.objects.none()
+
+            # Exact matching for learn & serve type
+            elif opportunity_type == "learn":
+                volunteer_opportunities = VolunteerOpportunity.objects.none()
+
+                # Apply learn-specific filters
+                # Date Range Filter for learn opportunities
+                start_date = request.query_params.get("start_date")
+                end_date = request.query_params.get("end_date")
+
+                if start_date:
+                    learn_serve_opportunities = learn_serve_opportunities.filter(
+                        start_date__gte=start_date
+                    )
+                if end_date:
+                    learn_serve_opportunities = learn_serve_opportunities.filter(
+                        end_date__lte=end_date
+                    )
+
+                # Learning Type Filter
+                learning_type = request.query_params.get("learning_type")
+                if learning_type and hasattr(LearnServeOpportunity, "learning_type"):
+                    learn_serve_opportunities = learn_serve_opportunities.filter(
+                        learning_type=learning_type
+                    )
+
+                # Tags/Interests Filter
+                tags = request.query_params.getlist("tags")
+                if tags:
+                    learn_serve_opportunities = learn_serve_opportunities.filter(
+                        Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                    ).distinct()
+
+        # Apply text search if provided (for finding by title)
+        if search_term:
+            search_query = Q(title_en__icontains=search_term) | Q(
+                title_ar__icontains=search_term
+            )
+            volunteer_opportunities = volunteer_opportunities.filter(search_query)
+            learn_serve_opportunities = learn_serve_opportunities.filter(search_query)
+
+        # Apply Opportunity Status Filter
         opportunity_status = request.query_params.get("opportunity_status")
         if opportunity_status:
             # Validate the status value
             valid_statuses = [choice[0] for choice in OpportunityStatusChoices.choices]
             if opportunity_status not in valid_statuses:
                 return CustomResponse(
-                    message=f"Invalid opportunity_status value: {status}. Valid options are: {', '.join(valid_statuses)}",
+                    message=f"Invalid opportunity_status value: {opportunity_status}. Valid options are: {', '.join(valid_statuses)}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+
             volunteer_opportunities = volunteer_opportunities.filter(
                 opportunity_status=opportunity_status
             )
@@ -1098,51 +1337,36 @@ class ListAllOpportunities(APIView):
                 opportunity_status=opportunity_status
             )
 
-        # Combine both querysets into a list for serialization
-        combined_opportunities = list(volunteer_opportunities) + list(
-            learn_serve_opportunities
-        )
-        # Sort combined list by created_at (descending)
-        combined_opportunities.sort(key=lambda x: x.created_at, reverse=True)
+        # Serialize the opportunity data
+        serialized_volunteer = VolunteerOpportunitySerializer(
+            volunteer_opportunities, many=True, context={"request": request}
+        ).data
+
+        serialized_learn_serve = LearnServeOpportunitySerializer(
+            learn_serve_opportunities, many=True, context={"request": request}
+        ).data
+
+        # Combine into a single list
+        combined_data = serialized_volunteer + serialized_learn_serve
+
+        # Sort combined data by created_at (descending)
+        combined_data.sort(key=lambda x: x.get("created_at", ""), reverse=True)
 
         # Apply pagination
         paginator = self.pagination_class()
         try:
-            page = paginator.paginate_queryset(combined_opportunities, request, view=self)
-            if page is None:  # Handle case where paginate_queryset returns None
-                raise ValueError("Pagination returned None")
-
-            # Serialize each opportunity based on its type
-            serialized_data = []
-            for opportunity in page:
-                if isinstance(opportunity, VolunteerOpportunity):
-                    serializer = VolunteerOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                else:  # LearnServeOpportunity
-                    serializer = LearnServeOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                serialized_data.append(serializer.data)
-
-            return paginator.get_paginated_response(serialized_data)
-        except Exception as e:
-            # If pagination fails, return all data without pagination
-            serialized_data = []
-            for opportunity in combined_opportunities:
-                if isinstance(opportunity, VolunteerOpportunity):
-                    serializer = VolunteerOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                else:  # LearnServeOpportunity
-                    serializer = LearnServeOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                serialized_data.append(serializer.data)
-
+            page = paginator.paginate_queryset(combined_data, request, view=self)
+            if page is not None:
+                return paginator.get_paginated_response(page)
             return CustomResponse(
-                data=serialized_data,
-                message=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
+                data=combined_data,
+                message="Opportunities retrieved successfully",
+                status_code=status.HTTP_200_OK,
+            )
+        except Exception as e:  # noqa
+            return CustomResponse(
+                data=combined_data,
+                message="Opportunities retrieved successfully",
                 status_code=status.HTTP_200_OK,
             )
 
@@ -1237,9 +1461,7 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        print("serializer: ", serializer)
         instance = self.get_object()
-        print("instance: ", instance)
         if instance.opportunity.created_by != self.request.user:
             return CustomResponse(
                 message="Only the opportunity creator can update time slots.",
@@ -1248,13 +1470,11 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def update(self, request, *args, **kwargs):
-        print("request.data: ", request.data)
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         response = self.perform_update(serializer)
-        print("response: ", response)
         if response and response.status_code >= 400:
             return response
         return CustomResponse(
@@ -1529,5 +1749,287 @@ class FeedbackLikeView(APIView):
         return CustomResponse(
             data=serializer.data,
             message="Feedback like status updated successfully.",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class VolunteerAttendanceView(APIView):
+    """
+    API View to handle volunteer QR code scanning for attendance tracking.
+    POST: Scan a volunteer's QR code to record entry/exit time automatically
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        opportunity_id = request.data.get("opportunity_id")
+        volunteer_uuid = request.data.get("volunteer_uuid")
+        attendance_type = request.data.get("attendance_type")  # Optional
+
+        # Validate required parameters
+        missing_params = []
+        if not opportunity_id:
+            missing_params.append("opportunity_id")
+
+        if not volunteer_uuid:
+            missing_params.append("volunteer_uuid")
+
+        if missing_params:
+            return CustomResponse(
+                message=f"Missing required parameter(s): {', '.join(missing_params)}",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate attendance_type if provided
+        if attendance_type and attendance_type not in [
+            AttendanceStatusChoices.ENTRY,
+            AttendanceStatusChoices.EXIT,
+        ]:
+            return CustomResponse(
+                message=f"Attendance type must be either '{AttendanceStatusChoices.ENTRY}' or '{AttendanceStatusChoices.EXIT}'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate the opportunity exists and user has permission
+        try:
+            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id, is_deleted=False)
+
+            # Check if user has permission to manage attendance for this opportunity
+            if not request.user.is_staff and opportunity.created_by != request.user:
+                return CustomResponse(
+                    message="You don't have permission to manage attendance for this opportunity.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+
+        except VolunteerOpportunity.DoesNotExist:
+            return CustomResponse(
+                message=f"Opportunity with ID {opportunity_id} does not exist.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate the volunteer exists
+        try:
+            volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+        except VolunteerProfile.DoesNotExist:
+            return CustomResponse(
+                message=f"Volunteer with UUID {volunteer_uuid} does not exist.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate registration
+        try:
+            registration = VolunteerOpportunityRegistration.objects.get(
+                opportunity=opportunity, user=volunteer.user, is_deleted=False
+            )
+
+            if registration.status != OrganizationStatusChoices.APPROVED:
+                return CustomResponse(
+                    message=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        except VolunteerOpportunityRegistration.DoesNotExist:
+            return CustomResponse(
+                message="This volunteer is not registered for this opportunity. Please register before checking in.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
+
+        # Add attendance_type only if it's provided
+        if attendance_type:
+            data["attendance_type"] = attendance_type
+
+        serializer = VolunteerOpportunityAttendanceSerializer(
+            data=data, context={"request": request}
+        )
+
+        try:
+            serializer.is_valid(raise_exception=True)
+            attendance = serializer.save()
+
+            volunteer_name = (
+                attendance.registration.user.get_full_name()
+                or attendance.registration.user.email
+            )
+
+            # Determine the type of action that was taken
+            if attendance.attendance_status == AttendanceStatusChoices.ENTRY:
+                # Entry was recorded
+                # Get total attendance for this volunteer at this opportunity
+                total_attendance_count = VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=attendance.registration.user,
+                    registration__opportunity=attendance.registration.opportunity,
+                    is_deleted=False,
+                ).count()
+
+                # Get completed attendance count
+                completed_attendance_count = VolunteerOpportunityAttendance.objects.filter(
+                    registration__user=attendance.registration.user,
+                    registration__opportunity=attendance.registration.opportunity,
+                    attendance_status=AttendanceStatusChoices.COMPLETED,
+                    is_deleted=False,
+                ).count()
+
+                return CustomResponse(
+                    message=f"Entry time recorded for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "status": AttendanceStatusChoices.ENTRY,
+                        "total_attendances": total_attendance_count,
+                        "completed_attendances": completed_attendance_count,
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+            elif attendance.attendance_status == AttendanceStatusChoices.COMPLETED:
+                # Exit was recorded - include statistics
+                volunteer = attendance.registration.user.volunteer_profile
+
+                # Calculate total hours for this volunteer at this opportunity
+                total_hours = (
+                    VolunteerOpportunityAttendance.objects.filter(
+                        registration__user=attendance.registration.user,
+                        registration__opportunity=attendance.registration.opportunity,
+                        attendance_status=AttendanceStatusChoices.COMPLETED,
+                        is_deleted=False,
+                    ).aggregate(Sum("total_hours"))["total_hours__sum"]
+                    or 0
+                )
+
+                return CustomResponse(
+                    message=f"Exit time recorded for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "exit_time": attendance.exit_time,
+                        "hours_contributed": attendance.total_hours,
+                        "status": AttendanceStatusChoices.COMPLETED,
+                        "total_hours_at_opportunity": round(total_hours, 2),
+                        "volunteer_statistics": {
+                            "total_hours": volunteer.total_volunteer_hours,
+                            "current_year_hours": volunteer.current_year_hours,
+                            "total_opportunities": volunteer.total_opportunities,
+                        },
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+            else:
+                return CustomResponse(
+                    message=f"Attendance status updated for {volunteer_name}.",
+                    data={
+                        "id": attendance.id,
+                        "volunteer_name": volunteer_name,
+                        "entry_time": attendance.entry_time,
+                        "exit_time": attendance.exit_time,
+                        "status": attendance.attendance_status,
+                    },
+                    status_code=status.HTTP_200_OK,
+                )
+
+        except serializers.ValidationError as e:
+            error_detail = e.detail
+            error_message = "Validation error"
+
+            # Extract more specific error messages if available
+            if isinstance(error_detail, dict):
+                if "registration" in error_detail:
+                    error_message = error_detail["registration"]
+                elif "attendance_type" in error_detail:
+                    error_message = error_detail["attendance_type"]
+
+            return CustomResponse(
+                message=error_message,
+                data=error_detail,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class VolunteerAttendanceHistoryView(generics.ListAPIView):
+    """
+    View to retrieve attendance history for volunteers or opportunities
+    """
+
+    serializer_class = VolunteerOpportunityAttendanceSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = VolunteerOpportunityAttendance.objects.filter(is_deleted=False)
+
+        # Filter by opportunity if provided
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(registration__opportunity_id=opportunity_id)
+
+        # Filter by volunteer if provided
+        volunteer_uuid = self.request.query_params.get("volunteer_uuid")
+        if volunteer_uuid:
+            queryset = queryset.filter(
+                registration__user__volunteer_profile__uuid=volunteer_uuid
+            )
+
+        # Filter by registration if provided
+        registration_id = self.request.query_params.get("registration_id")
+        if registration_id:
+            queryset = queryset.filter(registration_id=registration_id)
+
+        # Filter by date range if provided
+        start_date = self.request.query_params.get("start_date")
+        if start_date:
+            queryset = queryset.filter(attended_date__gte=start_date)
+
+        end_date = self.request.query_params.get("end_date")
+        if end_date:
+            queryset = queryset.filter(attended_date__lte=end_date)
+
+        # Ensure user has appropriate permissions
+        user = self.request.user
+        if not user.is_staff:
+            # Regular users can only view attendance for:
+            # 1. Opportunities they created (as organization)
+            # 2. Their own volunteer attendance
+            queryset = queryset.filter(
+                Q(registration__opportunity__created_by=user)
+                | Q(  # Opportunities they created
+                    registration__user=user
+                )  # Their own attendance
+            )
+
+        return queryset.order_by("-attended_date", "-entry_time")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        page = self.paginate_queryset(queryset)
+
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginated_response = self.get_paginated_response(serializer.data)
+
+            # Calculate total hours for the filtered data
+            total_hours = queryset.aggregate(Sum("total_hours"))["total_hours__sum"] or 0
+
+            # Add total hours to response data
+            response_data = paginated_response.data
+            response_data["total_hours"] = round(total_hours, 2)
+
+            return CustomResponse(
+                data=response_data,
+                message="Attendance records retrieved successfully",
+                status_code=status.HTTP_200_OK,
+            )
+
+        serializer = self.get_serializer(queryset, many=True)
+        total_hours = queryset.aggregate(Sum("total_hours"))["total_hours__sum"] or 0
+
+        return CustomResponse(
+            data={
+                "results": serializer.data,
+                "total_hours": round(total_hours, 2),
+                "count": queryset.count(),
+            },
+            message="Attendance records retrieved successfully",
             status_code=status.HTTP_200_OK,
         )
