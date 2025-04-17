@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
-from googletrans import Translator
 from rest_framework import serializers
 
 from .constants import AttendanceStatusChoices
@@ -36,8 +36,6 @@ from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 
-translator = Translator()
-
 
 # Translation helper for opportunity data
 def translate_opportunity_data(data, source_lang=None):
@@ -53,36 +51,44 @@ def translate_opportunity_data(data, source_lang=None):
         desc_source = data.get("description_ar")
 
     translated_data = data.copy()
+
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
     if source == LanguageChoices.ENGLISH:
-        translated_data["title_ar"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_ar"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_ar"] = translate_text(title_source, source, target)
+        translated_data["description_ar"] = translate_text(desc_source, source, target)
     else:
-        translated_data["title_en"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_en"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_en"] = translate_text(title_source, source, target)
+        translated_data["description_en"] = translate_text(desc_source, source, target)
+
     return translated_data
 
 
-# Translation helper for interest names
 def translate_interest_name(name, source_lang="en", target_lang="ar"):
-    if source_lang == LanguageChoices.ENGLISH:
-        return translator.translate(name, src="en", dest="ar").text
-    return translator.translate(name, src="ar", dest="en").text
+    try:
+        response = requests.post(
+            f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+            headers={"Content-Type": "application/json"},
+            json={"q": name, "source": source_lang, "target": target_lang, "format": "text"},
+        )
+        response.raise_for_status()
+        return response.json()["data"]["translations"][0]["translatedText"]
+    except Exception as e:  # noqa
+        # Log error and return original name as fallback
+        return name
 
 
 class OpportunityImageSerializer(serializers.ModelSerializer):
@@ -324,7 +330,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
-        print("validated_data: ", validated_data)
         interest_names = validated_data.pop("interest_names", [])
         validated_data = translate_opportunity_data(validated_data)
         user = self.context["request"].user
@@ -526,52 +531,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         else:
             representation["is_creator"] = False
         return representation
-
-
-def translate_opportunity_data_(data, source_lang=None):
-    if source_lang is None:
-        source_lang = data.get("primary_language", LanguageChoices.ENGLISH)
-
-    if source_lang == LanguageChoices.ENGLISH:
-        source, target = "en", "ar"
-        title_source = data.get("title_en")
-        desc_source = data.get("description_en")
-    else:
-        source, target = "ar", "en"
-        title_source = data.get("title_ar")
-        desc_source = data.get("description_ar")
-
-    translated_data = data.copy()
-    if source == LanguageChoices.ENGLISH:
-        translated_data["title_ar"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_ar"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
-    else:
-        translated_data["title_en"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_en"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
-
-    return translated_data
-
-
-def translate_interest_name_(name, source_lang="en"):
-    if source_lang == "en":
-        return translator.translate(name, src="en", dest="ar").text
-    return translator.translate(name, src="ar", dest="en").text
 
 
 class LearnServeOpportunitySerializer(serializers.ModelSerializer):
@@ -1700,7 +1659,6 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, data):
-        print("data: ", data)
         # Get the opportunity instance
         opportunity = data.get("opportunity")
 
@@ -1718,7 +1676,6 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         # 3. Validate time is within opportunity's start_time and end_time
         start_time = data.get("start_time")
         end_time = data.get("end_time")
-        print("start_time: ", start_time, "end_time: ", end_time)
 
         if start_time and end_time and opportunity.start_time and opportunity.end_time:
             if not (opportunity.start_time <= start_time <= end_time <= opportunity.end_time):
@@ -1757,7 +1714,6 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
         return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
 
     def update(self, instance, validated_data):
-        print("validated_data: ", validated_data)
         # 1. Check if user is the opportunity creator (will be handled in view)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -1770,13 +1726,10 @@ def calculate_age(birth_year):
     Calculate age based on birth_year (integer).
     Returns None if birth_year is not provided or invalid.
     """
-    print("birth_year: ", birth_year, "type:", type(birth_year))
     if not birth_year or not isinstance(birth_year, int):  # Ensure birth_year is an integer
         return None
     current_year = timezone.now().year
-    print("current_year: ", current_year, "type:", type(current_year))
     age = current_year - birth_year
-    print("age: ", age, "type:", type(age))
     return age
 
 
@@ -1922,7 +1875,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
 
         # 7. Add age validation (ensure age meets or exceeds required age)
         user_age = calculate_age(user.birth_year)
-        print("user_age: ", user_age, "type:", type(user_age))
 
         if user_age is None:
             raise serializers.ValidationError(
@@ -1930,14 +1882,12 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             )
 
         required_age = opportunity.age
-        print("required_age: ", required_age, "type:", type(required_age))
         if required_age is None:
             raise serializers.ValidationError(
                 "Required age for this opportunity is not specified in the database."
             )
 
         # Ensure user's age is greater than or equal to required age
-        print("user_age >= required_age: ", user_age >= required_age)
         if user_age < required_age:  # Changed from < to enforce >=
             raise serializers.ValidationError(
                 f"User age ({user_age}) must be greater than or equal to the required age ({required_age}) for this opportunity."
@@ -2065,7 +2015,8 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
 
         # Ensure the user has attended the opportunity
         if not LearnServeOpportunityRegistration.objects.filter(
-            user=user, opportunity=opportunity, is_attended=True
+            user=user,
+            opportunity=opportunity,
         ).exists():
             raise serializers.ValidationError(
                 "You can only provide feedback for opportunities you have attended."

@@ -232,6 +232,7 @@ class BaseEmailSerializer(serializers.Serializer):
 
 class LoginSerializer(BaseEmailSerializer):
     password = serializers.CharField(required=True)
+    is_opportunity = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

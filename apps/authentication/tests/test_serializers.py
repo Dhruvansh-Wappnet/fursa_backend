@@ -5,6 +5,8 @@ from unittest.mock import patch
 from rest_framework.test import APITestCase
 
 from apps.authentication.models import CustomUser
+from apps.authentication.models import OTPVerification
+from apps.authentication.models import TokenVerification
 from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
@@ -12,6 +14,7 @@ from apps.authentication.serializers import ResendOtpSerializer
 from apps.authentication.serializers import SocialAuthSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.serializers import VerifyAccountOTPSerializer
+from apps.base.constants import VerificationType
 
 
 class SerializerTests(APITestCase):
@@ -60,13 +63,18 @@ class SerializerTests(APITestCase):
     def test_change_password_serializer(
         self, mock_send_account_activate_mail, mock_send_forgot_password_mail
     ):
+        # Create an actual valid token for the user
+        token = TokenVerification.objects.create(
+            user=self.user, verification_type=VerificationType.FORGOT_PASSWORD
+        )
+
         data = {
-            "email": self.user_data["email"],  # Added email field
-            "token": "sometoken",
-            "password": "newpassword123",  # Ensure password field is included
+            "email": self.user_data["email"],
+            "token": token.token,
+            "password": "newpassword123",
         }
         serializer = ChangePasswordSerializer(data=data)
-        self.assertTrue(serializer.is_valid(), msg=serializer.errors)  # Added error message
+        self.assertTrue(serializer.is_valid(), msg=serializer.errors)
 
     @patch("apps.authentication.utils.send_forgot_password_mail")
     @patch("apps.authentication.utils.send_account_activate_mail")
@@ -80,7 +88,7 @@ class SerializerTests(APITestCase):
             "resend_type": "register",
         }
         serializer = ResendOtpSerializer(data=data)
-        self.assertTrue(serializer.is_valid(), msg=serializer.errors)  # Added error message
+        self.assertTrue(serializer.is_valid(), msg=serializer.errors)
 
     @patch("apps.authentication.utils.send_forgot_password_mail")
     @patch("apps.authentication.utils.send_account_activate_mail")
@@ -88,18 +96,17 @@ class SerializerTests(APITestCase):
         self, mock_send_account_activate_mail, mock_send_forgot_password_mail
     ):
         # Create a valid OTP for the user
-        from apps.authentication.models import OTPVerification
-
-        OTPVerification.objects.create(
-            user=self.user, otp="123456", verification_type="register"
+        otp_obj = OTPVerification.objects.create(
+            user=self.user, verification_type=VerificationType.ACCOUNT_ACTIVATION, otp="123456"
         )
+
         data = {
             "email": self.user_data["email"],
             "verify_type": "register",
-            "otp": "123456",
+            "otp": otp_obj.otp,
         }
         serializer = VerifyAccountOTPSerializer(data=data)
-        self.assertTrue(serializer.is_valid(), msg=serializer.errors)  # Added error message
+        self.assertTrue(serializer.is_valid(), msg=serializer.errors)
 
     @patch("apps.authentication.utils.send_forgot_password_mail")
     @patch("apps.authentication.utils.send_account_activate_mail")
@@ -112,7 +119,7 @@ class SerializerTests(APITestCase):
             "email": "socialuser@example.com",
             "social_media_id": "123456789",
             "social_media_provider": "google",
-            "user_type": "volunteer",  # Added user_type field
+            "user_type": "volunteer",
         }
         serializer = SocialAuthSerializer(data=data)
-        self.assertTrue(serializer.is_valid(), msg=serializer.errors)  # Added error message
+        self.assertTrue(serializer.is_valid(), msg=serializer.errors)
