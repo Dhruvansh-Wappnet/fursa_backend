@@ -287,64 +287,66 @@ class GetOpportunityDetails(APIView):
     def get(self, request, opportunity_id):
         try:
             opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
-            user_id = (
-                request.query_params.get("user_id")
-                if not request.user.is_authenticated
-                else str(request.user.id)
-            )
+            # user_id = (
+            #     request.query_params.get("user_id")
+            #     if not request.user.is_authenticated
+            #     else str(request.user.id)
+            # )
 
             # Handle private opportunity access
-            if not opportunity.is_public:
-                if not user_id:
-                    return CustomResponse(
-                        message="This is a private opportunity. User ID is required.",
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        errors={
-                            "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=login_required"
-                        },
-                    )
+            # remove the logic of handle private opportunity access
 
-                if request.user.is_authenticated and str(opportunity.created_by.id) == user_id:
-                    serializer = VolunteerOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                    return CustomResponse(
-                        data=serializer.data,
-                        message="Opportunity details retrieved successfully",
-                        status_code=status.HTTP_200_OK,
-                    )
+            # if not opportunity.is_public:
+            #     if not user_id:
+            #         return CustomResponse(
+            #             message="This is a private opportunity. User ID is required.",
+            #             status_code=status.HTTP_403_FORBIDDEN,
+            #             errors={
+            #                 "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=login_required"
+            #             },
+            #         )
 
-                registered_opportunities = request.session.get("registered_opportunities", [])
-                if opportunity_id in registered_opportunities:
-                    serializer = VolunteerOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                    return CustomResponse(
-                        data=serializer.data,
-                        message="Opportunity details retrieved successfully",
-                        status_code=status.HTTP_200_OK,
-                    )
+            #     if request.user.is_authenticated and str(opportunity.created_by.id) == user_id:
+            #         serializer = VolunteerOpportunitySerializer(
+            #             opportunity, context={"request": request}
+            #         )
+            #         return CustomResponse(
+            #             data=serializer.data,
+            #             message="Opportunity details retrieved successfully",
+            #             status_code=status.HTTP_200_OK,
+            #         )
 
-                token = request.query_params.get("token")
-                session_token_key = f"registration_token_{opportunity_id}"
-                stored_token = request.session.get(session_token_key)
-                if token and stored_token and token == stored_token:
-                    serializer = VolunteerOpportunitySerializer(
-                        opportunity, context={"request": request}
-                    )
-                    return CustomResponse(
-                        data=serializer.data,
-                        message="Opportunity details retrieved successfully",
-                        status_code=status.HTTP_200_OK,
-                    )
+            #     registered_opportunities = request.session.get("registered_opportunities", [])
+            #     if opportunity_id in registered_opportunities:
+            #         serializer = VolunteerOpportunitySerializer(
+            #             opportunity, context={"request": request}
+            #         )
+            #         return CustomResponse(
+            #             data=serializer.data,
+            #             message="Opportunity details retrieved successfully",
+            #             status_code=status.HTTP_200_OK,
+            #         )
 
-                return CustomResponse(
-                    message="You are not authorized to view this private opportunity.",
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    errors={
-                        "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=unauthorized"
-                    },
-                )
+            # token = request.query_params.get("token")
+            # session_token_key = f"registration_token_{opportunity_id}"
+            # stored_token = request.session.get(session_token_key)
+            # if token and stored_token and token == stored_token:
+            #     serializer = VolunteerOpportunitySerializer(
+            #         opportunity, context={"request": request}
+            #     )
+            #     return CustomResponse(
+            #         data=serializer.data,
+            #         message="Opportunity details retrieved successfully",
+            #         status_code=status.HTTP_200_OK,
+            #     )
+
+            # return CustomResponse(
+            #     message="You are not authorized to view this private opportunity.",
+            #     status_code=status.HTTP_403_FORBIDDEN,
+            #     errors={
+            #         "redirect_url": f"{settings.FRONTEND_LOGIN_URL}?opportunity_id={opportunity_id}&status=unauthorized"
+            #     },
+            # )
 
             serializer = VolunteerOpportunitySerializer(
                 opportunity, context={"request": request}
@@ -537,6 +539,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
         opportunity_id = request.data.get("opportunity_id")
         role_id = request.data.get("role_id", None)
         team_id = request.data.get("team_id", None)
+        organization_id = request.data.get("organization_id", None)
+
+        if organization_id:
+            request.user.organization_id = organization_id
+            request.user.save()
 
         if not opportunity_id:
             return CustomResponse(

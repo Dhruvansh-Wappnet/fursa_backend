@@ -20,7 +20,7 @@ def send_account_activate_mail(user: User):
     method = settings.AUTHENTICATION_METHOD
     context = {
         "user": user,
-        "title": "Welcome to Django Auth",
+        "title": "Welcome to Forsa",
         "method": method,
         "expiry_time": settings.OTP_OR_LINK_EXPIRY_TIME,
     }
