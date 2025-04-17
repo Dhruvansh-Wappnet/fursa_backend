@@ -361,6 +361,7 @@ class LearnServeOpportunityRegistration(BaseModel):
         default=OrganizationStatusChoices.PENDING,
     )
     is_certified = models.BooleanField(default=False)
+    is_attended = models.BooleanField(default=False)
 
     class Meta:
         unique_together = ("opportunity", "user")
