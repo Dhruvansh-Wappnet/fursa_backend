@@ -169,6 +169,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
     opportunity_type = serializers.SerializerMethodField()
 
+    is_registered = serializers.SerializerMethodField(read_only=True)
+
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
 
@@ -213,6 +215,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "opportunity_type",
             "registered_volunteers_count",
+            "is_registered",
         ]
         read_only_fields = [
             "id",
@@ -240,6 +243,20 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     def get_registered_volunteers_count(self, obj):
         """Count the number of registered volunteers for this opportunity."""
         return obj.registrations.all().count()
+
+    def get_is_registered(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # If the requesting user is the creator, return False as they're not "registered"
+        if obj.created_by == request.user:
+            return False
+
+        # Check if the current user is registered for this opportunity
+        return VolunteerOpportunityRegistration.objects.filter(
+            opportunity=obj, user=request.user, is_deleted=False
+        ).exists()
 
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
@@ -332,7 +349,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                         "created_by": "User must have an associated OrganizationProfile for private opportunities."
                     }
                 )
-            registration_link = f"{settings.FRONTEND_HOST}/opportunities/{opportunity.id}/?org_id={org_profile.id}"
+            registration_link = f"{settings.FRONTEND_HOST}/volunteer-event-detail/{opportunity.id}/{org_profile.id}"
             opportunity.generated_link = registration_link
             opportunity.save()
 
@@ -590,7 +607,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     format_display = serializers.SerializerMethodField()
     certificate_type_display = serializers.SerializerMethodField()
 
+    is_registered = serializers.SerializerMethodField(read_only=True)
+
     opportunity_type = serializers.SerializerMethodField()
+    registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
+    created_by = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = LearnServeOpportunity
@@ -628,13 +649,17 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_sponsor_images",
             "after_completed_images_count",
             "opportunity_type",
+            "is_registered",
+            "registered_volunteers_count",
         ]
         read_only_fields = [
             "id",
             "created_by",
             "user_type",
             "interests",
+            "opportunity_type",
             "after_completed_images_count",
+            "registered_volunteers_count",
         ]
 
     def get_opportunity_type(self, obj):
@@ -653,8 +678,26 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             else None
         )
 
+    def get_registered_volunteers_count(self, obj):
+        """Count the number of registered volunteers for this opportunity."""
+        return obj.learn_serve_registrations.all().count()
+
     def get_after_completed_images_count(self, obj):
         return obj.opportunity_images.filter(is_after_completed=True).count()
+
+    def get_is_registered(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # If the requesting user is the creator, return False as they're not "registered"
+        if obj.created_by == request.user:
+            return False
+
+        # Check if the current user is registered for this opportunity
+        return LearnServeOpportunityRegistration.objects.filter(
+            opportunity=obj, user=request.user, is_deleted=False
+        ).exists()
 
     def validate(self, data):
         self._validate_titles(data)

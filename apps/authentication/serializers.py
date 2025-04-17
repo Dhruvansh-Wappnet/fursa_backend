@@ -237,11 +237,16 @@ class LoginSerializer(BaseEmailSerializer):
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
         password = attrs.get("password")
+        is_opportunity = attrs.get("is_opportunity", False)
         if user.is_social_login:
             raise ValidationError(
                 "This account was created using a social login. "
                 "Please log in using your social account."
             )
+        if is_opportunity:
+            # if organization then please don't allow to login
+            if user.user_type != UserType.VOLUNTEERS:
+                raise ValidationError("Only volunteers are allowed to login.")
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
         if not user:
