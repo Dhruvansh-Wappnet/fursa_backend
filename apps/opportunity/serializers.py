@@ -117,6 +117,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "last_name",
             "full_name",
             "profile_pic",
+            "country_code",
             "phone_number",
             "nationality",
             "instagram_link",
@@ -1184,12 +1185,14 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
-    user_contact_number = serializers.CharField(
-        source="user.contact_number", read_only=True, allow_null=True
-    )
+    # user_contact_number = serializers.CharField(
+    #     source="user.phone_number", read_only=True, allow_null=True
+    # )
+    # country_code = serializers.CharField(source="user.country_code", read_only=True)
     team = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
+    user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
 
     class Meta:
@@ -1202,9 +1205,9 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "status",
             "full_name",
             "user_email",
-            "user_contact_number",
             "team",
             "role",
+            "user_contact_number",
         ]
         read_only_fields = [
             "id",
@@ -1217,6 +1220,9 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "team",
             "role",
         ]
+
+    def get_user_contact_number(self, obj):
+        return f"{obj.user.country_code} {obj.user.phone_number}"
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() if obj.user else None
@@ -1305,12 +1311,12 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
             # 5. Check if the opportunity_status is "upcoming"
-            if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
-                raise serializers.ValidationError(
-                    {
-                        "opportunity": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}."
-                    }
-                )
+            # if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
+            #     raise serializers.ValidationError(
+            #         {
+            #             "opportunity": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}."
+            #         }
+            #     )
 
             # 4. Check total registrations against participants_needed
             total_registrations = VolunteerOpportunityRegistration.objects.filter(
@@ -1774,8 +1780,8 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             )
 
         # 3. Check if opportunity_status is "upcoming"
-        if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
-            raise serializers.ValidationError("Can only register for upcoming opportunities.")
+        # if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
+        #     raise serializers.ValidationError("Can only register for upcoming opportunities.")
 
         # 4. Check total registrations against participants_needed
         total_registrations = LearnServeOpportunityRegistration.objects.filter(
@@ -1924,6 +1930,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
 class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerializer):
     user_full_name = serializers.SerializerMethodField()
     time_slot = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = LearnServeOpportunityRegistration
