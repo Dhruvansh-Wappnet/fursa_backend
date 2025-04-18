@@ -44,7 +44,8 @@ class EventViewSet(viewsets.ModelViewSet):
         if not hasattr(user, "organizer_profile") or not user.organizer_profile:
             return CustomResponse(
                 data=None,
-                message="Only organizations can create events",
+                message_en="Only organizations can create events",
+                message_ar="يمكن فقط للمنظمات إنشاء الأحداث",
                 status_code=status.HTTP_403_FORBIDDEN,
                 errors={"detail": "User is not an organization"},
             )
@@ -62,7 +63,8 @@ class EventViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=response_serializer.data,
-            message="Event created successfully",
+            message_en="Event created successfully",
+            message_ar="تم إنشاء الحدث بنجاح",
             status_code=status.HTTP_201_CREATED,
         )
 
@@ -72,7 +74,8 @@ class EventViewSet(viewsets.ModelViewSet):
         if not user_org or instance.created_by != user_org:
             return CustomResponse(
                 data=None,
-                message="You can only update your own events",
+                message_en="You can only update your own events",
+                message_ar="يمكنك فقط تحديث الأحداث الخاصة بك",
                 status_code=status.HTTP_403_FORBIDDEN,
                 errors={"detail": "Permission denied"},
             )
@@ -85,7 +88,8 @@ class EventViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=serializer.data,
-            message="Event updated successfully",
+            message_en="Event updated successfully",
+            message_ar="تم تحديث الحدث بنجاح",
             status_code=status.HTTP_200_OK,
         )
 
@@ -95,7 +99,8 @@ class EventViewSet(viewsets.ModelViewSet):
         if not user_org or instance.created_by != user_org:
             return CustomResponse(
                 data=None,
-                message="You can only delete your own events",
+                message_en="You can only delete your own events",
+                message_ar="يمكنك فقط حذف الأحداث الخاصة بك",
                 status_code=status.HTTP_403_FORBIDDEN,
                 errors={"detail": "Permission denied"},
             )
@@ -103,7 +108,8 @@ class EventViewSet(viewsets.ModelViewSet):
         self.perform_destroy(instance)
         return CustomResponse(
             data=None,
-            message="Event deleted successfully",
+            message_en="Event deleted successfully",
+            message_ar="تم حذف الحدث بنجاح",
             status_code=status.HTTP_204_NO_CONTENT,
         )
 
@@ -171,13 +177,15 @@ class EventViewSet(viewsets.ModelViewSet):
         if download:
             if not event_id:
                 return CustomResponse(
-                    message="Event ID is required to download registrations.",
+                    message_en="Event ID is required to download registrations.",
+                    message_ar="معرف الحدث مطلوب لتنزيل التسجيلات.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
             if not queryset.exists():
                 return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
+                    message_en="No registrations found to generate an Excel file.",
+                    message_ar="لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -186,7 +194,8 @@ class EventViewSet(viewsets.ModelViewSet):
                 first_registration = queryset.first()
                 if not hasattr(first_registration.event, "created_by"):
                     return CustomResponse(
-                        message="Unable to verify event ownership due to an internal error.",
+                        message_en="Unable to verify event ownership due to an internal error.",
+                        message_ar="تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     )
 
@@ -197,7 +206,8 @@ class EventViewSet(viewsets.ModelViewSet):
                     and first_registration.event.created_by == user.organizer_profile
                 ):
                     return CustomResponse(
-                        message="You do not have permission to download registrations for this event.",
+                        message_en="You do not have permission to download registrations for this event.",
+                        message_ar="ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
                         status_code=status.HTTP_403_FORBIDDEN,
                     )
 
@@ -245,7 +255,8 @@ class EventViewSet(viewsets.ModelViewSet):
 
             except Exception as e:
                 return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
+                    message_en=f"Failed to generate Excel file: {str(e)}",
+                    message_ar=f"فشل في إنشاء ملف Excel: {str(e)}",
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
@@ -258,7 +269,8 @@ class EventViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Registrations retrieved successfully.",
+            message_en="Registrations retrieved successfully.",
+            message_ar="تم استرداد التسجيلات بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -286,7 +298,8 @@ class EventViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=data,
-            message="Event retrieved successfully",
+            message_en="Event retrieved successfully",
+            message_ar="تم استرداد الحدث بنجاح",
             status_code=status.HTTP_200_OK,
         )
 
@@ -318,7 +331,8 @@ class EventViewSet(viewsets.ModelViewSet):
                         "remaining_slots": remaining_slots,
                         "payment_required": event.paid_registration,
                     },
-                    message="Successfully registered for the event.",
+                    message_en="Successfully registered for the event.",
+                    message_ar="تم التسجيل بنجاح في الحدث.",
                     status_code=status.HTTP_201_CREATED,
                 )
             except serializers.ValidationError as e:
@@ -345,7 +359,8 @@ class EventViewSet(viewsets.ModelViewSet):
                             "remaining_slots": remaining_slots,
                             "total_slots": event.participants_needed,
                         },
-                        message=str(e.detail.get("event", ["No slots available"])[0]),
+                        message_en=str(e.detail.get("event", ["No slots available"])[0]),
+                        message_ar="لا توجد أماكن متاحة",
                         status_code=status.HTTP_400_BAD_REQUEST,
                         errors=e.detail,
                     )
@@ -359,19 +374,22 @@ class EventViewSet(viewsets.ModelViewSet):
                             },
                             "due_date": event.due_date,
                         },
-                        message=str(e.detail.get("event", ["Registration closed"])[0]),
+                        message_en=str(e.detail.get("event", ["Registration closed"])[0]),
+                        message_ar="تم إغلاق التسجيل",
                         status_code=status.HTTP_400_BAD_REQUEST,
                         errors=e.detail,
                     )
                 # Handle other validation errors
                 return CustomResponse(
-                    message="Registration validation failed.",
+                    message_en="Registration validation failed.",
+                    message_ar="فشل التحقق من التسجيل.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
         except Exception as e:
             return CustomResponse(
-                message=f"Error registering for event: {str(e)}",
+                message_en=f"Error registering for event: {str(e)}",
+                message_ar=f"خطأ في التسجيل للحدث: {str(e)}",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"detail": str(e)},
             )
@@ -428,7 +446,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         event_id = request.data.get("event")
         if not event_id:
             return CustomResponse(
-                message="Event ID is required to register.",
+                message_en="Event ID is required to register.",
+                message_ar="معرف الحدث مطلوب للتسجيل.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -436,7 +455,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             event = Event.objects.get(id=event_id)
         except Event.DoesNotExist:
             return CustomResponse(
-                message=f"Event with ID {event_id} does not exist.",
+                message_en=f"Event with ID {event_id} does not exist.",
+                message_ar=f"الحدث بمعرف {event_id} غير موجود.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
@@ -461,7 +481,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     "remaining_slots": remaining_slots,
                     "payment_required": event.paid_registration,
                 },
-                message="Successfully registered for the event.",
+                message_en="Successfully registered for the event.",
+                message_ar="تم التسجيل بنجاح في الحدث.",
                 status_code=status.HTTP_201_CREATED,
             )
         except serializers.ValidationError as e:
@@ -485,7 +506,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         "remaining_slots": remaining_slots,
                         "total_slots": event.participants_needed,
                     },
-                    message=str(e.detail.get("event", ["No slots available"])[0]),
+                    message_en=str(e.detail.get("event", ["No slots available"])[0]),
+                    message_ar="لا توجد أماكن متاحة",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
@@ -496,7 +518,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         "event": {"id": event.id, "title": event.title_en or event.title_ar},
                         "due_date": event.due_date,
                     },
-                    message=str(e.detail.get("event", ["Registration closed"])[0]),
+                    message_en=str(e.detail.get("event", ["Registration closed"])[0]),
+                    message_ar="تم إغلاق التسجيل",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
@@ -508,13 +531,15 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     data={
                         "event": {"id": event.id, "title": event.title_en or event.title_ar}
                     },
-                    message=str(e.detail.get("event", ["Creator cannot register"])[0]),
+                    message_en=str(e.detail.get("event", ["Creator cannot register"])[0]),
+                    message_ar="لا يمكن للمنشئ التسجيل",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
             # Handle other validation errors
             return CustomResponse(
-                message="Registration validation failed.",
+                message_en="Registration validation failed.",
+                message_ar="فشل التحقق من التسجيل.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
@@ -530,7 +555,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             and instance.event.created_by == user.organizer_profile
         ):
             return CustomResponse(
-                message="Only the event organizer can update registrations.",
+                message_en="Only the event organizer can update registrations.",
+                message_ar="يمكن فقط لمنظم الحدث تحديث التسجيلات.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
@@ -546,7 +572,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=serializer.data,
-            message="Registration updated successfully.",
+            message_en="Registration updated successfully.",
+            message_ar="تم تحديث التسجيل بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -564,7 +591,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         if not (is_organizer or is_owner):
             return CustomResponse(
-                message="You don't have permission to cancel this registration.",
+                message_en="You don't have permission to cancel this registration.",
+                message_ar="ليس لديك إذن لإلغاء هذا التسجيل.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
@@ -573,7 +601,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         instance.save()
 
         return CustomResponse(
-            message="Registration cancelled successfully.",
+            message_en="Registration cancelled successfully.",
+            message_ar="تم إلغاء التسجيل بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -641,13 +670,15 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         if download:
             if not event_id:
                 return CustomResponse(
-                    message="Event ID is required to download registrations.",
+                    message_en="Event ID is required to download registrations.",
+                    message_ar="معرف الحدث مطلوب لتنزيل التسجيلات.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
             if not queryset.exists():
                 return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
+                    message_en="No registrations found to generate an Excel file.",
+                    message_ar="لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -656,7 +687,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 first_registration = queryset.first()
                 if not hasattr(first_registration.event, "created_by"):
                     return CustomResponse(
-                        message="Unable to verify event ownership due to an internal error.",
+                        message_en="Unable to verify event ownership due to an internal error.",
+                        message_ar="تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     )
 
@@ -667,7 +699,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     and first_registration.event.created_by == user.organizer_profile
                 ):
                     return CustomResponse(
-                        message="You do not have permission to download registrations for this event.",
+                        message_en="You do not have permission to download registrations for this event.",
+                        message_ar="ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
                         status_code=status.HTTP_403_FORBIDDEN,
                     )
 
@@ -715,7 +748,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             except Exception as e:
                 return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
+                    message_en=f"Failed to generate Excel file: {str(e)}",
+                    message_ar=f"فشل في إنشاء ملف Excel: {str(e)}",
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
@@ -728,7 +762,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Registrations retrieved successfully.",
+            message_en="Registrations retrieved successfully.",
+            message_ar="تم استرداد التسجيلات بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -760,7 +795,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Your registrations retrieved successfully.",
+            message_en="Your registrations retrieved successfully.",
+            message_ar="تم استرداد تسجيلاتك بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -777,7 +813,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             event = Event.objects.get(id=pk, is_deleted=False)
         except Event.DoesNotExist:
             return CustomResponse(
-                message=f"Event with ID {pk} does not exist.",
+                message_en=f"Event with ID {pk} does not exist.",
+                message_ar=f"الحدث بمعرف {pk} غير موجود.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
@@ -791,7 +828,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         if not is_organizer:
             return CustomResponse(
-                message="Only the event organizer can view all registrations.",
+                message_en="Only the event organizer can view all registrations.",
+                message_ar="يمكن فقط لمنظم الحدث عرض جميع التسجيلات.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
@@ -864,7 +902,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         if download:
             if not queryset.exists():
                 return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
+                    message_en="No registrations found to generate an Excel file.",
+                    message_ar="لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -913,7 +952,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             except Exception as e:
                 return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
+                    message_en=f"Failed to generate Excel file: {str(e)}",
+                    message_ar=f"فشل في إنشاء ملف Excel: {str(e)}",
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
@@ -949,7 +989,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=response_data,
-            message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            message_en=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            message_ar=f"تم استرداد تسجيلات الحدث {event.title_en or event.title_ar} بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -977,7 +1018,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             event = Event.objects.get(id=event_id, is_deleted=False)
         except Event.DoesNotExist:
             return CustomResponse(
-                message=f"Event with ID {event_id} does not exist.",
+                message_en=f"Event with ID {event_id} does not exist.",
+                message_ar=f"الحدث بمعرف {event_id} غير موجود.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
@@ -991,7 +1033,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         if not is_organizer:
             return CustomResponse(
-                message="Only the event organizer can view all registrations.",
+                message_en="Only the event organizer can view all registrations.",
+                message_ar="يمكن فقط لمنظم الحدث عرض جميع التسجيلات.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
@@ -1028,7 +1071,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         if download:
             if not queryset.exists():
                 return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
+                    message_en="No registrations found to generate an Excel file.",
+                    message_ar="لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -1077,7 +1121,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             except Exception as e:
                 return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
+                    message_en=f"Failed to generate Excel file: {str(e)}",
+                    message_ar=f"فشل في إنشاء ملف Excel: {str(e)}",
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
@@ -1150,7 +1195,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
         return CustomResponse(
             data=response_data,
-            message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            message_en=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+            message_ar=f"تم استرداد تسجيلات الحدث {event.title_en or event.title_ar} بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -1162,6 +1208,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance)
         return CustomResponse(
             data=serializer.data,
-            message="Registration retrieved successfully.",
+            message_en="Registration retrieved successfully.",
+            message_ar="تم استرداد التسجيل بنجاح.",
             status_code=status.HTTP_200_OK,
         )

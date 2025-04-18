@@ -114,26 +114,31 @@ class MarkNotificationReadView(generics.UpdateAPIView):
 
         if is_read is None:
             return CustomResponse(
-                message="The 'is_read' field must be provided.",
+                message_en="The 'is_read' field must be provided.",
+                message_ar="يجب تقديم الحقل 'is_read'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors={"error": "The 'is_read' field must be provided."},
+                errors_en="The 'is_read' field must be provided.",
+                errors_ar="يجب تقديم الحقل 'is_read'.",
             )
 
         if not notification_ids and not mark_all:
             return CustomResponse(
-                message="Either 'notification_ids' or 'mark_all' must be provided.",
+                message_en="Either 'notification_ids' or 'mark_all' must be provided.",
+                message_ar="يجب تقديم 'notification_ids' أو 'mark_all'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors={"error": "Either 'notification_ids' or 'mark_all' must be provided."},
+                errors_en="Either 'notification_ids' or 'mark_all' must be provided.",
+                errors_ar="يجب تقديم 'notification_ids' أو 'mark_all'.",
             )
 
         if notification_ids and mark_all:
             return CustomResponse(
-                message=(
-                    "Only one of 'notification_ids' or 'mark_all' should be provided,"
-                    " not both."
+                message_en=(
+                    "Only one of 'notification_ids' or 'mark_all' should be provided, not both."
                 ),
+                message_ar=("يجب تقديم 'notification_ids' أو 'mark_all' فقط، وليس كلاهما."),
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors={"error": "Pass either 'notification_ids' or 'mark_all', not both."},
+                errors_en="Pass either 'notification_ids' or 'mark_all', not both.",
+                errors_ar="قدم 'notification_ids' أو 'mark_all' فقط، وليس كلاهما.",
             )
 
         user_notifications = UserNotification.objects.filter(
@@ -146,11 +151,17 @@ class MarkNotificationReadView(generics.UpdateAPIView):
             user_notifications.filter(id__in=notification_ids).update(is_read=is_read)
 
         if is_read:
-            message = "Notifications marked as read"
+            message_en = "Notifications marked as read."
+            message_ar = "تم وضع علامة مقروءة على الإشعارات."
         else:
-            message = "Notifications marked as unread"
+            message_en = "Notifications marked as unread."
+            message_ar = "تم وضع علامة غير مقروءة على الإشعارات."
 
-        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
+        return CustomResponse(
+            message_en=message_en,
+            message_ar=message_ar,
+            status_code=status.HTTP_200_OK,
+        )
 
 
 class DeleteNotificationView(generics.DestroyAPIView):
@@ -180,21 +191,22 @@ class DeleteNotificationView(generics.DestroyAPIView):
 
         if not notification_ids and not delete_all:
             return CustomResponse(
-                message="Either 'notification_ids' or 'delete_all' must be provided.",
+                message_en="Either 'notification_ids' or 'delete_all' must be provided.",
+                message_ar="يجب تقديم 'notification_ids' أو 'delete_all'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors={
-                    "error": "Either 'notification_ids' or 'delete_all' must be provided."
-                },
+                errors_en="Either 'notification_ids' or 'delete_all' must be provided.",
+                errors_ar="يجب تقديم 'notification_ids' أو 'delete_all'.",
             )
 
         if notification_ids and delete_all:
             return CustomResponse(
-                message=(
-                    "Only one of 'notification_ids' or 'delete_all' should be provided,"
-                    " not both."
+                message_en=(
+                    "Only one of 'notification_ids' or 'delete_all' should be provided, not both."
                 ),
+                message_ar=("يجب تقديم 'notification_ids' أو 'delete_all' فقط، وليس كلاهما."),
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors={"error": "Pass either 'notification_ids' or 'delete_all', not both."},
+                errors_en="Pass either 'notification_ids' or 'delete_all', not both.",
+                errors_ar="قدم 'notification_ids' أو 'delete_all' فقط، وليس كلاهما.",
             )
 
         user_notifications = UserNotification.objects.filter(
@@ -209,5 +221,7 @@ class DeleteNotificationView(generics.DestroyAPIView):
             )
 
         return CustomResponse(
-            message="Notifications deleted successfully", status_code=status.HTTP_200_OK
+            message_en="Notifications deleted successfully.",
+            message_ar="تم حذف الإشعارات بنجاح.",
+            status_code=status.HTTP_200_OK,
         )

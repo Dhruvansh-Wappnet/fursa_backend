@@ -113,10 +113,22 @@ class ReplySerializer(serializers.ModelSerializer):
     def validate(self, data):
         if not data.get("text_en") and not data.get("text_ar") and not data.get("images"):
             raise serializers.ValidationError(
-                {"text": "Either text or images must be provided."}
+                {
+                    "text": {
+                        "en": "Either text or images must be provided.",
+                        "ar": "يجب توفير النص أو الصور.",
+                    }
+                }
             )
         if "primary_language" not in data and not self.instance:
-            raise serializers.ValidationError({"primary_language": "This field is required."})
+            raise serializers.ValidationError(
+                {
+                    "primary_language": {
+                        "en": "This field is required.",
+                        "ar": "هذه الخانة مطلوبة.",
+                    }
+                }
+            )
         return data
 
     def create(self, validated_data):
@@ -198,9 +210,23 @@ class PostSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         if not data.get("title_en") and not data.get("title_ar"):
-            raise serializers.ValidationError({"title": "At least one title is required."})
+            raise serializers.ValidationError(
+                {
+                    "title": {
+                        "en": "At least one title (English or Arabic) is required.",
+                        "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                    }
+                }
+            )
         if "primary_language" not in data and not self.instance:
-            raise serializers.ValidationError({"primary_language": "This field is required."})
+            raise serializers.ValidationError(
+                {
+                    "primary_language": {
+                        "en": "This field is required.",
+                        "ar": "هذه الخانة مطلوبة.",
+                    }
+                }
+            )
         return data
 
     def create(self, validated_data):

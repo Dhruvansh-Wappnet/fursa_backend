@@ -22,7 +22,11 @@ class CustomPagination(PageNumberPagination):
             },
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
-        # Here we use CustomResponse instead of Response directly
+        # Use message_en and message_ar for bilingual support
         return CustomResponse(
-            data=data, message="Data retrieved successfully", status_code=200, meta=meta
+            data=data,
+            message_en="Data retrieved successfully",
+            message_ar="تم استرجاع البيانات بنجاح",
+            status_code=200,
+            meta=meta,
         )

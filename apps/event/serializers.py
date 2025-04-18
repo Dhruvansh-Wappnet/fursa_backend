@@ -119,15 +119,34 @@ class EventSerializer(serializers.ModelSerializer):
         if not data.get("title_en") and not data.get("title_ar"):
             instance = self.instance
             if instance and not (instance.title_en or instance.title_ar):
-                raise serializers.ValidationError({"title": "At least one title is required."})
+                raise serializers.ValidationError(
+                    {
+                        "title": {
+                            "en": "At least one title (English or Arabic) is required.",
+                            "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                        }
+                    }
+                )
             if not instance:
-                raise serializers.ValidationError({"title": "At least one title is required."})
+                raise serializers.ValidationError(
+                    {
+                        "title": {
+                            "en": "At least one title (English or Arabic) is required.",
+                            "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                        }
+                    }
+                )
 
         start_date = data.get("start_date")
         end_date = data.get("end_date")
         if start_date and end_date and start_date >= end_date:
             raise serializers.ValidationError(
-                {"end_date": "End date must be after start date."}
+                {
+                    "end_date": {
+                        "en": "End date must be after start date.",
+                        "ar": "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء.",
+                    }
+                }
             )
 
         request = self.context["request"]
@@ -141,7 +160,10 @@ class EventSerializer(serializers.ModelSerializer):
                     except ObjectDoesNotExist:
                         raise serializers.ValidationError(
                             {
-                                f"sponsor_images_organization_{idx}": f"Invalid organization ID: {organization_id}"
+                                "event_sponsor_images": {
+                                    "en": f"Invalid organization ID: {organization_id}",
+                                    "ar": f"معرف المنظمة غير صالح: {organization_id}",
+                                }
                             }
                         )
         return data
@@ -317,19 +339,34 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                 and event.created_by == user.organizer_profile
             ):
                 raise serializers.ValidationError(
-                    {"event": "Event creators cannot register for their own events."}
+                    {
+                        "event": {
+                            "en": "Event creators cannot register for their own events.",
+                            "ar": "لا يمكن لمنشئي الحدث التسجيل في أحداثهم الخاصة.",
+                        }
+                    }
                 )
 
             # 2. Check if event is deleted
             if event.is_deleted:
                 raise serializers.ValidationError(
-                    {"event": "Cannot register for a deleted event."}
+                    {
+                        "event": {
+                            "en": "Cannot register for a deleted event.",
+                            "ar": "لا يمكن التسجيل في حدث محذوف.",
+                        }
+                    }
                 )
 
             # 3. Check if event requires registration
             if not event.registration_required:
                 raise serializers.ValidationError(
-                    {"event": "This event does not require registration."}
+                    {
+                        "event": {
+                            "en": "This event does not require registration.",
+                            "ar": "هذا الحدث لا يتطلب التسجيل.",
+                        }
+                    }
                 )
 
             # 4. Check if due date has passed
@@ -341,7 +378,10 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             if event.due_date and event.due_date < current_datetime:
                 raise serializers.ValidationError(
                     {
-                        "event": f"Registration is closed. The due date ({event.due_date}) has passed."
+                        "event": {
+                            "en": f"Registration is closed. The due date ({event.due_date}) has passed.",
+                            "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date}).",
+                        }
                     }
                 )
 
@@ -349,7 +389,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             current_date = current_datetime.date()
             if event.start_date < current_date:
                 raise serializers.ValidationError(
-                    {"event": "Cannot register for past events."}
+                    {
+                        "event": {
+                            "en": "Cannot register for past events.",
+                            "ar": "لا يمكن التسجيل في أحداث سابقة.",
+                        }
+                    }
                 )
 
             # 6. Check total registrations against participants_needed
@@ -364,7 +409,10 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     self._remaining_slots = 0
                     raise serializers.ValidationError(
                         {
-                            "event": f"No remaining slots available for this event. All {event.participants_needed} spots are filled."
+                            "event": {
+                                "en": f"No remaining slots available for this event. All {event.participants_needed} spots are filled.",
+                                "ar": f"لا توجد فتحات متبقية لهذا الحدث. تم ملء جميع {event.participants_needed} الأماكن.",
+                            }
                         }
                     )
                 # Store remaining slots for view to use in response
@@ -375,7 +423,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                 user=user, event=event, is_deleted=False
             ).exists():
                 raise serializers.ValidationError(
-                    {"registration": "You are already registered for this event."}
+                    {
+                        "registration": {
+                            "en": "You are already registered for this event.",
+                            "ar": "أنت مسجل بالفعل لهذا الحدث.",
+                        }
+                    }
                 )
 
             # 8. Check for conflicts with other events (optional, could be added if needed)

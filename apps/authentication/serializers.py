@@ -52,10 +52,9 @@ class UserSerializer(serializers.ModelSerializer):
     )
     latitude = serializers.FloatField(required=False)
     longitude = serializers.FloatField(required=False)
-    # Added country_code and replaced dob with birth_year
     country_code = serializers.CharField(max_length=5, required=False)
     birth_year = serializers.IntegerField(required=False)
-    nationality = serializers.CharField(required=False)  # Add nationality field
+    nationality = serializers.CharField(required=False)
 
     class Meta:
         model = User
@@ -63,11 +62,11 @@ class UserSerializer(serializers.ModelSerializer):
             "id",
             "first_name",
             "last_name",
-            "birth_year",  # Replaced dob
+            "birth_year",
             "email",
             "password",
             "phone_number",
-            "country_code",  # Added
+            "country_code",
             "profile_pic",
             "is_social_login",
             "is_verified",
@@ -84,28 +83,26 @@ class UserSerializer(serializers.ModelSerializer):
             "documents",
             "latitude",
             "longitude",
-            "nationality",  # Add nationality
+            "nationality",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
             "first_name": {"required": False},
             "last_name": {"required": False},
-            "birth_year": {"required": False},  # Updated from dob
+            "birth_year": {"required": False},
             "email": {"required": False},
             "phone_number": {"required": False},
-            "country_code": {"required": False},  # Added
+            "country_code": {"required": False},
             "profile_pic": {"required": False},
-            "nationality": {"required": False},  # Add nationality
+            "nationality": {"required": False},
         }
 
     def get_gender_display(self, obj):
-        """Return the serialized gender details from VolunteerProfile."""
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile._gender:
             return MasterChoiceSerializer(obj.volunteer_profile._gender).data
         return None
 
     def get_organizer_type_display(self, obj):
-        """Return the serialized `_organizer_type` details from OrganizationProfile."""
         if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
             return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
         return None
@@ -134,7 +131,6 @@ class UserSerializer(serializers.ModelSerializer):
         return ret
 
     def get_is_verified(self, obj):
-        """Return the flag from the volunteer profile if the user is a volunteer."""
         if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
             return obj.volunteer_profile.is_verified
         return None
@@ -142,9 +138,23 @@ class UserSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         email = attrs.get("email")
         if not email:
-            raise ValidationError("Email is required")
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": "Email is required.",
+                        "ar": "البريد الإلكتروني مطلوب.",
+                    }
+                }
+            )
         if email and User.objects.filter(email=email).exists():
-            raise ValidationError(f"User already exists with the email '{email}'")
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": f"User already exists with the email '{email}'.",
+                        "ar": f"يوجد مستخدم بالفعل بالبريد الإلكتروني '{email}'.",
+                    }
+                }
+            )
         if email:
             username = email.split("@")[0]
             rand_digit = ""
@@ -169,18 +179,16 @@ class UserSerializer(serializers.ModelSerializer):
         license_number = validated_data.pop("license_number", None)
         documents = validated_data.pop("documents", [])
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
-        # Extract new fields
         birth_year = validated_data.pop("birth_year", None)
         country_code = validated_data.pop("country_code", None)
-        nationality = validated_data.pop("nationality", None)  # Extract nationality
+        nationality = validated_data.pop("nationality", None)
         validated_data["is_active"] = False
 
         user = User.objects.create_user(**validated_data, user_type=user_type)
         user.manual_id = generate_manual_id()
-        # Set new fields
         user.birth_year = birth_year
         user.country_code = country_code
-        user.nationality = nationality  # Set nationality
+        user.nationality = nationality
         user.save()
 
         if user_type == UserType.VOLUNTEERS:
@@ -217,15 +225,32 @@ class BaseEmailSerializer(serializers.Serializer):
         email = attrs.get("email")
         user = User.objects.filter(email=email).last()
         if not user:
-            raise ValidationError(f"User with email '{email}' does not exist")
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": f"User with email '{email}' does not exist.",
+                        "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
+                    }
+                }
+            )
         if not user.is_active:
             send_account_activate_mail(user)
-            message = (
-                "OTP is sent to the email address."
+            message = {
+                "en": "OTP is sent to the email address."
                 if settings.AUTHENTICATION_METHOD == "OTP"
-                else "Account activation link is sent to the email address."
+                else "Account activation link is sent to the email address.",
+                "ar": "تم إرسال OTP إلى عنوان البريد الإلكتروني."
+                if settings.AUTHENTICATION_METHOD == "OTP"
+                else "تم إرسال رابط تفعيل الحساب إلى عنوان البريد الإلكتروني.",
+            }
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": f"User with email '{email}' is not active. {message['en']}",
+                        "ar": f"المستخدم بالبريد الإلكتروني '{email}' غير نشط. {message['ar']}",
+                    }
+                }
             )
-            raise ValidationError(f"User with email '{email}' is not active. {message}")
         attrs["user"] = user
         return attrs
 
@@ -241,17 +266,36 @@ class LoginSerializer(BaseEmailSerializer):
         is_opportunity = attrs.get("is_opportunity", False)
         if user.is_social_login:
             raise ValidationError(
-                "This account was created using a social login. "
-                "Please log in using your social account."
+                {
+                    "non_field_errors": {
+                        "en": "This account was created using a social login. "
+                        "Please log in using your social account.",
+                        "ar": "تم إنشاء هذا الحساب باستخدام تسجيل الدخول الاجتماعي. "
+                        "يرجى تسجيل الدخول باستخدام حسابك الاجتماعي.",
+                    }
+                }
             )
         if is_opportunity:
-            # if organization then please don't allow to login
             if user.user_type != UserType.VOLUNTEERS:
-                raise ValidationError("Only volunteers are allowed to login.")
+                raise ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Only volunteers are allowed to login.",
+                            "ar": "يسمح فقط للمتطوعين بتسجيل الدخول.",
+                        }
+                    }
+                )
         credentials = {"username": user.email, "password": password}
         user = authenticate(request=None, **credentials)
         if not user:
-            raise ValidationError("Invalid password.")
+            raise ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Invalid password.",
+                        "ar": "كلمة المرور غير صحيحة.",
+                    }
+                }
+            )
         return attrs
 
 
@@ -260,7 +304,14 @@ class ForgotPasswordSerializer(BaseEmailSerializer):
         attrs = super().validate(attrs)
         user = attrs.pop("user")
         if user.is_social_login:
-            raise ValidationError("Password reset is not allowed for social media accounts.")
+            raise ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Password reset is not allowed for social media accounts.",
+                        "ar": "إعادة تعيين كلمة المرور غير مسموح بها لحسابات وسائل التواصل الاجتماعي.",
+                    }
+                }
+            )
         send_forgot_password_mail(user)
         return attrs
 
@@ -276,10 +327,24 @@ class ChangePasswordSerializer(BaseEmailSerializer):
         password = attrs.get("password")
         old_password = attrs.get("old_password")
         if not old_password and not password:
-            raise serializers.ValidationError("Invalid params")
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Invalid params.",
+                        "ar": "معلمات غير صالحة.",
+                    }
+                }
+            )
         user: User = attrs.get("user")
         if user.is_social_login:
-            raise ValidationError("Password reset is not allowed for social media accounts.")
+            raise ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Password reset is not allowed for social media accounts.",
+                        "ar": "إعادة تعيين كلمة المرور غير مسموح بها لحسابات وسائل التواصل الاجتماعي.",
+                    }
+                }
+            )
         if old_password:
             if user.check_password(old_password):
                 user.set_password(password)
@@ -293,7 +358,14 @@ class ChangePasswordSerializer(BaseEmailSerializer):
         ).first()
         if token:
             if not instance or instance.is_expired():
-                raise ValidationError("Token is expired, please try again")
+                raise ValidationError(
+                    {
+                        "token": {
+                            "en": "Token is expired, please try again.",
+                            "ar": "انتهت صلاحية الرمز، يرجى المحاولة مرة أخرى.",
+                        }
+                    }
+                )
             instance.is_used = True
             instance.save()
         user.password_length = len(password)
@@ -317,7 +389,14 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         user = User.objects.filter(email=email).last()
         self.user_id = user.id
         if not user:
-            raise ValidationError(f"User with email '{email}' does not exist")
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": f"User with email '{email}' does not exist.",
+                        "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
+                    }
+                }
+            )
         otp_db = OTPVerification.objects.filter(
             otp=otp,
             user=user,
@@ -326,11 +405,32 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
             ),
         ).last()
         if not otp_db:
-            raise ValidationError("Invalid OTP provided")
+            raise ValidationError(
+                {
+                    "otp": {
+                        "en": "Invalid OTP provided.",
+                        "ar": "OTP غير صالح.",
+                    }
+                }
+            )
         if otp_db.is_used:
-            raise ValidationError("OTP is already used, please resend again.")
+            raise ValidationError(
+                {
+                    "otp": {
+                        "en": "OTP is already used, please resend again.",
+                        "ar": "تم استخدام OTP بالفعل، يرجى إعادة الإرسال مرة أخرى.",
+                    }
+                }
+            )
         if otp_db.is_expired():
-            raise ValidationError(f"'{otp_db.otp}' OTP is expired, please try again")
+            raise ValidationError(
+                {
+                    "otp": {
+                        "en": f"'{otp_db.otp}' OTP is expired, please try again.",
+                        "ar": f"انتهت صلاحية OTP '{otp_db.otp}'، يرجى المحاولة مرة أخرى.",
+                    }
+                }
+            )
         otp_db.is_used = True
         otp_db.save()
         if verify_type == "register":
@@ -364,7 +464,12 @@ class ResendOtpSerializer(serializers.Serializer):
         user = User.objects.filter(email=email).first()
         if not user:
             raise ValidationError(
-                {"status": False, "message": f"User with email '{email}' does not exist"}
+                {
+                    "email": {
+                        "en": f"User with email '{email}' does not exist.",
+                        "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
+                    }
+                }
             )
         if resend_type == "register":
             self.resend_otp_for_registration(user)
@@ -377,7 +482,14 @@ class ResendOtpSerializer(serializers.Serializer):
 
     def resend_otp_for_registration(self, user):
         if user.is_active:
-            raise ValidationError({"status": False, "message": "User is already active."})
+            raise ValidationError(
+                {
+                    "email": {
+                        "en": "User is already active.",
+                        "ar": "المستخدم نشط بالفعل.",
+                    }
+                }
+            )
         send_account_activate_mail(user)
 
 
@@ -385,10 +497,9 @@ class AccountInfoSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField(read_only=True)
     profile_pic = serializers.ImageField(allow_empty_file=True, required=False)
     email = serializers.EmailField(required=False)
-    # Added country_code and replaced dob with birth_year
     country_code = serializers.CharField(required=False)
     birth_year = serializers.IntegerField(required=False)
-    nationality = serializers.CharField(required=False)  # Add nationality field
+    nationality = serializers.CharField(required=False)
 
     class Meta:
         model = User
@@ -400,21 +511,21 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "full_name",
             "email",
             "phone_number",
-            "country_code",  # Added
-            "birth_year",  # Replaced dob
+            "country_code",
+            "birth_year",
             "password",
             "manual_id",
             "user_type",
             "password_length",
-            "nationality",  # Add nationality
+            "nationality",
         ]
         extra_kwargs = {
             "password": {"read_only": True},
             "manual_id": {"read_only": True},
             "user_type": {"read_only": True},
-            "birth_year": {"required": False},  # Added
-            "country_code": {"required": False},  # Added
-            "nationality": {"required": False},  # Add nationality
+            "birth_year": {"required": False},
+            "country_code": {"required": False},
+            "nationality": {"required": False},
         }
 
     def get_full_name(self, obj):
@@ -460,10 +571,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         required=False,
     )
     gender_display = serializers.SerializerMethodField()
-    # Replaced dob with birth_year
     birth_year = serializers.IntegerField(required=False, allow_null=True)
     phone_number = serializers.CharField(required=False, allow_blank=True)
-    # Added country_code
     country_code = serializers.CharField(max_length=5, required=False, allow_blank=True)
     organizer_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
@@ -479,7 +588,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     social_profile_pic_url = serializers.URLField(required=False, allow_null=True)
     latitude = serializers.FloatField(required=False)
     longitude = serializers.FloatField(required=False)
-    nationality = serializers.CharField(required=False)  # Add nationality field
+    nationality = serializers.CharField(required=False)
 
     class Meta:
         model = User
@@ -498,9 +607,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nickname",
             "gender",
             "gender_display",
-            "birth_year",  # Replaced dob
+            "birth_year",
             "phone_number",
-            "country_code",  # Added
+            "country_code",
             "organizer_type",
             "organizer_type_display",
             "registration_number",
@@ -510,16 +619,16 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "is_verified",
             "latitude",
             "longitude",
-            "nationality",  # Add nationality
+            "nationality",
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
             "social_media_id": {"required": False},
             "social_media_provider": {"required": True},
             "user_type": {"required": False, "allow_null": True},
-            "birth_year": {"required": False},  # Updated
-            "country_code": {"required": False},  # Added
-            "nationality": {"required": False},  # Add nationality
+            "birth_year": {"required": False},
+            "country_code": {"required": False},
+            "nationality": {"required": False},
         }
 
     def get_gender_display(self, obj):
@@ -591,7 +700,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         user = User.objects.filter(email=email).first()
         if not user and user_type is None:
             raise serializers.ValidationError(
-                {"user_type": "This field is required for new users."}
+                {
+                    "user_type": {
+                        "en": "This field is required for new users.",
+                        "ar": "هذه الحقل مطلوب للمستخدمين الجدد.",
+                    }
+                }
             )
         return data
 
@@ -601,10 +715,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)  # noqa
         organization_id = validated_data.pop("organization_id", None)
         profile_pic = validated_data.pop("social_profile_pic_url", None)
-        # Extract new fields
         birth_year = validated_data.pop("birth_year", None)
         country_code = validated_data.pop("country_code", None)
-        nationality = validated_data.pop("nationality", None)  # Extract nationality
+        nationality = validated_data.pop("nationality", None)
 
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
@@ -624,18 +737,21 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if not user.is_social_login:
                 raise serializers.ValidationError(
                     {
-                        "error": (
-                            "This email is already registered with password authentication."
-                            "Please log in with your credentials."
-                        )
+                        "error": {
+                            "en": "This email is already registered with password authentication. "
+                            "Please log in with your credentials.",
+                            "ar": "هذا البريد الإلكتروني مسجل بالفعل باستخدام مصادقة كلمة المرور. "
+                            "يرجى تسجيل الدخول باستخدام بيانات الاعتماد الخاصة بك.",
+                        }
                     }
                 )
             if user.social_media_id != validated_data.get("social_media_id"):
                 raise serializers.ValidationError(
                     {
-                        "social_media_id": (
-                            "This social media ID is already registered with another account."
-                        )
+                        "social_media_id": {
+                            "en": "This social media ID is already registered with another account.",
+                            "ar": "تم تسجيل معرف الوسائط الاجتماعية هذا بالفعل بحساب آخر.",
+                        }
                     }
                 )
             if (
@@ -644,7 +760,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 and user.user_type != user_type
             ):
                 raise serializers.ValidationError(
-                    {"user_type": "You cannot change your user type after registration."}
+                    {
+                        "user_type": {
+                            "en": "You cannot change your user type after registration.",
+                            "ar": "لا يمكنك تغيير نوع المستخدم الخاص بك بعد التسجيل.",
+                        }
+                    }
                 )
             user.first_name = validated_data.get("first_name", user.first_name)
             user.last_name = validated_data.get("last_name", user.last_name)
@@ -654,10 +775,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             )
             if profile_pic and not user.profile_pic:
                 user.social_profile_pic_url = profile_pic
-            # Update new fields
             user.birth_year = birth_year
             user.country_code = country_code
-            user.nationality = nationality  # Set nationality
+            user.nationality = nationality
             user.last_login = now()
             user.save()
             user._is_new_user = False
@@ -673,10 +793,9 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user._is_new_user = True
             if profile_pic:
                 user.social_profile_pic_url = profile_pic
-            # Set new fields
             user.birth_year = birth_year
             user.country_code = country_code
-            user.nationality = nationality  # Set nationality
+            user.nationality = nationality
             user.save()
 
         if user_type == UserType.VOLUNTEERS:

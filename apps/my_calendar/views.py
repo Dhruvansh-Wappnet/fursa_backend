@@ -111,7 +111,8 @@ class CalendarItemsView(APIView):
         # Validate date parameters
         if date and not self.validate_date(date):
             return CustomResponse(
-                message="Invalid date format. Use YYYY-MM-DD",
+                message_en="Invalid date format. Use YYYY-MM-DD",
+                message_ar="تنسيق التاريخ غير صالح. استخدم YYYY-MM-DD",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -119,7 +120,8 @@ class CalendarItemsView(APIView):
             start_date = self.validate_date(start_date)
             if not start_date:
                 return CustomResponse(
-                    message="Invalid start_date format. Use YYYY-MM-DD",
+                    message_en="Invalid start_date format. Use YYYY-MM-DD",
+                    message_ar="تنسيق تاريخ البدء غير صالح. استخدم YYYY-MM-DD",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -127,7 +129,8 @@ class CalendarItemsView(APIView):
             end_date = self.validate_date(end_date)
             if not end_date:
                 return CustomResponse(
-                    message="Invalid end_date format. Use YYYY-MM-DD",
+                    message_en="Invalid end_date format. Use YYYY-MM-DD",
+                    message_ar="تنسيق تاريخ الانتهاء غير صالح. استخدم YYYY-MM-DD",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -217,7 +220,8 @@ class CalendarItemsView(APIView):
                     ).distinct()
             except OrganizationProfile.DoesNotExist:
                 return CustomResponse(
-                    message="Organization profile not found",
+                    message_en="Organization profile not found",
+                    message_ar="لم يتم العثور على ملف تعريف المنظمة",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
@@ -268,7 +272,8 @@ class CalendarItemsView(APIView):
                 )
                 return CustomResponse(
                     data=items,
-                    message=f"Calendar items retrieved successfully (pagination skipped due to: {str(e)})",
+                    message_en=f"Calendar items retrieved successfully (pagination skipped due to: {str(e)})",
+                    message_ar=f"تم استرجاع عناصر التقويم بنجاح (تم تخطي الترقيم بسبب: {str(e)})",
                     status_code=status.HTTP_200_OK,
                 )
 
@@ -278,6 +283,7 @@ class CalendarItemsView(APIView):
         )
         return CustomResponse(
             data=data_to_return,
-            message="Calendar items retrieved successfully",
+            message_en="Calendar items retrieved successfully",
+            message_ar="تم استرجاع عناصر التقويم بنجاح",
             status_code=status.HTTP_200_OK,
         )
