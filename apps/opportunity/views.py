@@ -23,13 +23,13 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .constants import AttendanceStatusChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportunityAssignment
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
@@ -57,6 +57,8 @@ from apps.base.response import CustomResponse
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 
+# from rest_framework.response import Response
+
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
     """
@@ -79,8 +81,8 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         queryset = queryset.filter(approval_status="approved")
 
         # Apply authentication-based filtering
-        if self.request.user.is_authenticated:
-            queryset = queryset.filter(created_by=self.request.user)
+        # if self.request.user.is_authenticated:
+        #     queryset = queryset.filter(created_by=self.request.user)
 
         # Apply query parameter filters
         status = self.request.query_params.get("approval_status", None)
@@ -231,8 +233,13 @@ class ListOpportunities(APIView):
             ).order_by("-created_at")
 
         # Apply filters (unchanged)
+        search = request.query_params.get("search")
         start_date = request.query_params.get("start_date")
         end_date = request.query_params.get("end_date")
+        if search:
+            opportunities = opportunities.filter(
+                Q(title_en__icontains=search) | Q(title_ar__icontains=search)
+            )
         if start_date:
             opportunities = opportunities.filter(start_date__gte=start_date)
         if end_date:
@@ -805,11 +812,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 worksheet.title = "Volunteers"
 
                 # Define headers for the Excel file
-                headers = ["Volunteer Name", "Email", "Team", "Role"]
+                headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
                 worksheet.append(headers)
 
                 # Set column widths for readability
-                column_widths = {"A": 20, "B": 30, "C": 25, "D": 25}
+                column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
@@ -828,6 +835,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     row = [
                         registration.user.get_full_name() or registration.user.username,
                         registration.user.email,
+                        registration.user.country_code + " " + registration.user.phone_number,
                         team_name,
                         role_name,
                     ]
@@ -1091,7 +1099,7 @@ class ListAllOpportunities(APIView):
     def get(self, request):
         # Check if user is authenticated
         is_authenticated = request.user and request.user.is_authenticated
-        token_from_params = request.query_params.get("token")
+        # token_from_params = request.query_params.get("token")
         search_term = request.query_params.get("search", "").lower()
         opportunity_type = request.query_params.get("opportunity_type", "").lower()
         filter_type = request.query_params.get("filter_type", "").lower()
@@ -1103,42 +1111,34 @@ class ListAllOpportunities(APIView):
         # Base visibility logic for authenticated vs unauthenticated users
         if is_authenticated:
             # For authenticated users without token
-            if not token_from_params:
-                # Show public approved opportunities + user's own
-                public_volunteer = VolunteerOpportunity.objects.filter(
-                    is_public=True, is_deleted=False, approval_status="approved"
-                )
-                own_volunteer = VolunteerOpportunity.objects.filter(
-                    created_by=request.user, is_deleted=False
-                )
-                volunteer_opportunities = (public_volunteer | own_volunteer).distinct()
+            # if not token_from_params:
+            # Show public approved opportunities + user's own
+            public_volunteer = VolunteerOpportunity.objects.filter(
+                is_public=True, is_deleted=False, approval_status="approved"
+            )
+            own_volunteer = VolunteerOpportunity.objects.filter(
+                created_by=request.user, is_deleted=False
+            )
+            volunteer_opportunities = (public_volunteer | own_volunteer).distinct()
 
-                # Same for learn_serve
-                if hasattr(LearnServeOpportunity, "is_public"):
-                    public_learn_serve = LearnServeOpportunity.objects.filter(
-                        is_public=True, approval_status="approved"
-                    )
-                    own_learn_serve = LearnServeOpportunity.objects.filter(
-                        created_by=request.user
-                    )
-                    learn_serve_opportunities = (
-                        public_learn_serve | own_learn_serve
-                    ).distinct()
-                else:
-                    # If no is_public field, show approved + own
-                    public_learn_serve = LearnServeOpportunity.objects.filter(
-                        approval_status="approved"
-                    )
-                    own_learn_serve = LearnServeOpportunity.objects.filter(
-                        created_by=request.user
-                    )
-                    learn_serve_opportunities = (
-                        public_learn_serve | own_learn_serve
-                    ).distinct()
+            # Same for learn_serve
+            if hasattr(LearnServeOpportunity, "is_public"):
+                public_learn_serve = LearnServeOpportunity.objects.filter(
+                    is_public=True, approval_status="approved"
+                )
+                own_learn_serve = LearnServeOpportunity.objects.filter(created_by=request.user)
+                learn_serve_opportunities = (public_learn_serve | own_learn_serve).distinct()
             else:
-                # With token, access all opportunities
-                volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
-                learn_serve_opportunities = LearnServeOpportunity.objects.all()
+                # If no is_public field, show approved + own
+                public_learn_serve = LearnServeOpportunity.objects.filter(
+                    approval_status="approved"
+                )
+                own_learn_serve = LearnServeOpportunity.objects.filter(created_by=request.user)
+                learn_serve_opportunities = (public_learn_serve | own_learn_serve).distinct()
+            # else:
+            #     # With token, access all opportunities
+            #     volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
+            #     learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
         else:
             # For unauthenticated users, only show public approved opportunities
             volunteer_opportunities = VolunteerOpportunity.objects.filter(
@@ -1389,9 +1389,24 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         if not opportunity_id:
             return LearnServeOpportuntiyTimeSlot.objects.none()
 
-        return LearnServeOpportuntiyTimeSlot.objects.filter(
+        # Get all time slots for the opportunity
+        time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
             opportunity_id=opportunity_id, is_deleted=False
         ).select_related("opportunity")
+
+        # Filter time slots that have available capacity
+        available_time_slots = []
+        for time_slot in time_slots:
+            # Count registrations with this time slot
+            registrations_count = LearnServeOpportunityAssignment.objects.filter(
+                time_slot=time_slot, is_deleted=False
+            ).count()
+
+            # Add time slot to result if it has capacity
+            if registrations_count < time_slot.participants_needed:
+                available_time_slots.append(time_slot.id)
+
+        return time_slots.filter(id__in=available_time_slots)
 
     def _get_remaining_participants(self, opportunity):
         """Helper method to calculate remaining participants."""
@@ -1557,6 +1572,7 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
         # Search by name (first_name or last_name)
         search_query = self.request.query_params.get("search", None)
+        print("search_query: ", search_query)
         if search_query:
             queryset = queryset.filter(
                 Q(user__first_name__icontains=search_query)
