@@ -62,6 +62,7 @@ class Opportunity(BaseModel):
     primary_language = models.CharField(
         max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
     )
+    rejected_reason = models.TextField(blank=True, null=True)
 
     class Meta:
         abstract = True

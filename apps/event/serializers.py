@@ -7,11 +7,14 @@ from rest_framework import serializers
 
 from .constants import PaymentStatusChoices
 from .models import Event
+from .models import EventFeedback
+from .models import EventFeedbackLike
 from .models import EventImage
 from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.serializers import UserSerializer as CustomUserSerializer
 from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -413,3 +416,55 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
 
         registration = EventRegistration.objects.create(**validated_data)
         return registration
+
+
+class EventFeedbackSerializer(serializers.ModelSerializer):
+    user = CustomUserSerializer(read_only=True)
+    total_likes = serializers.SerializerMethodField(read_only=True)  # Add total likes field
+
+    class Meta:
+        model = EventFeedback
+        fields = [
+            "id",
+            "user",
+            "event",
+            "rating",
+            "comment_en",
+            "comment_ar",
+            "primary_language",
+            "total_likes",  # Include total likes in the response
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    def get_total_likes(self, obj):
+        # Calculate total likes for the feedback
+        return obj.event_likes.filter(is_liked=True).count()
+
+    def validate(self, data):
+        return data
+
+    def create(self, validated_data):
+        primary_language = validated_data.get("primary_language")
+        comment_en = validated_data.get("comment_en", "")
+        comment_ar = validated_data.get("comment_ar", "")
+
+        # Translate the comment based on the primary language
+        if primary_language == "en" and not comment_ar:
+            validated_data["comment_ar"] = translate_event_data(
+                {"description_en": comment_en}, source_lang="en"
+            ).get("description_ar", "")
+        elif primary_language == "ar" and not comment_en:
+            validated_data["comment_en"] = translate_event_data(
+                {"description_ar": comment_ar}, source_lang="ar"
+            ).get("description_en", "")
+
+        return super().create(validated_data)
+
+
+class EventFeedbackLikeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventFeedbackLike
+        fields = ["id", "user", "feedback", "is_liked", "created_at", "updated_at"]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]

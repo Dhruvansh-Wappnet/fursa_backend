@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.http import JsonResponse
+from django.template.loader import render_to_string  # Import render_to_string for templates
 from django.urls import path
 from django.urls import reverse
 from django.utils.html import format_html
@@ -107,11 +108,22 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         profile.rejection_reason = None
         profile.save()
 
+        # Use a fallback name if company_name is None
+        organization_name = profile.company_name or "your organization profile"
+
+        # Render email content using the updated template name
+        html_message = render_to_string(
+            "organizationprofile/organizationprofile_approval_email.html",
+            {"user": profile.user, "organization_name": organization_name},
+        )
+        plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been approved.\n\nThank you for your contribution!"
+
         # Send approval email via Celery task
         send_email_task.delay(
-            "Organization Profile Approved",
-            f"Dear {profile.user.first_name}, your organization profile has been approved.",
-            [profile.user.email],
+            subject="Organization Profile Approved",
+            plain_message=plain_message,
+            recipient_list=[profile.user.email],
+            html_message=html_message,
         )
 
         return JsonResponse({"success": True, "message": "Profile approved successfully."})
@@ -125,12 +137,26 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
             profile.rejection_reason = rejection_reason
             profile.save()
 
+            # Use a fallback name if company_name is None
+            organization_name = profile.company_name or "your organization profile"
+
+            # Render email content using the updated template name
+            html_message = render_to_string(
+                "organizationprofile/organizationprofile_rejection_email.html",
+                {
+                    "user": profile.user,
+                    "organization_name": organization_name,
+                    "rejection_reason": rejection_reason,
+                },
+            )
+            plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
+
             # Send rejection email via Celery task
             send_email_task.delay(
-                "Organization Profile Rejected",
-                plain_message=None,
+                subject="Organization Profile Rejected",
+                plain_message=plain_message,
                 recipient_list=[profile.user.email],
-                html_message=f"Dear {profile.user.first_name}, your organization profile has been rejected.<br><b>Rejection Reason:</b> {rejection_reason}",
+                html_message=html_message,
             )
 
             return JsonResponse({"success": True, "message": "Profile rejected successfully."})

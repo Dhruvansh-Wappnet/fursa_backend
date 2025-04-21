@@ -76,23 +76,24 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset
+        queryset = self.queryset.filter(approval_status="approved")
 
-        queryset = queryset.filter(approval_status="approved")
+        # Apply filters
+        start_date = self.request.query_params.get("start_date")
+        end_date = self.request.query_params.get("end_date")
+        opportunity_type = self.request.query_params.get("type")
+        tags = self.request.query_params.getlist("tags")
 
-        # Apply authentication-based filtering
-        # if self.request.user.is_authenticated:
-        #     queryset = queryset.filter(created_by=self.request.user)
-
-        # Apply query parameter filters
-        status = self.request.query_params.get("approval_status", None)
-        if status is not None:
-            queryset = queryset.filter(approval_status=status)
-
-        language = self.request.query_params.get("language", None)
-        if language is not None:
-            # This can be used in to_representation if needed, leaving as placeholder
-            pass
+        if start_date:
+            queryset = queryset.filter(start_date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(end_date__lte=end_date)
+        if opportunity_type:
+            queryset = queryset.filter(_learning_type__name__icontains=opportunity_type)
+        if tags:
+            queryset = queryset.filter(
+                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+            ).distinct()
 
         return queryset
 
