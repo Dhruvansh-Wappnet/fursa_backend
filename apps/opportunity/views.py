@@ -1725,7 +1725,13 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        return self.queryset.filter(is_deleted=False)
+        queryset = self.queryset
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(
+                learn_serve_opportunity=opportunity_id, is_deleted=False
+            )
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

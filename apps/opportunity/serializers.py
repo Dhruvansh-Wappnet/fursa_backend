@@ -571,6 +571,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
     opportunity_type = serializers.SerializerMethodField()
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
+    is_attended = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
 
     class Meta:
@@ -610,6 +611,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "opportunity_type",
             "is_registered",
+            "is_attended",
             "registered_volunteers_count",
         ]
         read_only_fields = [
@@ -621,6 +623,14 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "registered_volunteers_count",
         ]
+
+    def get_is_attended(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+        return obj.learn_serve_registrations.filter(
+            user=request.user, is_attended=True
+        ).exists()
 
     def get_opportunity_type(self, obj):
         return "learn_serve_opportunity"
@@ -2000,6 +2010,7 @@ class UpdateAttendanceSerializer(serializers.Serializer):
 
 class OpportunityFeedbackSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
+    likes_count = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OpportunityFeedback
@@ -2011,6 +2022,7 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             "comment_en",
             "comment_ar",
             "primary_language",
+            "likes_count",
             "created_at",
             "updated_at",
         ]
@@ -2030,6 +2042,9 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             )
 
         return data
+
+    def get_likes_count(self, obj):
+        return obj.opportunity_likes.filter(is_liked=True).count()
 
     def create(self, validated_data):
         primary_language = validated_data.get("primary_language")
