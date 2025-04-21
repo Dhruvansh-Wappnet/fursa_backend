@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import requests
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from googletrans import Translator
 from rest_framework import serializers
 
 from .constants import PaymentStatusChoices
@@ -13,8 +14,6 @@ from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
 from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.models import OrganizationProfile
-
-translator = Translator()
 
 
 def translate_event_data(data, source_lang="en"):
@@ -28,35 +27,49 @@ def translate_event_data(data, source_lang="en"):
         desc_source = data.get("description_ar")
 
     translated_data = data.copy()
+
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
     if source == LanguageChoices.ENGLISH:
-        translated_data["title_ar"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_ar"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_ar"] = translate_text(title_source, source, target)
+        translated_data["description_ar"] = translate_text(desc_source, source, target)
     else:
-        translated_data["title_en"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_en"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_en"] = translate_text(title_source, source, target)
+        translated_data["description_en"] = translate_text(desc_source, source, target)
+
     return translated_data
 
 
 def translate_interest_name(name, source_lang="en", target_lang="ar"):
-    if source_lang == LanguageChoices.ENGLISH:
-        return translator.translate(name, src="en", dest="ar").text
-    return translator.translate(name, src="ar", dest="en").text
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
+    return translate_text(name, source_lang, target_lang)
 
 
 class EventImageSerializer(serializers.ModelSerializer):
