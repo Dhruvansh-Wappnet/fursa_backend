@@ -2084,7 +2084,8 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         opportunity = data.get("learn_serve_opportunity")
 
-        # Ensure the user has attended the opportunity
+        # Ensure the user has attended the opportunity, also make sure that opportunity creator can provide feedbacks
+
         if not LearnServeOpportunityRegistration.objects.filter(
             user=user,
             opportunity=opportunity,
