@@ -41,6 +41,7 @@ from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
 from .serializers import FeedbackLikeSerializer
+from .serializers import fetch_location_from_google_api
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
@@ -76,23 +77,24 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset
+        queryset = self.queryset.filter(approval_status="approved")
 
-        queryset = queryset.filter(approval_status="approved")
+        # Apply filters
+        start_date = self.request.query_params.get("start_date")
+        end_date = self.request.query_params.get("end_date")
+        opportunity_type = self.request.query_params.get("type")
+        tags = self.request.query_params.getlist("tags")
 
-        # Apply authentication-based filtering
-        # if self.request.user.is_authenticated:
-        #     queryset = queryset.filter(created_by=self.request.user)
-
-        # Apply query parameter filters
-        status = self.request.query_params.get("approval_status", None)
-        if status is not None:
-            queryset = queryset.filter(approval_status=status)
-
-        language = self.request.query_params.get("language", None)
-        if language is not None:
-            # This can be used in to_representation if needed, leaving as placeholder
-            pass
+        if start_date:
+            queryset = queryset.filter(start_date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(end_date__lte=end_date)
+        if opportunity_type:
+            queryset = queryset.filter(_learning_type__name__icontains=opportunity_type)
+        if tags:
+            queryset = queryset.filter(
+                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+            ).distinct()
 
         return queryset
 
@@ -100,22 +102,29 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         Set the created_by field to the current user during creation.
         """
-        if not self.request.user.is_authenticated:
-            self.permission_denied(
-                self.request, message="Authentication required to create an opportunity."
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
             )
-        serializer.save(created_by=self.request.user)
+        else:
+            serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
         """
         Ensure only the creator or staff can update the opportunity.
         """
-        instance = self.get_object()
-        if instance.created_by != self.request.user and not self.request.user.is_staff:
-            self.permission_denied(
-                self.request, message="You do not have permission to edit this opportunity."
-            )
-        serializer.save()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(location_en=location_en, location_ar=location_ar)
+        else:
+            serializer.save()
 
     def perform_destroy(self, instance):
         """
@@ -378,7 +387,17 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         return VolunteerOpportunity.objects.filter(created_by=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
+            )
+        else:
+            serializer.save(created_by=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={"request": request})
@@ -393,11 +412,17 @@ class OpportunityViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(location_en=location_en, location_ar=location_ar)
+        else:
+            serializer.save()
         return CustomResponse(
             data=serializer.data,
             message="Opportunity updated successfully",
@@ -1724,7 +1749,13 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        return self.queryset.filter(is_deleted=False)
+        queryset = self.queryset
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(
+                learn_serve_opportunity=opportunity_id, is_deleted=False
+            )
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -1757,12 +1788,20 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
 class FeedbackLikeView(APIView):
     def post(self, request, feedback_id):
         feedback = get_object_or_404(OpportunityFeedback, id=feedback_id, is_deleted=False)
+        if not request.user.is_authenticated:
+            return CustomResponse(
+                message="You must be logged in to like a feedback.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
         like, created = FeedbackLike.objects.get_or_create(
             user=request.user, feedback=feedback
         )
 
         if not created:
             like.is_liked = not like.is_liked
+            like.save()
+        else:
+            like.is_liked = True
             like.save()
 
         feedback.is_read = True

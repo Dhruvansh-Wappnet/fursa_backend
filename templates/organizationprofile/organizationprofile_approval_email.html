@@ -1,0 +1,10 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.first_name }},</p>
+<p>We are delighted to inform you that your organization profile "<b>{{ organization_name }}</b>" has been successfully
+    approved.</p>
+<p>Thank you for your efforts and contribution to our platform. We look forward to your continued engagement.</p>
+<p>Best regards,</p>
+<p>Forsa Team</p>
+{% endblock content %}

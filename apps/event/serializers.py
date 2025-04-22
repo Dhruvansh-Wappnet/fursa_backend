@@ -1,20 +1,22 @@
 from __future__ import annotations
 
+import requests
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from googletrans import Translator
 from rest_framework import serializers
 
 from .constants import PaymentStatusChoices
 from .models import Event
+from .models import EventFeedback
+from .models import EventFeedbackLike
 from .models import EventImage
 from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.serializers import UserSerializer as CustomUserSerializer
 from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.models import OrganizationProfile
-
-translator = Translator()
 
 
 def translate_event_data(data, source_lang="en"):
@@ -28,35 +30,49 @@ def translate_event_data(data, source_lang="en"):
         desc_source = data.get("description_ar")
 
     translated_data = data.copy()
+
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
     if source == LanguageChoices.ENGLISH:
-        translated_data["title_ar"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_ar"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_ar"] = translate_text(title_source, source, target)
+        translated_data["description_ar"] = translate_text(desc_source, source, target)
     else:
-        translated_data["title_en"] = (
-            translator.translate(title_source, src=source, dest=target).text
-            if title_source
-            else None
-        )
-        translated_data["description_en"] = (
-            translator.translate(desc_source, src=source, dest=target).text
-            if desc_source
-            else None
-        )
+        translated_data["title_en"] = translate_text(title_source, source, target)
+        translated_data["description_en"] = translate_text(desc_source, source, target)
+
     return translated_data
 
 
 def translate_interest_name(name, source_lang="en", target_lang="ar"):
-    if source_lang == LanguageChoices.ENGLISH:
-        return translator.translate(name, src="en", dest="ar").text
-    return translator.translate(name, src="ar", dest="en").text
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
+    return translate_text(name, source_lang, target_lang)
 
 
 class EventImageSerializer(serializers.ModelSerializer):
@@ -86,6 +102,8 @@ class EventSerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.CharField(), write_only=True, required=False
     )
+    location_en = serializers.CharField(read_only=True)
+    location_ar = serializers.CharField(read_only=True)
 
     class Meta:
         model = Event
@@ -105,6 +123,8 @@ class EventSerializer(serializers.ModelSerializer):
             "registration_fee",
             "latitude",
             "longitude",
+            "location_en",
+            "location_ar",
             "description_en",
             "description_ar",
             "interests",
@@ -130,6 +150,11 @@ class EventSerializer(serializers.ModelSerializer):
                 {"end_date": "End date must be after start date."}
             )
 
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            data.update(self.get_location_data(latitude, longitude))
+
         request = self.context["request"]
         for key in request.FILES:
             if key.startswith("event_sponsor_images_"):
@@ -145,6 +170,37 @@ class EventSerializer(serializers.ModelSerializer):
                             }
                         )
         return data
+
+    def get_location_data(self, latitude, longitude):
+        try:
+            # Fetch location details in English
+            geocode_url_en = f"https://maps.googleapis.com/maps/api/geocode/json?latlng={latitude},{longitude}&language=en&key={settings.GOOGLE_TRANSLATE_API_KEY}"
+            response_en = requests.get(geocode_url_en)
+            response_en.raise_for_status()
+            geocode_data_en = response_en.json()
+
+            # Fetch location details in Arabic
+            geocode_url_ar = f"https://maps.googleapis.com/maps/api/geocode/json?latlng={latitude},{longitude}&language=ar&key={settings.GOOGLE_TRANSLATE_API_KEY}"
+            response_ar = requests.get(geocode_url_ar)
+            response_ar.raise_for_status()
+            geocode_data_ar = response_ar.json()
+
+            # Extract formatted addresses
+            location_en = (
+                geocode_data_en["results"][0]["formatted_address"]
+                if geocode_data_en["status"] == "OK" and geocode_data_en["results"]
+                else None
+            )
+            location_ar = (
+                geocode_data_ar["results"][0]["formatted_address"]
+                if geocode_data_ar["status"] == "OK" and geocode_data_ar["results"]
+                else None
+            )
+
+            return {"location_en": location_en, "location_ar": location_ar}
+        except Exception as e:  # noqa
+            # Log the error and return empty location data
+            return {"location_en": None, "location_ar": None}
 
     def create(self, validated_data):
         interest_names = validated_data.pop("interest_names", [])
@@ -400,3 +456,55 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
 
         registration = EventRegistration.objects.create(**validated_data)
         return registration
+
+
+class EventFeedbackSerializer(serializers.ModelSerializer):
+    user = CustomUserSerializer(read_only=True)
+    total_likes = serializers.SerializerMethodField(read_only=True)  # Add total likes field
+
+    class Meta:
+        model = EventFeedback
+        fields = [
+            "id",
+            "user",
+            "event",
+            "rating",
+            "comment_en",
+            "comment_ar",
+            "primary_language",
+            "total_likes",  # Include total likes in the response
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    def get_total_likes(self, obj):
+        # Calculate total likes for the feedback
+        return obj.event_likes.filter(is_liked=True).count()
+
+    def validate(self, data):
+        return data
+
+    def create(self, validated_data):
+        primary_language = validated_data.get("primary_language")
+        comment_en = validated_data.get("comment_en", "")
+        comment_ar = validated_data.get("comment_ar", "")
+
+        # Translate the comment based on the primary language
+        if primary_language == "en" and not comment_ar:
+            validated_data["comment_ar"] = translate_event_data(
+                {"description_en": comment_en}, source_lang="en"
+            ).get("description_ar", "")
+        elif primary_language == "ar" and not comment_en:
+            validated_data["comment_en"] = translate_event_data(
+                {"description_ar": comment_ar}, source_lang="ar"
+            ).get("description_en", "")
+
+        return super().create(validated_data)
+
+
+class EventFeedbackLikeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventFeedbackLike
+        fields = ["id", "user", "feedback", "is_liked", "created_at", "updated_at"]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
