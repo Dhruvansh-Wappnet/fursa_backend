@@ -102,6 +102,8 @@ class EventSerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.CharField(), write_only=True, required=False
     )
+    location_en = serializers.CharField(read_only=True)
+    location_ar = serializers.CharField(read_only=True)
 
     class Meta:
         model = Event
@@ -121,6 +123,8 @@ class EventSerializer(serializers.ModelSerializer):
             "registration_fee",
             "latitude",
             "longitude",
+            "location_en",
+            "location_ar",
             "description_en",
             "description_ar",
             "interests",
@@ -146,6 +150,11 @@ class EventSerializer(serializers.ModelSerializer):
                 {"end_date": "End date must be after start date."}
             )
 
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            data.update(self.get_location_data(latitude, longitude))
+
         request = self.context["request"]
         for key in request.FILES:
             if key.startswith("event_sponsor_images_"):
@@ -161,6 +170,37 @@ class EventSerializer(serializers.ModelSerializer):
                             }
                         )
         return data
+
+    def get_location_data(self, latitude, longitude):
+        try:
+            # Fetch location details in English
+            geocode_url_en = f"https://maps.googleapis.com/maps/api/geocode/json?latlng={latitude},{longitude}&language=en&key={settings.GOOGLE_TRANSLATE_API_KEY}"
+            response_en = requests.get(geocode_url_en)
+            response_en.raise_for_status()
+            geocode_data_en = response_en.json()
+
+            # Fetch location details in Arabic
+            geocode_url_ar = f"https://maps.googleapis.com/maps/api/geocode/json?latlng={latitude},{longitude}&language=ar&key={settings.GOOGLE_TRANSLATE_API_KEY}"
+            response_ar = requests.get(geocode_url_ar)
+            response_ar.raise_for_status()
+            geocode_data_ar = response_ar.json()
+
+            # Extract formatted addresses
+            location_en = (
+                geocode_data_en["results"][0]["formatted_address"]
+                if geocode_data_en["status"] == "OK" and geocode_data_en["results"]
+                else None
+            )
+            location_ar = (
+                geocode_data_ar["results"][0]["formatted_address"]
+                if geocode_data_ar["status"] == "OK" and geocode_data_ar["results"]
+                else None
+            )
+
+            return {"location_en": location_en, "location_ar": location_ar}
+        except Exception as e:  # noqa
+            # Log the error and return empty location data
+            return {"location_en": None, "location_ar": None}
 
     def create(self, validated_data):
         interest_names = validated_data.pop("interest_names", [])

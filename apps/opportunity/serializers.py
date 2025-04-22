@@ -91,6 +91,33 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
         return name
 
 
+def fetch_location_from_google_api(latitude, longitude):
+    """
+    Fetch location details in English and Arabic using Google Maps API.
+    """
+    google_api_key = settings.GOOGLE_TRANSLATE_API_KEY
+    base_url = "https://maps.googleapis.com/maps/api/geocode/json"
+
+    def get_location(lang):
+        response = requests.get(
+            base_url,
+            params={
+                "latlng": f"{latitude},{longitude}",
+                "key": google_api_key,
+                "language": lang,
+            },
+        )
+        response.raise_for_status()
+        results = response.json().get("results", [])
+        if results:
+            return results[0].get("formatted_address", None)
+        return None
+
+    location_en = get_location("en")
+    location_ar = get_location("ar")
+    return location_en, location_ar
+
+
 class OpportunityImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = OpportunityImage
@@ -223,6 +250,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_type",
             "registered_volunteers_count",
             "is_registered",
+            "location_en",
+            "location_ar",
         ]
         read_only_fields = [
             "id",
@@ -235,6 +264,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "opportunity_type",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
         ]
 
     def get_opportunity_type(self, obj):
@@ -311,6 +342,13 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"end_date": "End date must be after start date."}
             )
+
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            data["location_en"] = location_en
+            data["location_ar"] = location_ar
 
         request = self.context["request"]
         for key in request.FILES:
@@ -613,6 +651,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "is_registered",
             "is_attended",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
         ]
         read_only_fields = [
             "id",
@@ -622,6 +662,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_type",
             "after_completed_images_count",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
         ]
 
     def get_is_attended(self, obj):
@@ -673,6 +715,14 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         self._validate_titles(data)
         self._validate_dates(data)
         self._validate_organization_ids()
+
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            data["location_en"] = location_en
+            data["location_ar"] = location_ar
+
         return data
 
     def _validate_titles(self, data):

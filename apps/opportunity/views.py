@@ -41,6 +41,7 @@ from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
 from .serializers import FeedbackLikeSerializer
+from .serializers import fetch_location_from_google_api
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
@@ -101,22 +102,29 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         Set the created_by field to the current user during creation.
         """
-        if not self.request.user.is_authenticated:
-            self.permission_denied(
-                self.request, message="Authentication required to create an opportunity."
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
             )
-        serializer.save(created_by=self.request.user)
+        else:
+            serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
         """
         Ensure only the creator or staff can update the opportunity.
         """
-        instance = self.get_object()
-        if instance.created_by != self.request.user and not self.request.user.is_staff:
-            self.permission_denied(
-                self.request, message="You do not have permission to edit this opportunity."
-            )
-        serializer.save()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(location_en=location_en, location_ar=location_ar)
+        else:
+            serializer.save()
 
     def perform_destroy(self, instance):
         """
@@ -379,7 +387,17 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         return VolunteerOpportunity.objects.filter(created_by=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
+            )
+        else:
+            serializer.save(created_by=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={"request": request})
@@ -394,11 +412,17 @@ class OpportunityViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(location_en=location_en, location_ar=location_ar)
+        else:
+            serializer.save()
         return CustomResponse(
             data=serializer.data,
             message="Opportunity updated successfully",

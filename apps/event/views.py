@@ -56,7 +56,7 @@ class EventViewSet(viewsets.ModelViewSet):
         organizer_profile = user.organizer_profile
         serializer = self.get_serializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        serializer.save(created_by=organizer_profile)
+        serializer.save(created_by=organizer_profile)  # Explicitly set created_by
 
         # Re-fetch the instance with related fields and re-serialize
         instance = Event.objects.prefetch_related("event_images", "event_sponsor_images").get(

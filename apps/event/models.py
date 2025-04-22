@@ -64,6 +64,8 @@ class Event(BaseModel):
     # Location
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
+    location_en = models.CharField(max_length=255, null=True, blank=True)
+    location_ar = models.CharField(max_length=255, null=True, blank=True)
 
     # Descriptions
     description_en = models.TextField(null=True, blank=True)
