@@ -2061,6 +2061,7 @@ class UpdateAttendanceSerializer(serializers.Serializer):
 class OpportunityFeedbackSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
     likes_count = serializers.SerializerMethodField(read_only=True)
+    user_liked = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OpportunityFeedback
@@ -2073,6 +2074,7 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             "comment_ar",
             "primary_language",
             "likes_count",
+            "user_liked",
             "created_at",
             "updated_at",
         ]
@@ -2092,6 +2094,12 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             )
 
         return data
+
+    def get_user_liked(self, obj):
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return False
+        return obj.opportunity_likes.filter(user=user, is_liked=True).exists()
 
     def get_likes_count(self, obj):
         return obj.opportunity_likes.filter(is_liked=True).count()

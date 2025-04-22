@@ -1788,12 +1788,20 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
 class FeedbackLikeView(APIView):
     def post(self, request, feedback_id):
         feedback = get_object_or_404(OpportunityFeedback, id=feedback_id, is_deleted=False)
+        if not request.user.is_authenticated:
+            return CustomResponse(
+                message="You must be logged in to like a feedback.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
         like, created = FeedbackLike.objects.get_or_create(
             user=request.user, feedback=feedback
         )
 
         if not created:
             like.is_liked = not like.is_liked
+            like.save()
+        else:
+            like.is_liked = True
             like.save()
 
         feedback.is_read = True
