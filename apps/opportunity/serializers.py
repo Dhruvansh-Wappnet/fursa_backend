@@ -29,6 +29,7 @@ from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -204,6 +205,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     opportunity_type = serializers.SerializerMethodField()
 
     is_registered = serializers.SerializerMethodField(read_only=True)
+    is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
 
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
@@ -250,6 +252,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_type",
             "registered_volunteers_count",
             "is_registered",
+            "is_saved_to_calendar",
             "location_en",
             "location_ar",
         ]
@@ -294,6 +297,16 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         # Check if the current user is registered for this opportunity
         return VolunteerOpportunityRegistration.objects.filter(
             opportunity=obj, user=request.user, is_deleted=False
+        ).exists()
+
+    def get_is_saved_to_calendar(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user has saved this opportunity to their calendar
+        return MyCalendar.objects.filter(
+            user=request.user, volunteer_opportunity=obj, is_saved=True
         ).exists()
 
     def validate_user_type(self, user):
@@ -606,6 +619,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     certificate_type_display = serializers.SerializerMethodField()
 
     is_registered = serializers.SerializerMethodField(read_only=True)
+    is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
 
     opportunity_type = serializers.SerializerMethodField()
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
@@ -653,6 +667,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "location_en",
             "location_ar",
+            "is_saved_to_calendar",
         ]
         read_only_fields = [
             "id",
@@ -709,6 +724,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         # Check if the current user is registered for this opportunity
         return LearnServeOpportunityRegistration.objects.filter(
             opportunity=obj, user=request.user, is_deleted=False
+        ).exists()
+
+    def get_is_saved_to_calendar(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user has saved this opportunity to their calendar
+        return MyCalendar.objects.filter(
+            user=request.user, learn_serve_opportunity=obj, is_saved=True
         ).exists()
 
     def validate(self, data):
@@ -2084,7 +2109,8 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         opportunity = data.get("learn_serve_opportunity")
 
-        # Ensure the user has attended the opportunity
+        # Ensure the user has attended the opportunity, also make sure that opportunity creator can provide feedbacks
+
         if not LearnServeOpportunityRegistration.objects.filter(
             user=user,
             opportunity=opportunity,

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from rest_framework import serializers
 
+from .models import MyCalendar
 from apps.event.models import Event
 from apps.event.serializers import EventSerializer
 from apps.opportunity.models import LearnServeOpportunity
@@ -362,3 +363,200 @@ class CalendarSerializer(serializers.Serializer):
             items.sort(key=lambda x: x["start_time"] if x["start_time"] else "23:59:59")
 
         return grouped
+
+
+class MyCalendarSerializer(serializers.ModelSerializer):
+    """
+    Serializer for MyCalendar model used to save items to a user's calendar
+    """
+
+    item_id = serializers.SerializerMethodField()
+    item_type = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    title_en = serializers.SerializerMethodField()
+    title_ar = serializers.SerializerMethodField()
+    start_date = serializers.SerializerMethodField()
+    end_date = serializers.SerializerMethodField()
+    start_time = serializers.SerializerMethodField()
+    end_time = serializers.SerializerMethodField()
+    location_en = serializers.SerializerMethodField()
+    location_ar = serializers.SerializerMethodField()
+    description_en = serializers.SerializerMethodField()
+    description_ar = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MyCalendar
+        fields = [
+            "id",
+            "user",
+            "is_saved",
+            "item_id",
+            "item_type",
+            "title",
+            "title_en",
+            "title_ar",
+            "start_date",
+            "end_date",
+            "start_time",
+            "end_time",
+            "location_en",
+            "location_ar",
+            "description_en",
+            "description_ar",
+        ]
+        read_only_fields = [
+            "id",
+            "title",
+            "title_en",
+            "title_ar",
+            "start_date",
+            "end_date",
+            "start_time",
+            "end_time",
+            "location_en",
+            "location_ar",
+            "description_en",
+            "description_ar",
+        ]
+
+    def get_item_id(self, obj):
+        """Returns the ID of the related item (volunteer opportunity, learn serve, or event)"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.id
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.id
+        elif obj.event:
+            return obj.event.id
+        return None
+
+    def get_item_type(self, obj):
+        """Returns the type of the related item"""
+        if obj.volunteer_opportunity:
+            return "volunteer_opportunity"
+        elif obj.learn_serve_opportunity:
+            return "learn_serve_opportunity"
+        elif obj.event:
+            return "event"
+        return None
+
+    def get_title(self, obj):
+        """Returns the title of the related item based on user's language preference"""
+        user = self.context.get("request").user if self.context.get("request") else None
+        lang_preference = getattr(user, "primary_language", "en") if user else "en"
+
+        if obj.volunteer_opportunity:
+            if lang_preference == "ar":
+                return obj.volunteer_opportunity.title_ar or obj.volunteer_opportunity.title_en
+            return obj.volunteer_opportunity.title_en or obj.volunteer_opportunity.title_ar
+        elif obj.learn_serve_opportunity:
+            if lang_preference == "ar":
+                return (
+                    obj.learn_serve_opportunity.title_ar
+                    or obj.learn_serve_opportunity.title_en
+                )
+            return obj.learn_serve_opportunity.title_en or obj.learn_serve_opportunity.title_ar
+        elif obj.event:
+            if lang_preference == "ar":
+                return obj.event.title_ar or obj.event.title_en
+            return obj.event.title_en or obj.event.title_ar
+        return None
+
+    def get_title_en(self, obj):
+        """Returns the English title of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.title_en
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.title_en
+        elif obj.event:
+            return obj.event.title_en
+        return None
+
+    def get_title_ar(self, obj):
+        """Returns the Arabic title of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.title_ar
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.title_ar
+        elif obj.event:
+            return obj.event.title_ar
+        return None
+
+    def get_start_date(self, obj):
+        """Returns the start date of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.start_date
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.start_date
+        elif obj.event:
+            return obj.event.start_date
+        return None
+
+    def get_end_date(self, obj):
+        """Returns the end date of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.end_date
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.end_date
+        elif obj.event:
+            return obj.event.end_date
+        return None
+
+    def get_start_time(self, obj):
+        """Returns the start time of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.start_time
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.start_time
+        elif obj.event:
+            return obj.event.start_time
+        return None
+
+    def get_end_time(self, obj):
+        """Returns the end time of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.end_time
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.end_time
+        elif obj.event:
+            return obj.event.end_time
+        return None
+
+    def get_location_en(self, obj):
+        """Returns the English location of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.location_en
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.location_en
+        elif obj.event:
+            return obj.event.location_en
+        return None
+
+    def get_location_ar(self, obj):
+        """Returns the Arabic location of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.location_ar
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.location_ar
+        elif obj.event:
+            return obj.event.location_ar
+        return None
+
+    def get_description_en(self, obj):
+        """Returns the English description of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.description_en
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.description_en
+        elif obj.event:
+            return obj.event.description_en
+        return None
+
+    def get_description_ar(self, obj):
+        """Returns the Arabic description of the related item"""
+        if obj.volunteer_opportunity:
+            return obj.volunteer_opportunity.description_ar
+        elif obj.learn_serve_opportunity:
+            return obj.learn_serve_opportunity.description_ar
+        elif obj.event:
+            return obj.event.description_ar
+        return None

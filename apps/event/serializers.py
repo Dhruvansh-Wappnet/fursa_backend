@@ -15,6 +15,7 @@ from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer as CustomUserSerializer
+from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -104,6 +105,8 @@ class EventSerializer(serializers.ModelSerializer):
     )
     location_en = serializers.CharField(read_only=True)
     location_ar = serializers.CharField(read_only=True)
+    is_registered = serializers.SerializerMethodField(read_only=True)
+    is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -133,6 +136,8 @@ class EventSerializer(serializers.ModelSerializer):
             "license_image",
             "event_images",
             "event_sponsor_images",
+            "is_registered",
+            "is_saved_to_calendar",
         ]
 
     def validate(self, data):
@@ -307,6 +312,24 @@ class EventSerializer(serializers.ModelSerializer):
 
         instance.refresh_from_db()
         return instance
+
+    def get_is_registered(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the user is registered for this event
+        return EventRegistration.objects.filter(
+            event=obj, user=request.user, is_deleted=False
+        ).exists()
+
+    def get_is_saved_to_calendar(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user has saved this event to their calendar
+        return MyCalendar.objects.filter(user=request.user, event=obj, is_saved=True).exists()
 
 
 class EventRegistrationSerializer(serializers.ModelSerializer):

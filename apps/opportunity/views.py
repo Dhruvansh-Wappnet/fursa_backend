@@ -11,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Q
 from django.db.models import Sum
+from django.db.models.functions import Concat
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -1599,9 +1600,16 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
         search_query = self.request.query_params.get("search", None)
         print("search_query: ", search_query)
         if search_query:
-            queryset = queryset.filter(
+            queryset = queryset.annotate(
+                full_name=Concat(
+                    models.F("user__first_name"),
+                    models.Value(" "),
+                    models.F("user__last_name"),
+                )
+            ).filter(
                 Q(user__first_name__icontains=search_query)
                 | Q(user__last_name__icontains=search_query)
+                | Q(full_name__icontains=search_query)
             )
 
         return queryset
