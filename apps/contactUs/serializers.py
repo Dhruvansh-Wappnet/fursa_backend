@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from googletrans import Translator
+import requests
+from django.conf import settings
 from rest_framework import serializers
 
 from .models import ContactUsModel
-
-translator = Translator()
 
 
 class ContactUsSerializer(serializers.ModelSerializer):
@@ -34,28 +33,29 @@ class ContactUsSerializer(serializers.ModelSerializer):
             message_source = data.get("message_ar")
 
         translated_data = data.copy()
+
+        def translate_text(text, source, target):
+            if not text:
+                return None
+            try:
+                response = requests.post(
+                    f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                    headers={"Content-Type": "application/json"},
+                    json={"q": text, "source": source, "target": target, "format": "text"},
+                )
+                response.raise_for_status()
+                return response.json()["data"]["translations"][0]["translatedText"]
+            except Exception as e:  # noqa
+                # Log error and return original text as fallback
+                return text
+
         if source == "en":
-            translated_data["name_ar"] = (
-                translator.translate(name_source, src=source, dest=target).text
-                if name_source
-                else None
-            )
-            translated_data["message_ar"] = (
-                translator.translate(message_source, src=source, dest=target).text
-                if message_source
-                else None
-            )
+            translated_data["name_ar"] = translate_text(name_source, source, target)
+            translated_data["message_ar"] = translate_text(message_source, source, target)
         else:
-            translated_data["name_en"] = (
-                translator.translate(name_source, src=source, dest=target).text
-                if name_source
-                else None
-            )
-            translated_data["message_en"] = (
-                translator.translate(message_source, src=source, dest=target).text
-                if message_source
-                else None
-            )
+            translated_data["name_en"] = translate_text(name_source, source, target)
+            translated_data["message_en"] = translate_text(message_source, source, target)
+
         return translated_data
 
     def create(self, validated_data):

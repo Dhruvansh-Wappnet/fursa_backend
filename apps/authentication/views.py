@@ -116,7 +116,7 @@ class LoginViewSet(viewsets.ViewSet):
         user_data["auth_token"] = auth_token.key
 
         return CustomResponse(
-            data={"message": "Login successful.", "data": user_data},
+            data={"data": user_data},
             message_en="Login successful.",
             message_ar="تم تسجيل الدخول بنجاح.",
             status_code=status.HTTP_200_OK,

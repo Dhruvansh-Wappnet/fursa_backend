@@ -74,7 +74,8 @@ class UserNotificationListView(generics.ListAPIView):
             data = self.get_serializer(queryset, many=True).data
             response = CustomResponse(
                 data=data,
-                message="Data retrieved successfully",
+                message_en="Data retrieved successfully",
+                message_ar="تم استرجاع البيانات بنجاح",
                 status_code=200,
             )
 

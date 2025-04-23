@@ -1,0 +1,7 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.first_name }},</p>
+<p>We are pleased to inform you that your opportunity "<b>{{ opportunity_title }}</b>" has been approved.</p>
+<p>Thank you for your contribution!</p>
+{% endblock content %}

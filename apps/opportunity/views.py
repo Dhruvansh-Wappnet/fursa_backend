@@ -11,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Q
 from django.db.models import Sum
+from django.db.models.functions import Concat
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -23,6 +24,7 @@ from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
@@ -31,6 +33,7 @@ from .constants import AttendanceStatusChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
+from .models import LearnServeOpportunityAssignment
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
@@ -42,6 +45,7 @@ from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
 from .serializers import FeedbackLikeSerializer
+from .serializers import fetch_location_from_google_api
 from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
@@ -58,6 +62,8 @@ from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
+
+# from rest_framework.response import Response
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -76,23 +82,24 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset
+        queryset = self.queryset.filter(approval_status="approved")
 
-        queryset = queryset.filter(approval_status="approved")
+        # Apply filters
+        start_date = self.request.query_params.get("start_date")
+        end_date = self.request.query_params.get("end_date")
+        opportunity_type = self.request.query_params.get("type")
+        tags = self.request.query_params.getlist("tags")
 
-        # Apply authentication-based filtering
-        if self.request.user.is_authenticated:
-            queryset = queryset.filter(created_by=self.request.user)
-
-        # Apply query parameter filters
-        status = self.request.query_params.get("approval_status", None)
-        if status is not None:
-            queryset = queryset.filter(approval_status=status)
-
-        language = self.request.query_params.get("language", None)
-        if language is not None:
-            # This can be used in to_representation if needed, leaving as placeholder
-            pass
+        if start_date:
+            queryset = queryset.filter(start_date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(end_date__lte=end_date)
+        if opportunity_type:
+            queryset = queryset.filter(_learning_type__name__icontains=opportunity_type)
+        if tags:
+            queryset = queryset.filter(
+                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+            ).distinct()
 
         return queryset
 
@@ -100,22 +107,29 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         Set the created_by field to the current user during creation.
         """
-        if not self.request.user.is_authenticated:
-            message_en = "Authentication required to create an opportunity."
-            message_ar = "مطلوب المصادقة لإنشاء فرصة."
-            self.permission_denied(self.request, message_en=message_en, message_ar=message_ar)
-        serializer.save(created_by=self.request.user)
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
+            )
+        else:
+            serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
         """
         Ensure only the creator or staff can update the opportunity.
         """
-        instance = self.get_object()
-        if instance.created_by != self.request.user and not self.request.user.is_staff:
-            message_en = "You do not have permission to edit this opportunity."
-            message_ar = "ليس لديك صلاحية لتعديل هذه الفرصة."
-            self.permission_denied(self.request, message_en=message_en, message_ar=message_ar)
-        serializer.save()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(location_en=location_en, location_ar=location_ar)
+        else:
+            serializer.save()
 
     def perform_destroy(self, instance):
         """
@@ -163,16 +177,34 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         Custom create method using CustomResponse.
         """
         serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        headers = self.get_success_headers(serializer.data)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Opportunity created successfully",
-            message_ar="تم إنشاء الفرصة بنجاح",
-            status_code=status.HTTP_201_CREATED,
-            headers=headers,
-        )
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            headers = self.get_success_headers(serializer.data)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Opportunity created successfully",
+                message_ar="تم إنشاء الفرصة بنجاح",
+                status_code=status.HTTP_201_CREATED,
+                headers=headers,
+            )
+        except ValidationError as e:
+            # Extract error details and pass them as a dictionary
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,  # Ensure `e.detail` is passed, which is a dictionary
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def update(self, request, *args, **kwargs):
         """
@@ -239,8 +271,13 @@ class ListOpportunities(APIView):
             ).order_by("-created_at")
 
         # Apply filters (unchanged)
+        search = request.query_params.get("search")
         start_date = request.query_params.get("start_date")
         end_date = request.query_params.get("end_date")
+        if search:
+            opportunities = opportunities.filter(
+                Q(title_en__icontains=search) | Q(title_ar__icontains=search)
+            )
         if start_date:
             opportunities = opportunities.filter(start_date__gte=start_date)
         if end_date:
@@ -324,27 +361,78 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         return VolunteerOpportunity.objects.filter(created_by=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            serializer.save(
+                created_by=self.request.user,
+                location_en=location_en,
+                location_ar=location_ar,
+            )
+        else:
+            serializer.save(created_by=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Opportunity created successfully",
-            message_ar="تم إنشاء الفرصة بنجاح",
-            status_code=status.HTTP_201_CREATED,
-        )
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Opportunity created successfully",
+                message_ar="تم إنشاء الفرصة بنجاح",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        latitude = self.request.data.get("latitude")
+        longitude = self.request.data.get("longitude")
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            return CustomResponse(
+                data=None,
+                message_en="Failed to update opportunity.",
+                message_ar="فشل في تحديث الفرصة.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
+        try:
+            if latitude and longitude:
+                location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+                serializer.save(location_en=location_en, location_ar=location_ar)
+            else:
+                serializer.save()
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Failed to update opportunity.",
+                message_ar="فشل في تحديث الفرصة.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=str(e),
+            )
         return CustomResponse(
             data=serializer.data,
             message_en="Opportunity updated successfully",
@@ -354,7 +442,16 @@ class OpportunityViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        self.perform_destroy(instance)
+        try:
+            self.perform_destroy(instance)
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Failed to delete opportunity.",
+                message_ar="فشل في حذف الفرصة.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=str(e),
+            )
         return CustomResponse(
             message_en="Opportunity deleted successfully",
             message_ar="تم حذف الفرصة بنجاح",
@@ -366,7 +463,6 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityRoleSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityRole.objects.filter(is_deleted=False)
-    # Add pagination class
     pagination_class = CustomPagination
 
     def get_queryset(self):
@@ -386,14 +482,31 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Role created successfully",
-            message_ar="تم إنشاء الدور بنجاح",
-            status_code=status.HTTP_201_CREATED,
-        )
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Role created successfully",
+                message_ar="تم إنشاء الدور بنجاح",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -415,17 +528,31 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Role updated successfully",
-            message_ar="تم تحديث الدور بنجاح",
-            status_code=status.HTTP_200_OK,
-        )
-
-    def perform_update(self, serializer):
-        serializer.save()
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Role updated successfully",
+                message_ar="تم تحديث الدور بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -433,14 +560,34 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
             message_en = "You can only delete roles for opportunities you created."
             message_ar = "يمكنك فقط حذف الأدوار للفرص التي أنشأتها."
             self.permission_denied(request, message_en=message_en, message_ar=message_ar)
-        instance.is_deleted = True
-        instance.deleted_at = timezone.now()
-        instance.save()
-        return CustomResponse(
-            message_en="Role soft deleted successfully",
-            message_ar="تم حذف الدور بنجاح (حذف ناعم)",
-            status_code=status.HTTP_204_NO_CONTENT,
-        )
+
+        # need to restrict the deletion of role and display proper error if any volunteer is registered in that role.
+        if VolunteerOpportunityAssignment.objects.filter(
+            role=instance, is_deleted=False
+        ).exists():
+            return CustomResponse(
+                data=None,
+                message_en="Cannot delete role. Volunteers are registered in this role.",
+                message_ar="لا يمكن حذف الدور. المتطوعون مسجلون في هذا الدور.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            instance.is_deleted = True
+            instance.deleted_at = timezone.now()
+            instance.save()
+            return CustomResponse(
+                message_en="Role soft deleted successfully",
+                message_ar="تم حذف الدور بنجاح (حذف ناعم)",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Failed to delete role.",
+                message_ar="فشل في حذف الدور.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -805,11 +952,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 worksheet.title = "Volunteers"
 
                 # Define headers for the Excel file
-                headers = ["Volunteer Name", "Email", "Team", "Role"]
+                headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
                 worksheet.append(headers)
 
                 # Set column widths for readability
-                column_widths = {"A": 20, "B": 30, "C": 25, "D": 25}
+                column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
@@ -828,6 +975,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     row = [
                         registration.user.get_full_name() or registration.user.username,
                         registration.user.email,
+                        registration.user.country_code + " " + registration.user.phone_number,
                         team_name,
                         role_name,
                     ]
@@ -915,7 +1063,6 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
     serializer_class = VolunteerOpportunityTeamSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = VolunteerOpportunityTeam.objects.filter(is_deleted=False)
-    # Add pagination class
     pagination_class = CustomPagination
 
     def get_queryset(self):
@@ -953,14 +1100,31 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Team created successfully",
-            message_ar="تم إنشاء الفريق بنجاح",
-            status_code=status.HTTP_201_CREATED,
-        )
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Team created successfully",
+                message_ar="تم إنشاء الفريق بنجاح",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def perform_create(self, serializer):
         serializer.save()
@@ -1061,14 +1225,31 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Team updated successfully",
-            message_ar="تم تحديث الفريق بنجاح",
-            status_code=status.HTTP_200_OK,
-        )
+        try:
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Team updated successfully",
+                message_ar="تم تحديث الفريق بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def perform_update(self, serializer):
         serializer.save()
@@ -1081,7 +1262,16 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 message_en="This team is not associated with a valid opportunity and cannot be deleted.",
                 message_ar="هذا الفريق غير مرتبط بفرصة صالحة ولا يمكن حذفه.",
             )
-
+        # need to restrict the deletion of role and display proper error if any volunteer is registered in that role.
+        if VolunteerOpportunityAssignment.objects.filter(
+            team=instance, is_deleted=False
+        ).exists():
+            return CustomResponse(
+                data=None,
+                message_en="Cannot delete team. Volunteers are registered in this team.",
+                message_ar="لا يمكن حذف الفريق. المتطوعون مسجلون في هذا الفريق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         # Check if the opportunity is soft-deleted
         if instance.opportunity.is_deleted:
             self.permission_denied(
@@ -1097,15 +1287,24 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 message_ar="يمكنك فقط حذف الفرق للفرص التي أنشأتها.",
             )
 
-        # Soft delete
-        instance.is_deleted = True
-        instance.deleted_at = timezone.now()
-        instance.save()
-        return CustomResponse(
-            message_en="Team soft deleted successfully",
-            message_ar="تم حذف الفريق بنجاح (حذف ناعم)",
-            status_code=status.HTTP_204_NO_CONTENT,
-        )
+        try:
+            # Soft delete
+            instance.is_deleted = True
+            instance.deleted_at = timezone.now()
+            instance.save()
+            return CustomResponse(
+                message_en="Team soft deleted successfully",
+                message_ar="تم حذف الفريق بنجاح (حذف ناعم)",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Failed to delete team.",
+                message_ar="فشل في حذف الفريق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
 
 class ListAllOpportunities(APIView):
@@ -1116,7 +1315,7 @@ class ListAllOpportunities(APIView):
     def get(self, request):
         # Check if user is authenticated
         is_authenticated = request.user and request.user.is_authenticated
-        token_from_params = request.query_params.get("token")
+        # token_from_params = request.query_params.get("token")
         search_term = request.query_params.get("search", "").lower()
         opportunity_type = request.query_params.get("opportunity_type", "").lower()
         filter_type = request.query_params.get("filter_type", "").lower()
@@ -1128,42 +1327,34 @@ class ListAllOpportunities(APIView):
         # Base visibility logic for authenticated vs unauthenticated users
         if is_authenticated:
             # For authenticated users without token
-            if not token_from_params:
-                # Show public approved opportunities + user's own
-                public_volunteer = VolunteerOpportunity.objects.filter(
-                    is_public=True, is_deleted=False, approval_status="approved"
-                )
-                own_volunteer = VolunteerOpportunity.objects.filter(
-                    created_by=request.user, is_deleted=False
-                )
-                volunteer_opportunities = (public_volunteer | own_volunteer).distinct()
+            # if not token_from_params:
+            # Show public approved opportunities + user's own
+            public_volunteer = VolunteerOpportunity.objects.filter(
+                is_public=True, is_deleted=False, approval_status="approved"
+            )
+            own_volunteer = VolunteerOpportunity.objects.filter(
+                created_by=request.user, is_deleted=False
+            )
+            volunteer_opportunities = (public_volunteer | own_volunteer).distinct()
 
-                # Same for learn_serve
-                if hasattr(LearnServeOpportunity, "is_public"):
-                    public_learn_serve = LearnServeOpportunity.objects.filter(
-                        is_public=True, approval_status="approved"
-                    )
-                    own_learn_serve = LearnServeOpportunity.objects.filter(
-                        created_by=request.user
-                    )
-                    learn_serve_opportunities = (
-                        public_learn_serve | own_learn_serve
-                    ).distinct()
-                else:
-                    # If no is_public field, show approved + own
-                    public_learn_serve = LearnServeOpportunity.objects.filter(
-                        approval_status="approved"
-                    )
-                    own_learn_serve = LearnServeOpportunity.objects.filter(
-                        created_by=request.user
-                    )
-                    learn_serve_opportunities = (
-                        public_learn_serve | own_learn_serve
-                    ).distinct()
+            # Same for learn_serve
+            if hasattr(LearnServeOpportunity, "is_public"):
+                public_learn_serve = LearnServeOpportunity.objects.filter(
+                    is_public=True, approval_status="approved"
+                )
+                own_learn_serve = LearnServeOpportunity.objects.filter(created_by=request.user)
+                learn_serve_opportunities = (public_learn_serve | own_learn_serve).distinct()
             else:
-                # With token, access all opportunities
-                volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
-                learn_serve_opportunities = LearnServeOpportunity.objects.all()
+                # If no is_public field, show approved + own
+                public_learn_serve = LearnServeOpportunity.objects.filter(
+                    approval_status="approved"
+                )
+                own_learn_serve = LearnServeOpportunity.objects.filter(created_by=request.user)
+                learn_serve_opportunities = (public_learn_serve | own_learn_serve).distinct()
+            # else:
+            #     # With token, access all opportunities
+            #     volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
+            #     learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
         else:
             # For unauthenticated users, only show public approved opportunities
             volunteer_opportunities = VolunteerOpportunity.objects.filter(
@@ -1417,9 +1608,24 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
         if not opportunity_id:
             return LearnServeOpportuntiyTimeSlot.objects.none()
 
-        return LearnServeOpportuntiyTimeSlot.objects.filter(
+        # Get all time slots for the opportunity
+        time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
             opportunity_id=opportunity_id, is_deleted=False
         ).select_related("opportunity")
+
+        # Filter time slots that have available capacity
+        available_time_slots = []
+        for time_slot in time_slots:
+            # Count registrations with this time slot
+            registrations_count = LearnServeOpportunityAssignment.objects.filter(
+                time_slot=time_slot, is_deleted=False
+            ).count()
+
+            # Add time slot to result if it has capacity
+            if registrations_count < time_slot.participants_needed:
+                available_time_slots.append(time_slot.id)
+
+        return time_slots.filter(id__in=available_time_slots)
 
     def _get_remaining_participants(self, opportunity):
         """Helper method to calculate remaining participants."""
@@ -1612,10 +1818,18 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
         # Search by name (first_name or last_name)
         search_query = self.request.query_params.get("search", None)
+
         if search_query:
-            queryset = queryset.filter(
+            queryset = queryset.annotate(
+                full_name=Concat(
+                    models.F("user__first_name"),
+                    models.Value(" "),
+                    models.F("user__last_name"),
+                )
+            ).filter(
                 Q(user__first_name__icontains=search_query)
                 | Q(user__last_name__icontains=search_query)
+                | Q(full_name__icontains=search_query)
             )
 
         return queryset
@@ -1770,7 +1984,13 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        return self.queryset.filter(is_deleted=False)
+        queryset = self.queryset
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        if opportunity_id:
+            queryset = queryset.filter(
+                learn_serve_opportunity=opportunity_id, is_deleted=False
+            )
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -1808,12 +2028,20 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
 class FeedbackLikeView(APIView):
     def post(self, request, feedback_id):
         feedback = get_object_or_404(OpportunityFeedback, id=feedback_id, is_deleted=False)
+        if not request.user.is_authenticated:
+            return CustomResponse(
+                message="You must be logged in to like a feedback.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
         like, created = FeedbackLike.objects.get_or_create(
             user=request.user, feedback=feedback
         )
 
         if not created:
             like.is_liked = not like.is_liked
+            like.save()
+        else:
+            like.is_liked = True
             like.save()
 
         feedback.is_read = True

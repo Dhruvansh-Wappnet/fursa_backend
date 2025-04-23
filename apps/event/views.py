@@ -18,7 +18,11 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
 from .models import Event
+from .models import EventFeedback
+from .models import EventFeedbackLike
 from .models import EventRegistration
+from .serializers import EventFeedbackLikeSerializer
+from .serializers import EventFeedbackSerializer
 from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
 from apps.base.paginator import CustomPagination
@@ -53,7 +57,7 @@ class EventViewSet(viewsets.ModelViewSet):
         organizer_profile = user.organizer_profile
         serializer = self.get_serializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        serializer.save(created_by=organizer_profile)
+        serializer.save(created_by=organizer_profile)  # Explicitly set created_by
 
         # Re-fetch the instance with related fields and re-serialize
         instance = Event.objects.prefetch_related("event_images", "event_sponsor_images").get(
@@ -1210,5 +1214,120 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             data=serializer.data,
             message_en="Registration retrieved successfully.",
             message_ar="تم استرداد التسجيل بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class EventFeedbackViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing event feedback.
+    """
+
+    queryset = EventFeedback.objects.filter(is_deleted=False)
+    serializer_class = EventFeedbackSerializer
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [TokenAuthentication]
+    pagination_class = CustomPagination  # Add pagination
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        return CustomResponse(
+            data=serializer.data,
+            message="Feedback submitted successfully.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        event_id = self.request.query_params.get("event_id")
+        if event_id:
+            queryset = queryset.filter(event_id=event_id)
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Feedback retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class EventFeedbackLikeViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing likes on event feedback.
+    """
+
+    queryset = EventFeedbackLike.objects.filter(is_deleted=False)
+    serializer_class = EventFeedbackLikeSerializer
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [TokenAuthentication]
+    pagination_class = CustomPagination  # Add pagination
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        feedback_id = request.data.get("feedback")
+
+        # Check if the user has already liked the feedback
+        existing_like = EventFeedbackLike.objects.filter(
+            user=request.user, feedback_id=feedback_id
+        ).first()
+
+        if existing_like:
+            # Toggle the like status
+            existing_like.is_liked = not existing_like.is_liked
+            existing_like.save()
+            total_likes = EventFeedbackLike.objects.filter(
+                feedback_id=feedback_id, is_liked=True
+            ).count()
+            return CustomResponse(
+                data={
+                    "like": self.get_serializer(existing_like).data,
+                    "total_likes": total_likes,
+                },
+                message="Feedback like status toggled successfully.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        # Create a new like (default to `is_liked=True`)
+        serializer = self.get_serializer(data={"feedback": feedback_id, "is_liked": True})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        total_likes = EventFeedbackLike.objects.filter(
+            feedback_id=feedback_id, is_liked=True
+        ).count()
+        return CustomResponse(
+            data={
+                "like": serializer.data,
+                "total_likes": total_likes,
+            },
+            message="Feedback liked successfully.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message="Feedback likes retrieved successfully.",
             status_code=status.HTTP_200_OK,
         )

@@ -137,10 +137,11 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         email = attrs.get("email")
+        print("email: ", email)
         if not email:
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": "Email is required.",
                         "ar": "البريد الإلكتروني مطلوب.",
                     }
@@ -149,7 +150,7 @@ class UserSerializer(serializers.ModelSerializer):
         if email and User.objects.filter(email=email).exists():
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": f"User already exists with the email '{email}'.",
                         "ar": f"يوجد مستخدم بالفعل بالبريد الإلكتروني '{email}'.",
                     }
@@ -227,7 +228,7 @@ class BaseEmailSerializer(serializers.Serializer):
         if not user:
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": f"User with email '{email}' does not exist.",
                         "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
                     }
@@ -245,7 +246,7 @@ class BaseEmailSerializer(serializers.Serializer):
             }
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": f"User with email '{email}' is not active. {message['en']}",
                         "ar": f"المستخدم بالبريد الإلكتروني '{email}' غير نشط. {message['ar']}",
                     }
@@ -360,7 +361,7 @@ class ChangePasswordSerializer(BaseEmailSerializer):
             if not instance or instance.is_expired():
                 raise ValidationError(
                     {
-                        "token": {
+                        "non_field_errors": {
                             "en": "Token is expired, please try again.",
                             "ar": "انتهت صلاحية الرمز، يرجى المحاولة مرة أخرى.",
                         }
@@ -391,7 +392,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         if not user:
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": f"User with email '{email}' does not exist.",
                         "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
                     }
@@ -407,7 +408,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         if not otp_db:
             raise ValidationError(
                 {
-                    "otp": {
+                    "non_field_errors": {
                         "en": "Invalid OTP provided.",
                         "ar": "OTP غير صالح.",
                     }
@@ -416,7 +417,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         if otp_db.is_used:
             raise ValidationError(
                 {
-                    "otp": {
+                    "non_field_errors": {
                         "en": "OTP is already used, please resend again.",
                         "ar": "تم استخدام OTP بالفعل، يرجى إعادة الإرسال مرة أخرى.",
                     }
@@ -425,7 +426,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         if otp_db.is_expired():
             raise ValidationError(
                 {
-                    "otp": {
+                    "non_field_errors": {
                         "en": f"'{otp_db.otp}' OTP is expired, please try again.",
                         "ar": f"انتهت صلاحية OTP '{otp_db.otp}'، يرجى المحاولة مرة أخرى.",
                     }
@@ -465,7 +466,7 @@ class ResendOtpSerializer(serializers.Serializer):
         if not user:
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": f"User with email '{email}' does not exist.",
                         "ar": f"لم يتم العثور على مستخدم بالبريد الإلكتروني '{email}'.",
                     }
@@ -484,7 +485,7 @@ class ResendOtpSerializer(serializers.Serializer):
         if user.is_active:
             raise ValidationError(
                 {
-                    "email": {
+                    "non_field_errors": {
                         "en": "User is already active.",
                         "ar": "المستخدم نشط بالفعل.",
                     }
@@ -701,7 +702,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         if not user and user_type is None:
             raise serializers.ValidationError(
                 {
-                    "user_type": {
+                    "non_field_errors": {
                         "en": "This field is required for new users.",
                         "ar": "هذه الحقل مطلوب للمستخدمين الجدد.",
                     }
@@ -737,7 +738,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if not user.is_social_login:
                 raise serializers.ValidationError(
                     {
-                        "error": {
+                        "non_field_errors": {
                             "en": "This email is already registered with password authentication. "
                             "Please log in with your credentials.",
                             "ar": "هذا البريد الإلكتروني مسجل بالفعل باستخدام مصادقة كلمة المرور. "
@@ -748,7 +749,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if user.social_media_id != validated_data.get("social_media_id"):
                 raise serializers.ValidationError(
                     {
-                        "social_media_id": {
+                        "non_field_errors": {
                             "en": "This social media ID is already registered with another account.",
                             "ar": "تم تسجيل معرف الوسائط الاجتماعية هذا بالفعل بحساب آخر.",
                         }
@@ -761,7 +762,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             ):
                 raise serializers.ValidationError(
                     {
-                        "user_type": {
+                        "non_field_errors": {
                             "en": "You cannot change your user type after registration.",
                             "ar": "لا يمكنك تغيير نوع المستخدم الخاص بك بعد التسجيل.",
                         }

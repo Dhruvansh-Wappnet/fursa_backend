@@ -9,7 +9,9 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from .models import MyCalendar
 from .serializers import CalendarSerializer
+from .serializers import MyCalendarSerializer
 from apps.authentication.constants import UserType
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
@@ -285,5 +287,247 @@ class CalendarItemsView(APIView):
             data=data_to_return,
             message_en="Calendar items retrieved successfully",
             message_ar="تم استرجاع عناصر التقويم بنجاح",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class ManageCalendarItemView(APIView):
+    """
+    API view to save, update or remove items from a user's calendar.
+
+    POST: Save an item to the calendar
+    PUT: Update an item's save status
+    DELETE: Remove an item from the calendar
+    """
+
+    def post(self, request):
+        """
+        Add an item to the user's calendar
+
+        Request body should include:
+        - item_type: 'volunteer_opportunity', 'learn_serve_opportunity', or 'event'
+        - item_id: ID of the opportunity or event
+        - is_saved: Boolean (default True)
+        """
+        user = request.user
+        item_type = request.data.get("item_type")
+        item_id = request.data.get("item_id")
+        is_saved = request.data.get("is_saved", True)
+
+        # Validate required fields
+        if not item_type or not item_id:
+            return CustomResponse(
+                message="Missing required fields: item_type and item_id",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate item_type
+        valid_types = ["volunteer_opportunity", "learn_serve_opportunity", "event"]
+        if item_type not in valid_types:
+            return CustomResponse(
+                message=f"Invalid item_type. Must be one of: {', '.join(valid_types)}",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Check if item exists
+        try:
+            if item_type == "volunteer_opportunity":
+                item = VolunteerOpportunity.objects.get(id=item_id)
+
+                # Create or update calendar entry
+                calendar_item, created = MyCalendar.objects.update_or_create(
+                    user=user, volunteer_opportunity=item, defaults={"is_saved": is_saved}
+                )
+
+            elif item_type == "learn_serve_opportunity":
+                item = LearnServeOpportunity.objects.get(id=item_id)
+
+                # Create or update calendar entry
+                calendar_item, created = MyCalendar.objects.update_or_create(
+                    user=user, learn_serve_opportunity=item, defaults={"is_saved": is_saved}
+                )
+
+            elif item_type == "event":
+                item = Event.objects.get(id=item_id)
+
+                # Create or update calendar entry
+                calendar_item, created = MyCalendar.objects.update_or_create(
+                    user=user, event=item, defaults={"is_saved": is_saved}
+                )
+
+            # Return the calendar item in the response
+            serializer = MyCalendarSerializer(calendar_item, context={"request": request})
+            action = "added to" if created else "updated in"
+
+            return CustomResponse(
+                data=serializer.data,
+                message=f"Item successfully {action} your calendar",
+                status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+            )
+
+        except (
+            VolunteerOpportunity.DoesNotExist,
+            LearnServeOpportunity.DoesNotExist,
+            Event.DoesNotExist,
+        ):
+            return CustomResponse(
+                message=f"Item with id {item_id} not found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message=f"An error occurred: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"detail": str(e)},
+            )
+
+    def put(self, request, calendar_id):
+        """
+        Update an item's saved status in the user's calendar
+
+        URL parameter:
+        - calendar_id: ID of the calendar entry
+
+        Request body:
+        - is_saved: Boolean
+        """
+        user = request.user
+        is_saved = request.data.get("is_saved")
+
+        # Validate required fields
+        if is_saved is None:
+            return CustomResponse(
+                message="Missing required field: is_saved",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Get the calendar item
+            calendar_item = MyCalendar.objects.get(id=calendar_id, user=user)
+
+            # Update the is_saved status
+            calendar_item.is_saved = is_saved
+            calendar_item.save()
+
+            # Return the updated calendar item
+            serializer = MyCalendarSerializer(calendar_item, context={"request": request})
+            save_status = "saved to" if is_saved else "removed from"
+
+            return CustomResponse(
+                data=serializer.data,
+                message=f"Item successfully {save_status} your calendar",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except MyCalendar.DoesNotExist:
+            return CustomResponse(
+                message=f"Calendar item with id {calendar_id} not found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message=f"An error occurred: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"detail": str(e)},
+            )
+
+    def delete(self, request, calendar_id):
+        """
+        Remove an item from the user's calendar
+
+        URL parameter:
+        - calendar_id: ID of the calendar entry
+        """
+        user = request.user
+
+        try:
+            # Get the calendar item
+            calendar_item = MyCalendar.objects.get(id=calendar_id, user=user)
+
+            # Delete the calendar item
+            calendar_item.delete()
+
+            return CustomResponse(
+                message="Item successfully removed from your calendar",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except MyCalendar.DoesNotExist:
+            return CustomResponse(
+                message=f"Calendar item with id {calendar_id} not found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message=f"An error occurred: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"detail": str(e)},
+            )
+
+
+class UserCalendarItemsView(APIView):
+    """
+    API view to get all items saved in a user's calendar
+    """
+
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_paginator(self):
+        """
+        Return an instance of the pagination class.
+        """
+        return self.pagination_class()
+
+    def get(self, request):
+        """
+        Get all items saved in the user's calendar
+
+        Query parameters:
+        - item_type: Optional filter by 'volunteer_opportunity', 'learn_serve_opportunity', or 'event'
+        - paginate: Boolean (default True)
+        - is_saved: Boolean (default True)
+        """
+        user = request.user
+        item_type = request.query_params.get("item_type")
+        is_saved = request.query_params.get("is_saved", "true").lower() == "true"
+
+        # Build the query
+        calendar_items = MyCalendar.objects.filter(user=user, is_saved=is_saved)
+
+        # Apply item_type filter if specified
+        if item_type:
+            if item_type == "volunteer_opportunity":
+                calendar_items = calendar_items.filter(volunteer_opportunity__isnull=False)
+            elif item_type == "learn_serve_opportunity":
+                calendar_items = calendar_items.filter(learn_serve_opportunity__isnull=False)
+            elif item_type == "event":
+                calendar_items = calendar_items.filter(event__isnull=False)
+
+        # Check if we should paginate
+        paginate = request.query_params.get("paginate", "true").lower() == "true"
+
+        # Create serializer with request context
+        serializer = MyCalendarSerializer(
+            calendar_items, many=True, context={"request": request}
+        )
+
+        if paginate:
+            paginator = self.get_paginator()
+            paginated_items = paginator.paginate_queryset(calendar_items, request)
+            serializer = MyCalendarSerializer(
+                paginated_items, many=True, context={"request": request}
+            )
+
+            return CustomResponse(
+                data=serializer.data,
+                meta=paginator.get_meta(),
+                message="Calendar items retrieved successfully",
+                status_code=status.HTTP_200_OK,
+            )
+
+        return CustomResponse(
+            data=serializer.data,
+            message="Calendar items retrieved successfully",
             status_code=status.HTTP_200_OK,
         )

@@ -4,6 +4,8 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import EventFeedbackLikeViewSet
+from .views import EventFeedbackViewSet
 from .views import EventRegistrationViewSet
 from .views import EventViewSet
 
@@ -11,6 +13,10 @@ router = DefaultRouter()
 router.register(r"events", EventViewSet, basename="event")
 router.register(
     r"event-registrations", EventRegistrationViewSet, basename="event-registration"
+)
+router.register("event-feedback", EventFeedbackViewSet, basename="event-feedback")
+router.register(
+    "event-feedback-like", EventFeedbackLikeViewSet, basename="event-feedback-like"
 )
 
 urlpatterns = [

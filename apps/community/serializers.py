@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from googletrans import Translator
+import requests
+from django.conf import settings
 from rest_framework import serializers
 
 from .models import Post
@@ -8,8 +9,6 @@ from .models import PostImage
 from .models import Reply
 from .models import ReplyImage
 from apps.opportunity.constants import LanguageChoices
-
-translator = Translator()
 
 
 def translate_data(data, source_lang=None):
@@ -27,24 +26,36 @@ def translate_data(data, source_lang=None):
         text_source = data.get("idea_text_ar" if is_post else "text_ar")
 
     translated_data = data.copy()
+
+    def translate_text(text, source, target):
+        if not text:
+            return None
+        try:
+            response = requests.post(
+                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
+                headers={"Content-Type": "application/json"},
+                json={"q": text, "source": source, "target": target, "format": "text"},
+            )
+            response.raise_for_status()
+            return response.json()["data"]["translations"][0]["translatedText"]
+        except Exception as e:  # noqa
+            # Log error and return original text as fallback
+            return text
+
     if source == LanguageChoices.ENGLISH:
         if is_post and title_source:
-            translated_data["title_ar"] = translator.translate(
-                title_source, src=source, dest=target
-            ).text
+            translated_data["title_ar"] = translate_text(title_source, source, target)
         if text_source:
-            translated_data["idea_text_ar" if is_post else "text_ar"] = translator.translate(
-                text_source, src=source, dest=target
-            ).text
+            translated_data["idea_text_ar" if is_post else "text_ar"] = translate_text(
+                text_source, source, target
+            )
     else:
         if is_post and title_source:
-            translated_data["title_en"] = translator.translate(
-                title_source, src=source, dest=target
-            ).text
+            translated_data["title_en"] = translate_text(title_source, source, target)
         if text_source:
-            translated_data["idea_text_en" if is_post else "text_en"] = translator.translate(
-                text_source, src=source, dest=target
-            ).text
+            translated_data["idea_text_en" if is_post else "text_en"] = translate_text(
+                text_source, source, target
+            )
     return translated_data
 
 

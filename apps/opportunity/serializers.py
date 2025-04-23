@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
 from .constants import AttendanceStatusChoices
 from .models import FeedbackLike
@@ -29,6 +30,7 @@ from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -91,6 +93,33 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
         return name
 
 
+def fetch_location_from_google_api(latitude, longitude):
+    """
+    Fetch location details in English and Arabic using Google Maps API.
+    """
+    google_api_key = settings.GOOGLE_TRANSLATE_API_KEY
+    base_url = "https://maps.googleapis.com/maps/api/geocode/json"
+
+    def get_location(lang):
+        response = requests.get(
+            base_url,
+            params={
+                "latlng": f"{latitude},{longitude}",
+                "key": google_api_key,
+                "language": lang,
+            },
+        )
+        response.raise_for_status()
+        results = response.json().get("results", [])
+        if results:
+            return results[0].get("formatted_address", None)
+        return None
+
+    location_en = get_location("en")
+    location_ar = get_location("ar")
+    return location_en, location_ar
+
+
 class OpportunityImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = OpportunityImage
@@ -117,6 +146,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "last_name",
             "full_name",
             "profile_pic",
+            "country_code",
             "phone_number",
             "nationality",
             "instagram_link",
@@ -176,6 +206,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     opportunity_type = serializers.SerializerMethodField()
 
     is_registered = serializers.SerializerMethodField(read_only=True)
+    is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
 
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
@@ -222,6 +253,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_type",
             "registered_volunteers_count",
             "is_registered",
+            "is_saved_to_calendar",
+            "location_en",
+            "location_ar",
         ]
         read_only_fields = [
             "id",
@@ -234,6 +268,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "opportunity_type",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
         ]
 
     def get_opportunity_type(self, obj):
@@ -264,53 +300,46 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             opportunity=obj, user=request.user, is_deleted=False
         ).exists()
 
+    def get_is_saved_to_calendar(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user has saved this opportunity to their calendar
+        return MyCalendar.objects.filter(
+            user=request.user, volunteer_opportunity=obj, is_saved=True
+        ).exists()
+
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
-            try:
-                volunteer_profile = user.volunteer_profile
-                if not volunteer_profile.is_verified:
-                    raise serializers.ValidationError(
-                        {
-                            "created_by": {
-                                "en": "Volunteer must be verified to create opportunities.",
-                                "ar": "يجب أن يتم التحقق من المتطوع لإنشاء الفرص.",
-                            }
-                        }
-                    )
-            except AttributeError:
-                raise serializers.ValidationError(
+            volunteer_profile = getattr(user, "volunteer_profile", None)
+            if not volunteer_profile or not volunteer_profile.is_verified:
+                raise ValidationError(
                     {
-                        "created_by": {
-                            "en": "User must have a volunteer profile.",
-                            "ar": "يجب أن يكون لدى المستخدم ملف تعريف المتطوع.",
+                        "non_field_errors": {
+                            "en": "Volunteer must be verified to create opportunities.",
+                            "ar": "يجب أن يتم التحقق من المتطوع لإنشاء الفرص.",
                         }
                     }
                 )
         elif user.user_type == "organization":
-            try:
-                org_profile = user.organizer_profile
-                if org_profile.organization_status != OrganizationStatusChoices.APPROVED:
-                    raise serializers.ValidationError(
-                        {
-                            "created_by": {
-                                "en": "Organization must be approved to create opportunities.",
-                                "ar": "يجب أن يتم الموافقة على المنظمة لإنشاء الفرص.",
-                            }
-                        }
-                    )
-            except AttributeError:
-                raise serializers.ValidationError(
+            org_profile = getattr(user, "organizer_profile", None)
+            if (
+                not org_profile
+                or org_profile.organization_status != OrganizationStatusChoices.APPROVED
+            ):
+                raise ValidationError(
                     {
-                        "created_by": {
-                            "en": "User must have an organization profile.",
-                            "ar": "يجب أن يكون لدى المستخدم ملف تعريف المنظمة.",
+                        "non_field_errors": {
+                            "en": "Organization must be approved to create opportunities.",
+                            "ar": "يجب أن يتم الموافقة على المنظمة لإنشاء الفرص.",
                         }
                     }
                 )
         else:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
-                    "created_by": {
+                    "non_field_errors": {
                         "en": "Invalid user type for creating opportunities.",
                         "ar": "نوع المستخدم غير صالح لإنشاء الفرص.",
                     }
@@ -322,18 +351,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         if not data.get("title_en") and not data.get("title_ar"):
             instance = self.instance
             if instance and not (instance.title_en or instance.title_ar):
-                raise serializers.ValidationError(
+                raise ValidationError(
                     {
-                        "title": {
+                        "non_field_errors": {
                             "en": "At least one title (English or Arabic) is required.",
                             "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
                         }
                     }
                 )
             if not instance:
-                raise serializers.ValidationError(
+                raise ValidationError(
                     {
-                        "title": {
+                        "non_field_errors": {
                             "en": "At least one title (English or Arabic) is required.",
                             "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
                         }
@@ -341,9 +370,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 )
 
         if "primary_language" not in data and not self.instance:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
-                    "primary_language": {
+                    "non_field_errors": {
                         "en": "This field is required.",
                         "ar": "هذا الحقل مطلوب.",
                     }
@@ -353,14 +382,21 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         start_date = data.get("start_date")
         end_date = data.get("end_date")
         if start_date and end_date and start_date > end_date:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
-                    "end_date": {
+                    "non_field_errors": {
                         "en": "End date must be after start date.",
                         "ar": "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء.",
                     }
                 }
             )
+
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            data["location_en"] = location_en
+            data["location_ar"] = location_ar
 
         request = self.context["request"]
         for key in request.FILES:
@@ -370,12 +406,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     f"opportunity_sponsor_images_organization_{idx}"
                 )
                 if organization_id:
-                    try:
-                        OrganizationProfile.objects.get(id=organization_id)
-                    except ObjectDoesNotExist:
-                        raise serializers.ValidationError(
+                    if not OrganizationProfile.objects.filter(id=organization_id).exists():
+                        raise ValidationError(
                             {
-                                f"opportunity_sponsor_images_organization_{idx}": {
+                                "non_field_errors": {
                                     "en": f"Invalid organization ID: {organization_id}",
                                     "ar": f"معرف المنظمة غير صالح: {organization_id}",
                                 }
@@ -405,7 +439,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             if not org_profile:
                 raise serializers.ValidationError(
                     {
-                        "created_by": {
+                        "non_field_errors": {
                             "en": "User must have an associated OrganizationProfile for private opportunities.",
                             "ar": "يجب أن يكون لدى المستخدم ملف تعريف المنظمة المرتبط للفرص الخاصة.",
                         }
@@ -427,9 +461,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     name_ar = normalized_name
                     name_en = translate_interest_name(normalized_name, "ar", "en")
                 if not name_en or not name_ar:
-                    raise serializers.ValidationError(
+                    raise ValidationError(
                         {
-                            "interest_names": {
+                            "non_field_errors": {
                                 "en": f"Failed to translate interest name: {name}",
                                 "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
                             }
@@ -501,9 +535,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     name_ar = normalized_name
                     name_en = translate_interest_name(normalized_name, "ar", "en")
                 if not name_en or not name_ar:
-                    raise serializers.ValidationError(
+                    raise ValidationError(
                         {
-                            "interest_names": {
+                            "non_field_errors": {
                                 "en": f"Failed to translate interest name: {name}",
                                 "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
                             }
@@ -539,7 +573,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 if current_after_completed_count + new_after_completed_count > 10:
                     raise serializers.ValidationError(
                         {
-                            "opportunity_images": {
+                            "non_field_errors": {
                                 "en": "Cannot have more than 10 images marked as after completion when opportunity is completed.",
                                 "ar": "لا يمكن أن يكون هناك أكثر من 10 صور تم وضع علامة عليها بعد الانتهاء عندما تكون الفرصة مكتملة.",
                             }
@@ -645,9 +679,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     certificate_type_display = serializers.SerializerMethodField()
 
     is_registered = serializers.SerializerMethodField(read_only=True)
+    is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
 
     opportunity_type = serializers.SerializerMethodField()
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
+    is_attended = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
 
     class Meta:
@@ -687,7 +723,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "after_completed_images_count",
             "opportunity_type",
             "is_registered",
+            "is_attended",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
+            "is_saved_to_calendar",
         ]
         read_only_fields = [
             "id",
@@ -697,7 +737,17 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "opportunity_type",
             "after_completed_images_count",
             "registered_volunteers_count",
+            "location_en",
+            "location_ar",
         ]
+
+    def get_is_attended(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+        return obj.learn_serve_registrations.filter(
+            user=request.user, is_attended=True
+        ).exists()
 
     def get_opportunity_type(self, obj):
         return "learn_serve_opportunity"
@@ -736,10 +786,28 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             opportunity=obj, user=request.user, is_deleted=False
         ).exists()
 
+    def get_is_saved_to_calendar(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user has saved this opportunity to their calendar
+        return MyCalendar.objects.filter(
+            user=request.user, learn_serve_opportunity=obj, is_saved=True
+        ).exists()
+
     def validate(self, data):
         self._validate_titles(data)
         self._validate_dates(data)
         self._validate_organization_ids()
+
+        latitude = data.get("latitude")
+        longitude = data.get("longitude")
+        if latitude and longitude:
+            location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
+            data["location_en"] = location_en
+            data["location_ar"] = location_ar
+
         return data
 
     def _validate_titles(self, data):
@@ -1190,7 +1258,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
         )
 
         if user and opportunity and opportunity.created_by != user and not user.is_staff:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "opportunity": {
                         "en": "You can only create or update roles for opportunities you created.",
@@ -1201,11 +1269,10 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
         # Ensure at least one role name is provided on create
         if not self.instance:  # Create case
-            request_data = self.context["request"].data
-            role_name_en_input = request_data.get("role_name_en", "")
-            role_name_ar_input = request_data.get("role_name_ar", "")
+            role_name_en_input = data.get("role_name_en", "")
+            role_name_ar_input = data.get("role_name_ar", "")
             if not role_name_en_input and not role_name_ar_input:
-                raise serializers.ValidationError(
+                raise ValidationError(
                     {
                         "role_name": {
                             "en": "At least one role name (English or Arabic) is required.",
@@ -1216,7 +1283,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
         if "participants_needed" in data:
             if data["participants_needed"] < 0:
-                raise serializers.ValidationError(
+                raise ValidationError(
                     {
                         "participants_needed": {
                             "en": "Participants needed cannot be negative.",
@@ -1238,7 +1305,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
                 total_proposed_needed = total_excluding_current + new_participants_needed
                 remaining = max(0, opportunity.participants_needed - total_excluding_current)
                 if new_participants_needed > remaining:
-                    raise serializers.ValidationError(
+                    raise ValidationError(
                         {
                             "participants_needed": {
                                 "en": f"Cannot assign {new_participants_needed} participants. Only {remaining} participants remain available for this opportunity.",
@@ -1250,7 +1317,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
                 total_proposed_needed = total_existing_needed + new_participants_needed
                 remaining = max(0, opportunity.participants_needed - total_existing_needed)
                 if total_proposed_needed > opportunity.participants_needed:
-                    raise serializers.ValidationError(
+                    raise ValidationError(
                         {
                             "participants_needed": {
                                 "en": f"Cannot assign {new_participants_needed} participants. Only {remaining} participants remain available for this opportunity.",
@@ -1270,7 +1337,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             .exclude(id=instance.id if instance else None)
             .exists()
         ):
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "role_name_en": {
                         "en": "This English role name already exists for this opportunity.",
@@ -1286,7 +1353,7 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             .exclude(id=instance.id if instance else None)
             .exists()
         ):
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "role_name_ar": {
                         "en": "This Arabic role name already exists for this opportunity.",
@@ -1362,12 +1429,14 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
 
 class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
-    user_contact_number = serializers.CharField(
-        source="user.contact_number", read_only=True, allow_null=True
-    )
+    # user_contact_number = serializers.CharField(
+    #     source="user.phone_number", read_only=True, allow_null=True
+    # )
+    # country_code = serializers.CharField(source="user.country_code", read_only=True)
     team = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
+    user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
 
     class Meta:
@@ -1380,9 +1449,9 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "status",
             "full_name",
             "user_email",
-            "user_contact_number",
             "team",
             "role",
+            "user_contact_number",
         ]
         read_only_fields = [
             "id",
@@ -1395,6 +1464,9 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "team",
             "role",
         ]
+
+    def get_user_contact_number(self, obj):
+        return f"{obj.user.country_code} {obj.user.phone_number}"
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() if obj.user else None
@@ -1499,15 +1571,12 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
             # 5. Check if the opportunity_status is "upcoming"
-            if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
-                raise serializers.ValidationError(
-                    {
-                        "opportunity": {
-                            "en": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}.",
-                            "ar": f"التسجيل مسموح فقط للفرص القادمة. الحالة الحالية: {opportunity.opportunity_status}.",
-                        }
-                    }
-                )
+            # if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
+            #     raise serializers.ValidationError(
+            #         {
+            #             "opportunity": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}."
+            #         }
+            #     )
 
             # 4. Check total registrations against participants_needed
             total_registrations = VolunteerOpportunityRegistration.objects.filter(
@@ -1639,7 +1708,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
 
         # Check if the opportunity exists
         if opportunity is None:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "opportunity": {
                         "en": "This team is not associated with a valid opportunity.",
@@ -1650,7 +1719,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
 
         # Check if the opportunity is soft-deleted
         if opportunity.is_deleted:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "opportunity": {
                         "en": "The associated opportunity has been deleted.",
@@ -1661,7 +1730,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
 
         # Check if the user is the creator of the opportunity
         if opportunity.created_by != user:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "opportunity": {
                         "en": "You can only create or update teams for opportunities you created.",
@@ -1674,7 +1743,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
         team_name_en = data.get("team_name_en")
         team_name_ar = data.get("team_name_ar")
         if not team_name_en and not team_name_ar:
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "team_name": {
                         "en": "At least one team name (English or Arabic) is required.",
@@ -1693,7 +1762,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
             .exclude(id=instance.id if instance else None)
             .exists()
         ):
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "team_name_en": {
                         "en": "This English team name already exists for this opportunity.",
@@ -1710,7 +1779,7 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
             .exclude(id=instance.id if instance else None)
             .exists()
         ):
-            raise serializers.ValidationError(
+            raise ValidationError(
                 {
                     "team_name_ar": {
                         "en": "This Arabic team name already exists for this opportunity.",
@@ -2078,15 +2147,8 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             )
 
         # 3. Check if opportunity_status is "upcoming"
-        if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
-            raise serializers.ValidationError(
-                {
-                    "opportunity_status": {
-                        "en": "Can only register for upcoming opportunities.",
-                        "ar": "يمكن التسجيل فقط للفرص القادمة.",
-                    }
-                }
-            )
+        # if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
+        #     raise serializers.ValidationError("Can only register for upcoming opportunities.")
 
         # 4. Check total registrations against participants_needed
         total_registrations = LearnServeOpportunityRegistration.objects.filter(
@@ -2285,6 +2347,7 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
 class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerializer):
     user_full_name = serializers.SerializerMethodField()
     time_slot = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = LearnServeOpportunityRegistration
@@ -2369,6 +2432,8 @@ class UpdateAttendanceSerializer(serializers.Serializer):
 
 class OpportunityFeedbackSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
+    likes_count = serializers.SerializerMethodField(read_only=True)
+    user_liked = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OpportunityFeedback
@@ -2380,6 +2445,8 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             "comment_en",
             "comment_ar",
             "primary_language",
+            "likes_count",
+            "user_liked",
             "created_at",
             "updated_at",
         ]
@@ -2389,7 +2456,8 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         opportunity = data.get("learn_serve_opportunity")
 
-        # Ensure the user has attended the opportunity
+        # Ensure the user has attended the opportunity, also make sure that opportunity creator can provide feedbacks
+
         if not LearnServeOpportunityRegistration.objects.filter(
             user=user,
             opportunity=opportunity,
@@ -2404,6 +2472,15 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             )
 
         return data
+
+    def get_user_liked(self, obj):
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return False
+        return obj.opportunity_likes.filter(user=user, is_liked=True).exists()
+
+    def get_likes_count(self, obj):
+        return obj.opportunity_likes.filter(is_liked=True).count()
 
     def create(self, validated_data):
         primary_language = validated_data.get("primary_language")

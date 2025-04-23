@@ -10,6 +10,7 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.opportunity.constants import LanguageChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -63,6 +64,8 @@ class Event(BaseModel):
     # Location
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
+    location_en = models.CharField(max_length=255, null=True, blank=True)
+    location_ar = models.CharField(max_length=255, null=True, blank=True)
 
     # Descriptions
     description_en = models.TextField(null=True, blank=True)
@@ -139,3 +142,48 @@ class EventRegistration(BaseModel):
 
     def __str__(self):
         return f"{self.user} registered for {self.event}"
+
+
+class EventFeedback(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="event_feedbacks",
+    )
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.SET_NULL,
+        related_name="event_feedbacks",
+        null=True,
+        blank=True,
+    )
+    rating = models.PositiveIntegerField()
+    comment_en = models.TextField(null=True, blank=True)
+    comment_ar = models.TextField(null=True, blank=True)
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+
+    def __str__(self):
+        return f"Feedback by {self.user} for {self.event}"
+
+
+class EventFeedbackLike(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="event_feedback_likes",
+    )
+    feedback = models.ForeignKey(
+        EventFeedback,
+        on_delete=models.CASCADE,
+        related_name="event_likes",
+    )
+    is_liked = models.BooleanField(default=False)
+
+    class Meta:
+        # Ensure a user can only like a feedback once
+        unique_together = ("user", "feedback")
+
+    def __str__(self):
+        return f"Like by {self.user} on feedback {self.feedback.id}"

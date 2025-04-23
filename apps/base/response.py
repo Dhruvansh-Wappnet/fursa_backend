@@ -24,16 +24,18 @@ class CustomResponse(Response):
             "meta": meta or {},
         }
         if errors:
-            print("errors: ", errors)
-            # Support bilingual errors if provided as a dict with 'en' and 'ar' keys
-            if isinstance(errors, dict) and all(
-                isinstance(val, dict) and "en" in val and "ar" in val
-                for val in errors.values()
-            ):
-                response_payload["errors"] = errors
+            # Ensure errors is a dictionary before processing
+            if isinstance(errors, dict):
+                if all(
+                    isinstance(val, dict) and "en" in val and "ar" in val
+                    for val in errors.values()
+                ):
+                    response_payload["errors"] = errors
+                else:
+                    response_payload["errors"] = {
+                        key: {"en": val, "ar": val} for key, val in errors.items()
+                    }
             else:
-                # Wrap single-language errors in bilingual structure for compatibility
-                response_payload["errors"] = {
-                    key: {"en": val, "ar": val} for key, val in (errors or {}).items()
-                }
+                # Wrap non-dictionary errors in a generic bilingual structure
+                response_payload["errors"] = {"error": {"en": str(errors), "ar": str(errors)}}
         super().__init__(data=response_payload, status=status_code, *args, **kwargs)
