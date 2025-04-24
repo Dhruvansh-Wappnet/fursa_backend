@@ -30,12 +30,15 @@ class FAQListView(generics.ListAPIView):
             serializer = self.get_serializer(queryset, many=True)
             return CustomResponse(
                 data=serializer.data,
-                message="FAQs retrieved successfully",
+                message_en="FAQs retrieved successfully",
+                message_ar="تم استرجاع الأسئلة الشائعة بنجاح",
                 status_code=status.HTTP_200_OK,
             )
         except Exception as e:
             return CustomResponse(
-                message="An error occurred while fetching FAQs",
+                data=None,
+                message_en="An error occurred while fetching FAQs",
+                message_ar="حدث خطأ أثناء جلب الأسئلة الشائعة",
                 errors=str(e),
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

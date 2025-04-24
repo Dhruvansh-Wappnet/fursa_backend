@@ -39,14 +39,16 @@ class MasterChoiceListView(generics.ListAPIView):
 
         if not queryset.exists():
             return CustomResponse(
-                message="No choices found for the given choice type.",
+                message_en="No choices found for the given choice type.",
+                message_ar="لم يتم العثور على أي خيارات لنوع الاختيار المحدد.",
                 data=[],
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
-            message="Choices retrieved successfully.",
+            message_en="Choices retrieved successfully.",
+            message_ar="تم استرجاع الخيارات بنجاح.",
             data=serializer.data,
             status_code=status.HTTP_200_OK,
         )

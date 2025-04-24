@@ -56,14 +56,17 @@ class RegistrationViewSet(viewsets.GenericViewSet, mixins.CreateModelMixin):
         except ValidationError as e:
             return CustomResponse(
                 data=None,
-                message="Registration failed.",
+                message_en="Registration failed.",
+                message_ar="فشل التسجيل.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
-        message = "OTP has been sent to the email address."
+        message_en = "OTP has been sent to the email address."
+        message_ar = "تم إرسال OTP إلى عنوان البريد الإلكتروني."
         return CustomResponse(
             data=response.data,
-            message=message,
+            message_en=message_en,
+            message_ar=message_ar,
             status_code=status.HTTP_201_CREATED,
         )
 
@@ -97,7 +100,8 @@ class LoginViewSet(viewsets.ViewSet):
             # Return a custom error response with the validation errors.
             return CustomResponse(
                 data=None,
-                message="Login failed.",
+                message_en="Login failed.",
+                message_ar="فشل تسجيل الدخول.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
@@ -112,7 +116,9 @@ class LoginViewSet(viewsets.ViewSet):
         user_data["auth_token"] = auth_token.key
 
         return CustomResponse(
-            data={"message": "Login successful.", "data": user_data},
+            data={"data": user_data},
+            message_en="Login successful.",
+            message_ar="تم تسجيل الدخول بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -134,17 +140,26 @@ class LoginViewSet(viewsets.ViewSet):
         except Exception:
             return CustomResponse(
                 data=None,
-                message="Forgot password failed.",
+                message_en="Forgot password failed.",
+                message_ar="فشل استعادة كلمة المرور.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
 
         if settings.AUTHENTICATION_METHOD == "OTP":
-            message = "Please check your email for the OTP."
+            message_en = "Please check your email for the OTP."
+            message_ar = "يرجى التحقق من بريدك الإلكتروني للحصول على OTP."
         else:
-            message = "Please check your email for the password reset link."
+            message_en = "Please check your email for the password reset link."
+            message_ar = (
+                "يرجى التحقق من بريدك الإلكتروني للحصول على رابط إعادة تعيين كلمة المرور."
+            )
 
-        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
+        return CustomResponse(
+            message_en=message_en,
+            message_ar=message_ar,
+            status_code=status.HTTP_200_OK,
+        )
 
     @swagger_auto_schema(request_body=ChangePasswordSerializer, tags=["Auth"])
     @action(
@@ -167,13 +182,16 @@ class LoginViewSet(viewsets.ViewSet):
         except Exception:
             return CustomResponse(
                 data=None,
-                message="Change password failed.",
+                message_en="Change password failed.",
+                message_ar="فشل تغيير كلمة المرور.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
 
         return CustomResponse(
-            message="Password updated successfully.", status_code=status.HTTP_200_OK
+            message_en="Password updated successfully.",
+            message_ar="تم تحديث كلمة المرور بنجاح.",
+            status_code=status.HTTP_200_OK,
         )
 
 
@@ -217,15 +235,22 @@ class ResendOtpApiView(APIView):
         except Exception:
             return CustomResponse(
                 data=None,
-                message="Resend OTP failed.",
+                message_en="Resend OTP failed.",
+                message_ar="فشل إعادة إرسال OTP.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
         if settings.AUTHENTICATION_METHOD == "OTP":
-            message = "OTP has been sent to the email address."
+            message_en = "OTP has been sent to the email address."
+            message_ar = "تم إرسال OTP إلى عنوان البريد الإلكتروني."
         else:
-            message = "Account activation link has been sent to the email address."
-        return CustomResponse(message=message, status_code=status.HTTP_200_OK)
+            message_en = "Account activation link has been sent to the email address."
+            message_ar = "تم إرسال رابط تفعيل الحساب إلى عنوان البريد الإلكتروني."
+        return CustomResponse(
+            message_en=message_en,
+            message_ar=message_ar,
+            status_code=status.HTTP_200_OK,
+        )
 
 
 class VerifyOtpApiView(APIView):
@@ -263,7 +288,8 @@ class VerifyOtpApiView(APIView):
         if settings.AUTHENTICATION_METHOD != "OTP":
             return CustomResponse(
                 data=None,
-                message="Invalid Request.",
+                message_en="Invalid Request.",
+                message_ar="طلب غير صالح.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"detail": "Invalid Request."},
             )
@@ -280,14 +306,16 @@ class VerifyOtpApiView(APIView):
         except Exception:
             return CustomResponse(
                 data=None,
-                message="OTP verification failed.",
+                message_en="OTP verification failed.",
+                message_ar="فشل التحقق من OTP.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
 
         response_data = {"token": serializer.token, "user_id": serializer.user_id}
         return CustomResponse(
-            message="OTP verified successfully.",
+            message_en="OTP verified successfully.",
+            message_ar="تم التحقق من OTP بنجاح.",
             data=response_data,
             status_code=status.HTTP_200_OK,
         )
@@ -321,7 +349,8 @@ class AccountInfoView(generics.RetrieveUpdateAPIView):
         serializer = self.get_serializer(instance)
         return CustomResponse(
             data=serializer.data,
-            message="Account information retrieved",
+            message_en="Account information retrieved",
+            message_ar="تم استرداد معلومات الحساب",
             status_code=status.HTTP_200_OK,
         )
 
@@ -333,7 +362,8 @@ class AccountInfoView(generics.RetrieveUpdateAPIView):
         self.perform_update(serializer)
         return CustomResponse(
             data=serializer.data,
-            message="Account information updated",
+            message_en="Account information updated",
+            message_ar="تم تحديث معلومات الحساب",
             status_code=status.HTTP_200_OK,
         )
 
@@ -364,21 +394,24 @@ class SocialAuthAPIView(APIView):
                 user_data["auth_token"] = token.key
                 return CustomResponse(
                     data=user_data,
-                    message="Login successful. Welcome!",
+                    message_en="Login successful. Welcome!",
+                    message_ar="تم تسجيل الدخول بنجاح. مرحبًا!",
                     status_code=status.HTTP_200_OK,
                 )
 
         except serializers.ValidationError as e:  # Handles validation errors
             return CustomResponse(
                 errors=e.detail,  # Returns the specific validation errors
-                message="Validation Error",
+                message_en="Validation Error",
+                message_ar="خطأ في التحقق",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
         except Exception as e:  # Handles any unexpected errors
             return CustomResponse(
                 errors={"error": str(e)},
-                message="Something went wrong, please try again.",
+                message_en="Something went wrong, please try again.",
+                message_ar="حدث خطأ ما، يرجى المحاولة مرة أخرى.",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -401,12 +434,14 @@ class CheckUserAPIView(APIView):
         if serializer.is_valid():
             return CustomResponse(
                 data=serializer.validated_data,
-                message="User check completed.",
+                message_en="User check completed.",
+                message_ar="تم التحقق من المستخدم.",
                 status_code=status.HTTP_200_OK,
             )
         return CustomResponse(
             errors=serializer.errors,
-            message="Validation error.",
+            message_en="Validation error.",
+            message_ar="خطأ في التحقق.",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -423,14 +458,16 @@ class LinkedInCallbackView(APIView):
         redirect_uri = request.data.get("redirect_uri")
         if not code:
             return CustomResponse(
-                message="Authorization code not provided",
+                message_en="Authorization code not provided",
+                message_ar="لم يتم توفير رمز التفويض",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"code": "Missing authorization code"},
             )
 
         if not redirect_uri:
             return CustomResponse(
-                message="Redirect URI not provided",
+                message_en="Redirect URI not provided",
+                message_ar="لم يتم توفير عنوان URI لإعادة التوجيه",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"redirect_uri": "Missing redirect URI"},
             )
@@ -452,7 +489,8 @@ class LinkedInCallbackView(APIView):
 
         if token_response.status_code != 200:
             return CustomResponse(
-                message="Failed to get access token",
+                message_en="Failed to get access token",
+                message_ar="فشل الحصول على رمز الوصول",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=token_response.json(),
             )
@@ -461,7 +499,8 @@ class LinkedInCallbackView(APIView):
         access_token = token_json.get("access_token")
         if not access_token:
             return CustomResponse(
-                message="Access token not received",
+                message_en="Access token not received",
+                message_ar="لم يتم استلام رمز الوصول",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"token_response": token_json},
             )
@@ -472,7 +511,8 @@ class LinkedInCallbackView(APIView):
 
         if userinfo_response.status_code != 200:
             return CustomResponse(
-                message="Failed to fetch user data",
+                message_en="Failed to fetch user data",
+                message_ar="فشل في جلب بيانات المستخدم",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=userinfo_response.json(),
             )
@@ -480,13 +520,15 @@ class LinkedInCallbackView(APIView):
         userinfo_json = userinfo_response.json()
         if "sub" not in userinfo_json:
             return CustomResponse(
-                message="Invalid user data received",
+                message_en="Invalid user data received",
+                message_ar="تم استلام بيانات مستخدم غير صالحة",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"user_info": userinfo_json},
             )
 
         return CustomResponse(
-            message="Login successful",
+            message_en="Login successful",
+            message_ar="تم تسجيل الدخول بنجاح",
             status_code=status.HTTP_200_OK,
             data={
                 "linkedin_id": userinfo_json.get("sub", ""),

@@ -9,12 +9,13 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 
 from .models import Event
@@ -44,154 +45,226 @@ class EventViewSet(viewsets.ModelViewSet):
         return queryset
 
     def create(self, request, *args, **kwargs):
-        user = request.user
-        if not hasattr(user, "organizer_profile") or not user.organizer_profile:
+        try:
+            user = request.user
+            if not hasattr(user, "organizer_profile") or not user.organizer_profile:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only organizations can create events",
+                            "ar": "يمكن فقط للمنظمات إنشاء الأحداث",
+                        }
+                    }
+                )
+
+            organizer_profile = user.organizer_profile
+            serializer = self.get_serializer(data=request.data, context={"request": request})
+            serializer.is_valid(raise_exception=True)
+            serializer.save(created_by=organizer_profile)  # Explicitly set created_by
+
+            # Re-fetch the instance with related fields and re-serialize
+            instance = Event.objects.prefetch_related(
+                "event_images", "event_sponsor_images"
+            ).get(id=serializer.instance.id)
+            response_serializer = self.get_serializer(instance)
+
+            return CustomResponse(
+                data=response_serializer.data,
+                message_en="Event created successfully",
+                message_ar="تم إنشاء الحدث بنجاح",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
             return CustomResponse(
                 data=None,
-                message="Only organizations can create events",
-                status_code=status.HTTP_403_FORBIDDEN,
-                errors={"detail": "User is not an organization"},
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
             )
-
-        organizer_profile = user.organizer_profile
-        serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        serializer.save(created_by=organizer_profile)  # Explicitly set created_by
-
-        # Re-fetch the instance with related fields and re-serialize
-        instance = Event.objects.prefetch_related("event_images", "event_sponsor_images").get(
-            id=serializer.instance.id
-        )
-        response_serializer = self.get_serializer(instance)
-
-        return CustomResponse(
-            data=response_serializer.data,
-            message="Event created successfully",
-            status_code=status.HTTP_201_CREATED,
-        )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def update(self, request, *args, **kwargs):
-        instance = self.get_object()
-        user_org = getattr(request.user, "organizer_profile", None)
-        if not user_org or instance.created_by != user_org:
+        try:
+            instance = self.get_object()
+            user_org = getattr(request.user, "organizer_profile", None)
+            if not user_org or instance.created_by != user_org:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "You can only update your own events",
+                            "ar": "يمكنك فقط تحديث الأحداث الخاصة بك",
+                        }
+                    }
+                )
+
+            serializer = self.get_serializer(
+                instance, data=request.data, partial=True, context={"request": request}
+            )
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Event updated successfully",
+                message_ar="تم تحديث الحدث بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
             return CustomResponse(
                 data=None,
-                message="You can only update your own events",
-                status_code=status.HTTP_403_FORBIDDEN,
-                errors={"detail": "Permission denied"},
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
             )
-
-        serializer = self.get_serializer(
-            instance, data=request.data, partial=True, context={"request": request}
-        )
-        serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
-
-        return CustomResponse(
-            data=serializer.data,
-            message="Event updated successfully",
-            status_code=status.HTTP_200_OK,
-        )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
-        user_org = getattr(request.user, "organizer_profile", None)
-        if not user_org or instance.created_by != user_org:
+        try:
+            instance = self.get_object()
+            user_org = getattr(request.user, "organizer_profile", None)
+            if not user_org or instance.created_by != user_org:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "You can only delete your own events",
+                            "ar": "يمكنك فقط حذف الأحداث الخاصة بك",
+                        }
+                    }
+                )
+
+            self.perform_destroy(instance)
             return CustomResponse(
                 data=None,
-                message="You can only delete your own events",
-                status_code=status.HTTP_403_FORBIDDEN,
-                errors={"detail": "Permission denied"},
+                message_en="Event deleted successfully",
+                message_ar="تم حذف الحدث بنجاح",
+                status_code=status.HTTP_204_NO_CONTENT,
             )
-
-        self.perform_destroy(instance)
-        return CustomResponse(
-            data=None,
-            message="Event deleted successfully",
-            status_code=status.HTTP_204_NO_CONTENT,
-        )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def list(self, request, *args, **kwargs):
-        queryset = self.filter_queryset(self.get_queryset())
+        try:
+            queryset = self.filter_queryset(self.get_queryset())
 
-        # Check for download flag
-        download = request.query_params.get("download", "false").lower() == "true"
+            # Check for download flag
+            download = request.query_params.get("download", "false").lower() == "true"
 
-        # Filter by event if provided
-        event_id = request.query_params.get("event")
-        if event_id:
-            queryset = queryset.filter(event_id=event_id)
+            # Filter by event if provided
+            event_id = request.query_params.get("event")
+            if event_id:
+                queryset = queryset.filter(event_id=event_id)
 
-        # Filter by registration status if provided
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(registration_status=status_param)
+            # Filter by registration status if provided
+            status_param = request.query_params.get("status")
+            if status_param:
+                queryset = queryset.filter(registration_status=status_param)
 
-        # Filter by payment status if provided
-        payment_status = request.query_params.get("payment_status")
-        if payment_status:
-            queryset = queryset.filter(payment_status=payment_status)
+            # Filter by payment status if provided
+            payment_status = request.query_params.get("payment_status")
+            if payment_status:
+                queryset = queryset.filter(payment_status=payment_status)
 
-        # Filter by attendance status if provided
-        attendance = request.query_params.get("is_attended")
-        if attendance is not None:
-            is_attended = attendance.lower() == "true"
-            queryset = queryset.filter(is_attended=is_attended)
+            # Filter by attendance status if provided
+            attendance = request.query_params.get("is_attended")
+            if attendance is not None:
+                is_attended = attendance.lower() == "true"
+                queryset = queryset.filter(is_attended=is_attended)
 
-        # Search functionality
-        search_query = request.query_params.get("search")
-        if search_query:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search_query)
-                | Q(user__last_name__icontains=search_query)
-                | Q(user__email__icontains=search_query)
-                | Q(user__phone_number__icontains=search_query)
-            )
-
-        # Sorting functionality
-        sort_by = request.query_params.get("sort_by", "registration_date")
-        sort_order = request.query_params.get("sort_order", "desc")
-
-        # Define allowed sort fields
-        allowed_sort_fields = {
-            "registration_date": "registration_date",
-            "name": "user__first_name",
-            "email": "user__email",
-            "status": "registration_status",
-            "attendance": "is_attended",
-            "payment": "payment_status",
-        }
-
-        # Get the actual field to sort by
-        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
-
-        # Apply sorting
-        if sort_order.lower() == "asc":
-            queryset = queryset.order_by(sort_field)
-        else:
-            queryset = queryset.order_by(f"-{sort_field}")
-
-        # Handle download request
-        if download:
-            if not event_id:
-                return CustomResponse(
-                    message="Event ID is required to download registrations.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
+            # Search functionality
+            search_query = request.query_params.get("search")
+            if search_query:
+                queryset = queryset.filter(
+                    Q(user__first_name__icontains=search_query)
+                    | Q(user__last_name__icontains=search_query)
+                    | Q(user__email__icontains=search_query)
+                    | Q(user__phone_number__icontains=search_query)
                 )
 
-            if not queryset.exists():
-                return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+            # Sorting functionality
+            sort_by = request.query_params.get("sort_by", "registration_date")
+            sort_order = request.query_params.get("sort_order", "desc")
 
-            try:
+            # Define allowed sort fields
+            allowed_sort_fields = {
+                "registration_date": "registration_date",
+                "name": "user__first_name",
+                "email": "user__email",
+                "status": "registration_status",
+                "attendance": "is_attended",
+                "payment": "payment_status",
+            }
+
+            # Get the actual field to sort by
+            sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+            # Apply sorting
+            if sort_order.lower() == "asc":
+                queryset = queryset.order_by(sort_field)
+            else:
+                queryset = queryset.order_by(f"-{sort_field}")
+
+            # Handle download request
+            if download:
+                if not event_id:
+                    raise ValidationError(
+                        {
+                            "event_id": {
+                                "en": "Event ID is required to download registrations.",
+                                "ar": "معرف الحدث مطلوب لتنزيل التسجيلات.",
+                            }
+                        }
+                    )
+
+                if not queryset.exists():
+                    raise ValidationError(
+                        {
+                            "registrations": {
+                                "en": "No registrations found to generate an Excel file.",
+                                "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
+                            }
+                        }
+                    )
+
                 # Validate ownership
                 first_registration = queryset.first()
                 if not hasattr(first_registration.event, "created_by"):
-                    return CustomResponse(
-                        message="Unable to verify event ownership due to an internal error.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    raise ValidationError(
+                        {
+                            "event": {
+                                "en": "Unable to verify event ownership due to an internal error.",
+                                "ar": "تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
+                            }
+                        }
                     )
 
                 user = request.user
@@ -200,9 +273,13 @@ class EventViewSet(viewsets.ModelViewSet):
                     and user.organizer_profile
                     and first_registration.event.created_by == user.organizer_profile
                 ):
-                    return CustomResponse(
-                        message="You do not have permission to download registrations for this event.",
-                        status_code=status.HTTP_403_FORBIDDEN,
+                    raise ValidationError(
+                        {
+                            "permission": {
+                                "en": "You do not have permission to download registrations for this event.",
+                                "ar": "ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
+                            }
+                        }
                     )
 
                 # Generate Excel file
@@ -247,52 +324,81 @@ class EventViewSet(viewsets.ModelViewSet):
 
                 return JsonResponse({"downloadUrl": download_url})
 
-            except Exception as e:
-                return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
+            # Default list response with pagination
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
 
-        # Default list response with pagination
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
-
-        serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message="Registrations retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            serializer = self.get_serializer(queryset, many=True)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Registrations retrieved successfully.",
+                message_ar="تم استرداد التسجيلات بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def retrieve(self, request, *args, **kwargs):
         """
         Retrieve a single event by its ID.
         """
-        instance = self.get_object()
-        serializer = self.get_serializer(instance)
+        try:
+            instance = self.get_object()
+            serializer = self.get_serializer(instance)
 
-        # Add information about remaining slots
-        data = serializer.data
+            # Add information about remaining slots
+            data = serializer.data
 
-        # Calculate registration statistics
-        if instance.registration_required and instance.participants_needed > 0:
-            total_registrations = EventRegistration.objects.filter(
-                event=instance, is_deleted=False
-            ).count()
-            remaining_slots = max(0, instance.participants_needed - total_registrations)
+            # Calculate registration statistics
+            if instance.registration_required and instance.participants_needed > 0:
+                total_registrations = EventRegistration.objects.filter(
+                    event=instance, is_deleted=False
+                ).count()
+                remaining_slots = max(0, instance.participants_needed - total_registrations)
 
-            # Add slot information to the response
-            data["remaining_slots"] = remaining_slots
-            data["total_slots"] = instance.participants_needed
-            data["slots_filled"] = total_registrations
+                # Add slot information to the response
+                data["remaining_slots"] = remaining_slots
+                data["total_slots"] = instance.participants_needed
+                data["slots_filled"] = total_registrations
 
-        return CustomResponse(
-            data=data,
-            message="Event retrieved successfully",
-            status_code=status.HTTP_200_OK,
-        )
+            return CustomResponse(
+                data=data,
+                message_en="Event retrieved successfully",
+                message_ar="تم استرداد الحدث بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     @action(detail=True, methods=["post"], url_path="register")
     def register(self, request, pk=None):
@@ -305,79 +411,85 @@ class EventViewSet(viewsets.ModelViewSet):
                 data={"event": event.id}, context={"request": request}
             )
 
-            try:
-                serializer.is_valid(raise_exception=True)
-                registration = serializer.save()  # noqa
+            serializer.is_valid(raise_exception=True)
+            registration = serializer.save()  # noqa
 
-                # Calculate remaining slots
-                total_required = event.participants_needed
-                total_registered = EventRegistration.objects.filter(
-                    event=event, is_deleted=False
-                ).count()
-                remaining_slots = max(0, total_required - total_registered)
+            # Calculate remaining slots
+            total_required = event.participants_needed
+            total_registered = EventRegistration.objects.filter(
+                event=event, is_deleted=False
+            ).count()
+            remaining_slots = max(0, total_required - total_registered)
+
+            return CustomResponse(
+                data={
+                    "registration": serializer.data,
+                    "remaining_slots": remaining_slots,
+                    "payment_required": event.paid_registration,
+                },
+                message_en="Successfully registered for the event.",
+                message_ar="تم التسجيل بنجاح في الحدث.",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            # Check for slots error
+            if "event" in e.detail and "No remaining slots" in str(
+                e.detail.get("event", [""])[0]
+            ):
+                # Get slots information
+                if hasattr(serializer, "_remaining_slots"):
+                    remaining_slots = getattr(serializer, "_remaining_slots", 0)
+                else:
+                    # Manually calculate if not available
+                    total_registered = EventRegistration.objects.filter(
+                        event=event, is_deleted=False
+                    ).count()
+                    remaining_slots = max(0, event.participants_needed - total_registered)
 
                 return CustomResponse(
                     data={
-                        "registration": serializer.data,
+                        "event": {
+                            "id": event.id,
+                            "title": event.title_en or event.title_ar,
+                        },
                         "remaining_slots": remaining_slots,
-                        "payment_required": event.paid_registration,
+                        "total_slots": event.participants_needed,
                     },
-                    message="Successfully registered for the event.",
-                    status_code=status.HTTP_201_CREATED,
-                )
-            except serializers.ValidationError as e:
-                # Check for slots error
-                if "event" in e.detail and "No remaining slots" in str(
-                    e.detail.get("event", [""])[0]
-                ):
-                    # Get slots information
-                    if hasattr(serializer, "_remaining_slots"):
-                        remaining_slots = getattr(serializer, "_remaining_slots", 0)
-                    else:
-                        # Manually calculate if not available
-                        total_registered = EventRegistration.objects.filter(
-                            event=event, is_deleted=False
-                        ).count()
-                        remaining_slots = max(0, event.participants_needed - total_registered)
-
-                    return CustomResponse(
-                        data={
-                            "event": {
-                                "id": event.id,
-                                "title": event.title_en or event.title_ar,
-                            },
-                            "remaining_slots": remaining_slots,
-                            "total_slots": event.participants_needed,
-                        },
-                        message=str(e.detail.get("event", ["No slots available"])[0]),
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        errors=e.detail,
-                    )
-                # Handle due date error
-                elif "event" in e.detail and "due date" in str(e.detail.get("event", [""])[0]):
-                    return CustomResponse(
-                        data={
-                            "event": {
-                                "id": event.id,
-                                "title": event.title_en or event.title_ar,
-                            },
-                            "due_date": event.due_date,
-                        },
-                        message=str(e.detail.get("event", ["Registration closed"])[0]),
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        errors=e.detail,
-                    )
-                # Handle other validation errors
-                return CustomResponse(
-                    message="Registration validation failed.",
+                    message_en=str(e.detail.get("event", ["No slots available"])[0]),
+                    message_ar="لا توجد أماكن متاحة",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
+            # Handle due date error
+            elif "event" in e.detail and "due date" in str(e.detail.get("event", [""])[0]):
+                return CustomResponse(
+                    data={
+                        "event": {
+                            "id": event.id,
+                            "title": event.title_en or event.title_ar,
+                        },
+                        "due_date": event.due_date,
+                    },
+                    message_en=str(e.detail.get("event", ["Registration closed"])[0]),
+                    message_ar="تم إغلاق التسجيل",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=e.detail,
+                )
+            # Handle other validation errors
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
         except Exception as e:
             return CustomResponse(
-                message=f"Error registering for event: {str(e)}",
-                status_code=status.HTTP_400_BAD_REQUEST,
-                errors={"detail": str(e)},
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
             )
 
 
@@ -429,26 +541,23 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             ).select_related("event")
 
     def create(self, request, *args, **kwargs):
-        event_id = request.data.get("event")
-        if not event_id:
-            return CustomResponse(
-                message="Event ID is required to register.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
         try:
-            event = Event.objects.get(id=event_id)
-        except Event.DoesNotExist:
-            return CustomResponse(
-                message=f"Event with ID {event_id} does not exist.",
-                status_code=status.HTTP_404_NOT_FOUND,
+            event_id = request.data.get("event")
+            if not event_id:
+                raise ValidationError(
+                    {
+                        "event": {
+                            "en": "Event ID is required to register.",
+                            "ar": "معرف الحدث مطلوب للتسجيل.",
+                        }
+                    }
+                )
+
+            event = get_object_or_404(Event, id=event_id)
+
+            serializer = self.get_serializer(
+                data={"event": event_id}, context={"request": request}
             )
-
-        serializer = self.get_serializer(
-            data={"event": event_id}, context={"request": request}
-        )
-
-        try:
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
 
@@ -465,10 +574,11 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     "remaining_slots": remaining_slots,
                     "payment_required": event.paid_registration,
                 },
-                message="Successfully registered for the event.",
+                message_en="Successfully registered for the event.",
+                message_ar="تم التسجيل بنجاح في الحدث.",
                 status_code=status.HTTP_201_CREATED,
             )
-        except serializers.ValidationError as e:
+        except ValidationError as e:
             # Check for slots error
             if "event" in e.detail and "No remaining slots" in str(
                 e.detail.get("event", [""])[0]
@@ -489,7 +599,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         "remaining_slots": remaining_slots,
                         "total_slots": event.participants_needed,
                     },
-                    message=str(e.detail.get("event", ["No slots available"])[0]),
+                    message_en=str(e.detail.get("event", ["No slots available"])[0]),
+                    message_ar="لا توجد أماكن متاحة",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
@@ -500,7 +611,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         "event": {"id": event.id, "title": event.title_en or event.title_ar},
                         "due_date": event.due_date,
                     },
-                    message=str(e.detail.get("event", ["Registration closed"])[0]),
+                    message_en=str(e.detail.get("event", ["Registration closed"])[0]),
+                    message_ar="تم إغلاق التسجيل",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
@@ -512,156 +624,224 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     data={
                         "event": {"id": event.id, "title": event.title_en or event.title_ar}
                     },
-                    message=str(e.detail.get("event", ["Creator cannot register"])[0]),
+                    message_en=str(e.detail.get("event", ["Creator cannot register"])[0]),
+                    message_ar="لا يمكن للمنشئ التسجيل",
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=e.detail,
                 )
             # Handle other validation errors
             return CustomResponse(
-                message="Registration validation failed.",
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def update(self, request, *args, **kwargs):
-        instance = self.get_object()
+        try:
+            instance = self.get_object()
 
-        # Only organization users can update registration status
-        user = request.user
-        if not (
-            hasattr(user, "organizer_profile")
-            and user.organizer_profile
-            and instance.event.created_by == user.organizer_profile
-        ):
-            return CustomResponse(
-                message="Only the event organizer can update registrations.",
-                status_code=status.HTTP_403_FORBIDDEN,
+            # Only organization users can update registration status
+            user = request.user
+            if not (
+                hasattr(user, "organizer_profile")
+                and user.organizer_profile
+                and instance.event.created_by == user.organizer_profile
+            ):
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only the event organizer can update registrations.",
+                            "ar": "يمكن فقط لمنظم الحدث تحديث التسجيلات.",
+                        }
+                    }
+                )
+
+            # Handle field name mappings for backwards compatibility
+            if "status" in request.data and "registration_status" not in request.data:
+                request.data["registration_status"] = request.data.pop("status")
+
+            serializer = self.get_serializer(
+                instance, data=request.data, partial=True, context={"request": request}
             )
+            serializer.is_valid(raise_exception=True)
+            registration = serializer.save()  # noqa
 
-        # Handle field name mappings for backwards compatibility
-        if "status" in request.data and "registration_status" not in request.data:
-            request.data["registration_status"] = request.data.pop("status")
-
-        serializer = self.get_serializer(
-            instance, data=request.data, partial=True, context={"request": request}
-        )
-        serializer.is_valid(raise_exception=True)
-        registration = serializer.save()  # noqa
-
-        return CustomResponse(
-            data=serializer.data,
-            message="Registration updated successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Registration updated successfully.",
+                message_ar="تم تحديث التسجيل بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
+        try:
+            instance = self.get_object()
 
-        # Check if user has permission to delete
-        user = request.user
-        is_organizer = (
-            hasattr(user, "organizer_profile")
-            and user.organizer_profile
-            and instance.event.created_by == user.organizer_profile
-        )
-        is_owner = instance.user == user
-
-        if not (is_organizer or is_owner):
-            return CustomResponse(
-                message="You don't have permission to cancel this registration.",
-                status_code=status.HTTP_403_FORBIDDEN,
+            # Check if user has permission to delete
+            user = request.user
+            is_organizer = (
+                hasattr(user, "organizer_profile")
+                and user.organizer_profile
+                and instance.event.created_by == user.organizer_profile
             )
+            is_owner = instance.user == user
 
-        # Soft delete instead of hard delete
-        instance.is_deleted = True
-        instance.save()
+            if not (is_organizer or is_owner):
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "You don't have permission to cancel this registration.",
+                            "ar": "ليس لديك إذن لإلغاء هذا التسجيل.",
+                        }
+                    }
+                )
 
-        return CustomResponse(
-            message="Registration cancelled successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            # Soft delete instead of hard delete
+            instance.is_deleted = True
+            instance.save()
+
+            return CustomResponse(
+                data=None,
+                message_en="Registration cancelled successfully.",
+                message_ar="تم إلغاء التسجيل بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def list(self, request, *args, **kwargs):
-        queryset = self.filter_queryset(self.get_queryset())
+        try:
+            queryset = self.filter_queryset(self.get_queryset())
 
-        # Check for download flag
-        download = request.query_params.get("download", "false").lower() == "true"
+            # Check for download flag
+            download = request.query_params.get("download", "false").lower() == "true"
 
-        # Filter by event if provided
-        event_id = request.query_params.get("event")
-        if event_id:
-            queryset = queryset.filter(event_id=event_id)
+            # Filter by event if provided
+            event_id = request.query_params.get("event")
+            if event_id:
+                queryset = queryset.filter(event_id=event_id)
 
-        # Filter by registration status if provided
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(registration_status=status_param)
+            # Filter by registration status if provided
+            status_param = request.query_params.get("status")
+            if status_param:
+                queryset = queryset.filter(registration_status=status_param)
 
-        # Filter by payment status if provided
-        payment_status = request.query_params.get("payment_status")
-        if payment_status:
-            queryset = queryset.filter(payment_status=payment_status)
+            # Filter by payment status if provided
+            payment_status = request.query_params.get("payment_status")
+            if payment_status:
+                queryset = queryset.filter(payment_status=payment_status)
 
-        # Filter by attendance status if provided
-        attendance = request.query_params.get("is_attended")
-        if attendance is not None:
-            is_attended = attendance.lower() == "true"
-            queryset = queryset.filter(is_attended=is_attended)
+            # Filter by attendance status if provided
+            attendance = request.query_params.get("is_attended")
+            if attendance is not None:
+                is_attended = attendance.lower() == "true"
+                queryset = queryset.filter(is_attended=is_attended)
 
-        # Search functionality
-        search_query = request.query_params.get("search")
-        if search_query:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search_query)
-                | Q(user__last_name__icontains=search_query)
-                | Q(user__email__icontains=search_query)
-                | Q(user__phone_number__icontains=search_query)
-            )
-
-        # Sorting functionality
-        sort_by = request.query_params.get("sort_by", "registration_date")
-        sort_order = request.query_params.get("sort_order", "desc")
-
-        # Define allowed sort fields
-        allowed_sort_fields = {
-            "registration_date": "registration_date",
-            "name": "user__first_name",
-            "email": "user__email",
-            "status": "registration_status",
-            "attendance": "is_attended",
-            "payment": "payment_status",
-        }
-
-        # Get the actual field to sort by
-        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
-
-        # Apply sorting
-        if sort_order.lower() == "asc":
-            queryset = queryset.order_by(sort_field)
-        else:
-            queryset = queryset.order_by(f"-{sort_field}")
-
-        # Handle download request
-        if download:
-            if not event_id:
-                return CustomResponse(
-                    message="Event ID is required to download registrations.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
+            # Search functionality
+            search_query = request.query_params.get("search")
+            if search_query:
+                queryset = queryset.filter(
+                    Q(user__first_name__icontains=search_query)
+                    | Q(user__last_name__icontains=search_query)
+                    | Q(user__email__icontains=search_query)
+                    | Q(user__phone_number__icontains=search_query)
                 )
 
-            if not queryset.exists():
-                return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+            # Sorting functionality
+            sort_by = request.query_params.get("sort_by", "registration_date")
+            sort_order = request.query_params.get("sort_order", "desc")
 
-            try:
+            # Define allowed sort fields
+            allowed_sort_fields = {
+                "registration_date": "registration_date",
+                "name": "user__first_name",
+                "email": "user__email",
+                "status": "registration_status",
+                "attendance": "is_attended",
+                "payment": "payment_status",
+            }
+
+            # Get the actual field to sort by
+            sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+            # Apply sorting
+            if sort_order.lower() == "asc":
+                queryset = queryset.order_by(sort_field)
+            else:
+                queryset = queryset.order_by(f"-{sort_field}")
+
+            # Handle download request
+            if download:
+                if not event_id:
+                    raise ValidationError(
+                        {
+                            "event_id": {
+                                "en": "Event ID is required to download registrations.",
+                                "ar": "معرف الحدث مطلوب لتنزيل التسجيلات.",
+                            }
+                        }
+                    )
+
+                if not queryset.exists():
+                    raise ValidationError(
+                        {
+                            "registrations": {
+                                "en": "No registrations found to generate an Excel file.",
+                                "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
+                            }
+                        }
+                    )
+
                 # Validate ownership
                 first_registration = queryset.first()
                 if not hasattr(first_registration.event, "created_by"):
-                    return CustomResponse(
-                        message="Unable to verify event ownership due to an internal error.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    raise ValidationError(
+                        {
+                            "event": {
+                                "en": "Unable to verify event ownership due to an internal error.",
+                                "ar": "تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
+                            }
+                        }
                     )
 
                 user = request.user
@@ -670,9 +850,13 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     and user.organizer_profile
                     and first_registration.event.created_by == user.organizer_profile
                 ):
-                    return CustomResponse(
-                        message="You do not have permission to download registrations for this event.",
-                        status_code=status.HTTP_403_FORBIDDEN,
+                    raise ValidationError(
+                        {
+                            "permission": {
+                                "en": "You do not have permission to download registrations for this event.",
+                                "ar": "ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
+                            }
+                        }
                     )
 
                 # Generate Excel file
@@ -717,162 +901,193 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
                 return JsonResponse({"downloadUrl": download_url})
 
-            except Exception as e:
-                return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
+            # Default list response with pagination
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
 
-        # Default list response with pagination
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
-
-        serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message="Registrations retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            serializer = self.get_serializer(queryset, many=True)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Registrations retrieved successfully.",
+                message_ar="تم استرداد التسجيلات بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     @action(detail=False, methods=["get"], url_path="my-registrations")
     def my_registrations(self, request):
         """Get all registrations for the current user"""
-        queryset = EventRegistration.objects.filter(
-            user=request.user, is_deleted=False
-        ).select_related("event")
+        try:
+            queryset = EventRegistration.objects.filter(
+                user=request.user, is_deleted=False
+            ).select_related("event")
 
-        # Filter by status if provided
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(registration_status=status_param)
+            # Filter by status if provided
+            status_param = request.query_params.get("status")
+            if status_param:
+                queryset = queryset.filter(registration_status=status_param)
 
-        # Filter by upcoming/past events
-        time_filter = request.query_params.get("time")
-        today = timezone.now().date()
-        if time_filter == "upcoming":
-            queryset = queryset.filter(event__start_date__gte=today)
-        elif time_filter == "past":
-            queryset = queryset.filter(event__end_date__lt=today)
+            # Filter by upcoming/past events
+            time_filter = request.query_params.get("time")
+            today = timezone.now().date()
+            if time_filter == "upcoming":
+                queryset = queryset.filter(event__start_date__gte=today)
+            elif time_filter == "past":
+                queryset = queryset.filter(event__end_date__lt=today)
 
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
 
-        serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message="Your registrations retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            serializer = self.get_serializer(queryset, many=True)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Your registrations retrieved successfully.",
+                message_ar="تم استرداد تسجيلاتك بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     @action(detail=True, methods=["get"], url_path="registrations")
     def event_registrations(self, request, pk=None):
         """
         Get all registrations for a specific event with search, filtering, and sorting.
         """
-        # Check for download flag
-        download = request.query_params.get("download", "false").lower() == "true"
-
-        # Check if the event exists and if the user has permission to view it
         try:
-            event = Event.objects.get(id=pk, is_deleted=False)
-        except Event.DoesNotExist:
-            return CustomResponse(
-                message=f"Event with ID {pk} does not exist.",
-                status_code=status.HTTP_404_NOT_FOUND,
+            # Check for download flag
+            download = request.query_params.get("download", "false").lower() == "true"
+
+            # Check if the event exists and if the user has permission to view it
+            event = get_object_or_404(Event, id=pk, is_deleted=False)
+
+            # Check permission to access registrations
+            user = request.user
+            is_organizer = (
+                hasattr(user, "organizer_profile")
+                and user.organizer_profile
+                and event.created_by == user.organizer_profile
             )
 
-        # Check permission to access registrations
-        user = request.user
-        is_organizer = (
-            hasattr(user, "organizer_profile")
-            and user.organizer_profile
-            and event.created_by == user.organizer_profile
-        )
-
-        if not is_organizer:
-            return CustomResponse(
-                message="Only the event organizer can view all registrations.",
-                status_code=status.HTTP_403_FORBIDDEN,
-            )
-
-        # Get registrations for this event
-        queryset = EventRegistration.objects.filter(
-            event_id=pk, is_deleted=False
-        ).select_related("user", "event")
-
-        # Apply search, filtering, and sorting
-
-        # Filter by registration status if provided
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(registration_status=status_param)
-
-        # Filter by payment status if provided
-        payment_status = request.query_params.get("payment_status")
-        if payment_status:
-            queryset = queryset.filter(payment_status=payment_status)
-
-        # Filter by attendance status if provided
-        attendance = request.query_params.get("is_attended")
-        if attendance is not None:
-            is_attended = attendance.lower() == "true"
-            queryset = queryset.filter(is_attended=is_attended)
-
-        # Search functionality - exact filtering on name
-        search_query = request.query_params.get("search")
-        if search_query:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search_query)
-                | Q(user__last_name__icontains=search_query)
-            )
-
-        # Sorting functionality
-        sort_by = request.query_params.get("sort_by", "registration_date")
-        sort_order = request.query_params.get("sort_order", "desc")
-
-        # Define allowed sort fields
-        allowed_sort_fields = {
-            "registration_date": "registration_date",
-            "name": "user__first_name",
-            "email": "user__email",
-            "status": "registration_status",
-            "attendance": "is_attended",
-            "payment": "payment_status",
-        }
-
-        # Get the actual field to sort by
-        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
-
-        # Apply sorting
-        if sort_order.lower() == "asc":
-            queryset = queryset.order_by(sort_field)
-        else:
-            queryset = queryset.order_by(f"-{sort_field}")
-
-        # Calculate statistics
-        total_registrations = queryset.count()
-        pending = queryset.filter(registration_status="pending").count()
-        approved = queryset.filter(registration_status="approved").count()
-        rejected = queryset.filter(registration_status="rejected").count()
-        attended = queryset.filter(is_attended=True).count()
-
-        # Calculate available slots
-        total_slots = event.participants_needed
-        slots_available = max(0, total_slots - total_registrations)
-
-        # Handle download request
-        if download:
-            if not queryset.exists():
-                return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
+            if not is_organizer:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only the event organizer can view all registrations.",
+                            "ar": "يمكن فقط لمنظم الحدث عرض جميع التسجيلات.",
+                        }
+                    }
                 )
 
-            try:
+            # Get registrations for this event
+            queryset = EventRegistration.objects.filter(
+                event_id=pk, is_deleted=False
+            ).select_related("user", "event")
+
+            # Apply search, filtering, and sorting
+
+            # Filter by registration status if provided
+            status_param = request.query_params.get("status")
+            if status_param:
+                queryset = queryset.filter(registration_status=status_param)
+
+            # Filter by payment status if provided
+            payment_status = request.query_params.get("payment_status")
+            if payment_status:
+                queryset = queryset.filter(payment_status=payment_status)
+
+            # Filter by attendance status if provided
+            attendance = request.query_params.get("is_attended")
+            if attendance is not None:
+                is_attended = attendance.lower() == "true"
+                queryset = queryset.filter(is_attended=is_attended)
+
+            # Search functionality - exact filtering on name
+            search_query = request.query_params.get("search")
+            if search_query:
+                queryset = queryset.filter(
+                    Q(user__first_name__icontains=search_query)
+                    | Q(user__last_name__icontains=search_query)
+                )
+
+            # Sorting functionality
+            sort_by = request.query_params.get("sort_by", "registration_date")
+            sort_order = request.query_params.get("sort_order", "desc")
+
+            # Define allowed sort fields
+            allowed_sort_fields = {
+                "registration_date": "registration_date",
+                "name": "user__first_name",
+                "email": "user__email",
+                "status": "registration_status",
+                "attendance": "is_attended",
+                "payment": "payment_status",
+            }
+
+            # Get the actual field to sort by
+            sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+
+            # Apply sorting
+            if sort_order.lower() == "asc":
+                queryset = queryset.order_by(sort_field)
+            else:
+                queryset = queryset.order_by(f"-{sort_field}")
+
+            # Calculate statistics
+            total_registrations = queryset.count()
+            pending = queryset.filter(registration_status="pending").count()
+            approved = queryset.filter(registration_status="approved").count()
+            rejected = queryset.filter(registration_status="rejected").count()
+            attended = queryset.filter(is_attended=True).count()
+
+            # Calculate available slots
+            total_slots = event.participants_needed
+            slots_available = max(0, total_slots - total_registrations)
+
+            # Handle download request
+            if download:
+                if not queryset.exists():
+                    raise ValidationError(
+                        {
+                            "registrations": {
+                                "en": "No registrations found to generate an Excel file.",
+                                "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
+                            }
+                        }
+                    )
+
                 # Generate Excel file
                 workbook = openpyxl.Workbook()
                 worksheet = workbook.active
@@ -915,16 +1130,24 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
                 return JsonResponse({"downloadUrl": download_url})
 
-            except Exception as e:
-                return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
+            # Paginate results
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                response_data = {
+                    "registrations": serializer.data,
+                    "stats": {
+                        "total": total_registrations,
+                        "pending": pending,
+                        "approved": approved,
+                        "rejected": rejected,
+                        "attended": attended,
+                        "slots_available": slots_available,
+                    },
+                }
+                return self.get_paginated_response(response_data)
 
-        # Paginate results
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
+            serializer = self.get_serializer(queryset, many=True)
             response_data = {
                 "registrations": serializer.data,
                 "stats": {
@@ -936,26 +1159,29 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     "slots_available": slots_available,
                 },
             }
-            return self.get_paginated_response(response_data)
 
-        serializer = self.get_serializer(queryset, many=True)
-        response_data = {
-            "registrations": serializer.data,
-            "stats": {
-                "total": total_registrations,
-                "pending": pending,
-                "approved": approved,
-                "rejected": rejected,
-                "attended": attended,
-                "slots_available": slots_available,
-            },
-        }
-
-        return CustomResponse(
-            data=response_data,
-            message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            return CustomResponse(
+                data=response_data,
+                message_en=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+                message_ar=f"تم استرداد تسجيلات الحدث {event.title_en or event.title_ar} بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def get_paginated_response(self, data):
         """
@@ -973,70 +1199,72 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         Get all registrations for a specific event by direct event ID.
         Supports optional search and filtering.
         """
-        # Check for download flag
-        download = request.query_params.get("download", "false").lower() == "true"
-
-        # Check if the event exists and if the user has permission to view it
         try:
-            event = Event.objects.get(id=event_id, is_deleted=False)
-        except Event.DoesNotExist:
-            return CustomResponse(
-                message=f"Event with ID {event_id} does not exist.",
-                status_code=status.HTTP_404_NOT_FOUND,
+            # Check for download flag
+            download = request.query_params.get("download", "false").lower() == "true"
+
+            # Check if the event exists and if the user has permission to view it
+            event = get_object_or_404(Event, id=event_id, is_deleted=False)
+
+            # Check permission to access registrations
+            user = request.user
+            is_organizer = (
+                hasattr(user, "organizer_profile")
+                and user.organizer_profile
+                and event.created_by == user.organizer_profile
             )
 
-        # Check permission to access registrations
-        user = request.user
-        is_organizer = (
-            hasattr(user, "organizer_profile")
-            and user.organizer_profile
-            and event.created_by == user.organizer_profile
-        )
-
-        if not is_organizer:
-            return CustomResponse(
-                message="Only the event organizer can view all registrations.",
-                status_code=status.HTTP_403_FORBIDDEN,
-            )
-
-        # Get all registrations for this event
-        queryset = EventRegistration.objects.filter(
-            event_id=event_id, is_deleted=False
-        ).select_related("user", "event")
-
-        # Apply search on user name only if search parameter is provided
-        search_query = request.query_params.get("search")
-        if search_query:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search_query)
-                | Q(user__last_name__icontains=search_query)
-            )
-
-        # Filter by registration status if provided
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(registration_status=status_param)
-
-        # Filter by payment status if provided
-        payment_status = request.query_params.get("payment_status")
-        if payment_status:
-            queryset = queryset.filter(payment_status=payment_status)
-
-        # Filter by attendance status if provided
-        attendance = request.query_params.get("is_attended")
-        if attendance is not None:
-            is_attended = attendance.lower() == "true"
-            queryset = queryset.filter(is_attended=is_attended)
-
-        # Handle download request
-        if download:
-            if not queryset.exists():
-                return CustomResponse(
-                    message="No registrations found to generate an Excel file.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
+            if not is_organizer:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only the event organizer can view all registrations.",
+                            "ar": "يمكن فقط لمنظم الحدث عرض جميع التسجيلات.",
+                        }
+                    }
                 )
 
-            try:
+            # Get all registrations for this event
+            queryset = EventRegistration.objects.filter(
+                event_id=event_id, is_deleted=False
+            ).select_related("user", "event")
+
+            # Apply search on user name only if search parameter is provided
+            search_query = request.query_params.get("search")
+            if search_query:
+                queryset = queryset.filter(
+                    Q(user__first_name__icontains=search_query)
+                    | Q(user__last_name__icontains=search_query)
+                )
+
+            # Filter by registration status if provided
+            status_param = request.query_params.get("status")
+            if status_param:
+                queryset = queryset.filter(registration_status=status_param)
+
+            # Filter by payment status if provided
+            payment_status = request.query_params.get("payment_status")
+            if payment_status:
+                queryset = queryset.filter(payment_status=payment_status)
+
+            # Filter by attendance status if provided
+            attendance = request.query_params.get("is_attended")
+            if attendance is not None:
+                is_attended = attendance.lower() == "true"
+                queryset = queryset.filter(is_attended=is_attended)
+
+            # Handle download request
+            if download:
+                if not queryset.exists():
+                    raise ValidationError(
+                        {
+                            "registrations": {
+                                "en": "No registrations found to generate an Excel file.",
+                                "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
+                            }
+                        }
+                    )
+
                 # Generate Excel file
                 workbook = openpyxl.Workbook()
                 worksheet = workbook.active
@@ -1079,53 +1307,61 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
                 return JsonResponse({"downloadUrl": download_url})
 
-            except Exception as e:
-                return CustomResponse(
-                    message=f"Failed to generate Excel file: {str(e)}",
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
+            # Calculate statistics - get stats for all registrations for this event
+            all_registrations = EventRegistration.objects.filter(
+                event_id=event_id, is_deleted=False
+            )
+            total_registrations = all_registrations.count()
+            pending = all_registrations.filter(registration_status="pending").count()
+            approved = all_registrations.filter(registration_status="approved").count()
+            rejected = all_registrations.filter(registration_status="rejected").count()
+            attended = all_registrations.filter(is_attended=True).count()
 
-        # Calculate statistics - get stats for all registrations for this event
-        all_registrations = EventRegistration.objects.filter(
-            event_id=event_id, is_deleted=False
-        )
-        total_registrations = all_registrations.count()
-        pending = all_registrations.filter(registration_status="pending").count()
-        approved = all_registrations.filter(registration_status="approved").count()
-        rejected = all_registrations.filter(registration_status="rejected").count()
-        attended = all_registrations.filter(is_attended=True).count()
+            # Calculate available slots
+            total_slots = event.participants_needed
+            slots_available = max(0, total_slots - total_registrations)
 
-        # Calculate available slots
-        total_slots = event.participants_needed
-        slots_available = max(0, total_slots - total_registrations)
+            # Apply sorting
+            sort_by = request.query_params.get("sort_by", "registration_date")
+            sort_order = request.query_params.get("sort_order", "desc")
 
-        # Apply sorting
-        sort_by = request.query_params.get("sort_by", "registration_date")
-        sort_order = request.query_params.get("sort_order", "desc")
+            # Define allowed sort fields
+            allowed_sort_fields = {
+                "registration_date": "registration_date",
+                "name": "user__first_name",
+                "email": "user__email",
+                "status": "registration_status",
+                "attendance": "is_attended",
+                "payment": "payment_status",
+            }
 
-        # Define allowed sort fields
-        allowed_sort_fields = {
-            "registration_date": "registration_date",
-            "name": "user__first_name",
-            "email": "user__email",
-            "status": "registration_status",
-            "attendance": "is_attended",
-            "payment": "payment_status",
-        }
+            # Get the actual field to sort by
+            sort_field = allowed_sort_fields.get(sort_by, "registration_date")
 
-        # Get the actual field to sort by
-        sort_field = allowed_sort_fields.get(sort_by, "registration_date")
+            # Apply sorting
+            if sort_order.lower() == "asc":
+                queryset = queryset.order_by(sort_field)
+            else:
+                queryset = queryset.order_by(f"-{sort_field}")
 
-        # Apply sorting
-        if sort_order.lower() == "asc":
-            queryset = queryset.order_by(sort_field)
-        else:
-            queryset = queryset.order_by(f"-{sort_field}")
+            # Paginate results
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                response_data = {
+                    "registrations": serializer.data,
+                    "stats": {
+                        "total": total_registrations,
+                        "pending": pending,
+                        "approved": approved,
+                        "rejected": rejected,
+                        "attended": attended,
+                        "slots_available": slots_available,
+                    },
+                }
+                return self.get_paginated_response(response_data)
 
-        # Paginate results
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
+            serializer = self.get_serializer(queryset, many=True)
             response_data = {
                 "registrations": serializer.data,
                 "stats": {
@@ -1137,38 +1373,59 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     "slots_available": slots_available,
                 },
             }
-            return self.get_paginated_response(response_data)
 
-        serializer = self.get_serializer(queryset, many=True)
-        response_data = {
-            "registrations": serializer.data,
-            "stats": {
-                "total": total_registrations,
-                "pending": pending,
-                "approved": approved,
-                "rejected": rejected,
-                "attended": attended,
-                "slots_available": slots_available,
-            },
-        }
-
-        return CustomResponse(
-            data=response_data,
-            message=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+            return CustomResponse(
+                data=response_data,
+                message_en=f"Registrations for event {event.title_en or event.title_ar} retrieved successfully.",
+                message_ar=f"تم استرداد تسجيلات الحدث {event.title_en or event.title_ar} بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
     def retrieve(self, request, *args, **kwargs):
         """
         Retrieve a single event registration.
         """
-        instance = self.get_object()
-        serializer = self.get_serializer(instance)
-        return CustomResponse(
-            data=serializer.data,
-            message="Registration retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-        )
+        try:
+            instance = self.get_object()
+            serializer = self.get_serializer(instance)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Registration retrieved successfully.",
+                message_ar="تم استرداد التسجيل بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
 
 class EventFeedbackViewSet(viewsets.ModelViewSet):

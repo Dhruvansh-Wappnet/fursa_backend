@@ -64,14 +64,20 @@ class SponsorViewSet(viewsets.ModelViewSet):
             return self.get_paginated_response(serializer.data)
 
         serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(data=serializer.data, message="Sponsors retrieved successfully")
+        return CustomResponse(
+            data=serializer.data,
+            message_en="Sponsors retrieved successfully",
+            message_ar="تم استرداد الرعاة بنجاح",
+        )
 
     def retrieve(self, request, *args, **kwargs):
         """Retrieve a single sponsor."""
         instance = self.get_object()
         serializer = self.get_serializer(instance)
         return CustomResponse(
-            data=serializer.data, message="Sponsor details retrieved successfully"
+            data=serializer.data,
+            message_en="Sponsor details retrieved successfully",
+            message_ar="تم استرداد تفاصيل الراعي بنجاح",
         )
 
     def create(self, request, *args, **kwargs):
@@ -81,7 +87,10 @@ class SponsorViewSet(viewsets.ModelViewSet):
         self.perform_create(serializer)
 
         return CustomResponse(
-            data=serializer.data, message="Sponsor created successfully", status_code=201
+            data=serializer.data,
+            message_en="Sponsor created successfully",
+            message_ar="تم إنشاء الراعي بنجاح",
+            status_code=201,
         )
 
     def update(self, request, *args, **kwargs):
@@ -92,7 +101,11 @@ class SponsorViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
 
-        return CustomResponse(data=serializer.data, message="Sponsor updated successfully")
+        return CustomResponse(
+            data=serializer.data,
+            message_en="Sponsor updated successfully",
+            message_ar="تم تحديث الراعي بنجاح",
+        )
 
     def perform_update(self, serializer):
         """Handles document uploads while updating a sponsor."""
@@ -113,5 +126,8 @@ class SponsorViewSet(viewsets.ModelViewSet):
         instance.deleted_at = now()
         instance.save(update_fields=["is_deleted", "deleted_at"])
         return CustomResponse(
-            data=None, message="Sponsor soft deleted successfully", status_code=204
+            data=None,
+            message_en="Sponsor soft deleted successfully",
+            message_ar="تم حذف الراعي بنجاح (حذف ناعم)",
+            status_code=204,
         )

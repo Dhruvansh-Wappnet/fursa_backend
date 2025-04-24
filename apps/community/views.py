@@ -58,25 +58,31 @@ def create_notifications_for_mentions(text_en, text_ar, creator, related_obj=Non
         text_source = text_ar
         target_lang = "en"
     else:
-        # If both are provided, default to English as primary (adjust as needed)
-        primary_language = LanguageChoices.ENGLISH
-        text_source = text_en or text_ar
-        target_lang = "ar" if primary_language == LanguageChoices.ENGLISH else "en"
+        raise ValidationError(
+            {
+                "mention": {
+                    "en": "Both English and Arabic texts cannot be empty.",
+                    "ar": "لا يمكن أن تكون النصوص الإنجليزية والعربية فارغة.",
+                }
+            }
+        )
 
     # Base title and message in the primary language
     if isinstance(related_obj, Post):
-        title_source = f"You were mentioned in a post by {creator.username}"
-        message_source = (
-            f"{creator.username} mentioned you in their post: '{text_source[:50]}...'"
-        )
+        title_source = "You were mentioned in a post"
+        message_source = f"{creator.username} mentioned you in a post: {text_source}"
     elif isinstance(related_obj, Reply):
-        title_source = f"You were mentioned in a reply by {creator.username}"
-        message_source = (
-            f"{creator.username} mentioned you in a reply: '{text_source[:50]}...'"
-        )
+        title_source = "You were mentioned in a reply"
+        message_source = f"{creator.username} mentioned you in a reply: {text_source}"
     else:
-        title_source = f"You were mentioned by {creator.username}"
-        message_source = f"{creator.username} mentioned you: '{text_source[:50]}...'"
+        raise ValidationError(
+            {
+                "mention": {
+                    "en": "Invalid related object for mention notification.",
+                    "ar": "كائن مرتبط غير صالح لإشعار الإشارة.",
+                }
+            }
+        )
 
     # Translate to the target language
     title_target = translator.translate(
@@ -105,11 +111,10 @@ def create_notifications_for_mentions(text_en, text_ar, creator, related_obj=Non
     notified_users = []
     for user_data in mentioned_users:
         user = User.objects.get(id=user_data["id"])
-        if user != creator:  # Avoid notifying the creator
-            UserNotification.objects.create(user=user, notification=notification)
-            notified_users.append({"id": user_data["id"], "username": user_data["username"]})
+        UserNotification.objects.create(notification=notification, user=user)
+        notified_users.append(user)
 
-    return notified_users  # Optional: return for use in viewsets
+    return notified_users
 
 
 class MentionSuggestionsViewSet(viewsets.ViewSet):
@@ -131,7 +136,8 @@ class MentionSuggestionsViewSet(viewsets.ViewSet):
             return self.get_paginated_response(paginated_suggestions)
         return CustomResponse(
             data=suggestions,
-            message="User suggestions retrieved successfully",
+            message_en="User suggestions retrieved successfully.",
+            message_ar="تم استرجاع اقتراحات المستخدمين بنجاح.",
             status_code=200,
         )
 
@@ -180,7 +186,10 @@ class PostViewSet(viewsets.ModelViewSet):
         response_data = serializer.data  # Already serialized
         response_data["mentioned_users"] = mentioned_users
         return CustomResponse(
-            data=response_data, message="Post created successfully", status_code=201
+            data=response_data,
+            message_en="Post created successfully.",
+            message_ar="تم إنشاء المنشور بنجاح.",
+            status_code=201,
         )
 
     def list(self, request, *args, **kwargs):
@@ -207,7 +216,10 @@ class PostViewSet(viewsets.ModelViewSet):
                 reply = Reply.objects.get(id=reply_data["id"])
                 add_mentioned_users_to_replies(reply_data, reply)
         return CustomResponse(
-            data=response_data, message="Posts retrieved successfully", status_code=200
+            data=response_data,
+            message_en="Posts retrieved successfully.",
+            message_ar="تم استرجاع المنشورات بنجاح.",
+            status_code=200,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -230,11 +242,20 @@ class PostViewSet(viewsets.ModelViewSet):
                 add_mentioned_users_to_replies(reply_data, reply)
             return self.get_paginated_response([paginated_response])
         return CustomResponse(
-            data=response_data, message="Post retrieved successfully", status_code=200
+            data=response_data,
+            message_en="Post retrieved successfully.",
+            message_ar="تم استرجاع المنشور بنجاح.",
+            status_code=200,
         )
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        if instance.created_by != request.user:
+            return CustomResponse(
+                message_en="You do not have permission to delete this post.",
+                message_ar="ليس لديك إذن لحذف هذا المنشور.",
+                status_code=403,
+            )
         instance.is_deleted = True
         instance.save()
 
@@ -250,7 +271,9 @@ class PostViewSet(viewsets.ModelViewSet):
         )
         soft_delete_replies(top_level_replies)
         return CustomResponse(
-            message="Post and all its replies deleted successfully", status_code=204
+            message_en="Post deleted successfully.",
+            message_ar="تم حذف المنشور بنجاح.",
+            status_code=204,
         )
 
 
@@ -288,10 +311,22 @@ class ReplyViewSet(viewsets.ModelViewSet):
                 parent_reply = Reply.objects.get(id=parent_id, is_deleted=False)
                 if parent_reply.post_id != int(post_id):
                     raise ValidationError(
-                        "Nested reply must belong to the same post as its parent."
+                        {
+                            "reply": {
+                                "en": "Nested reply must belong to the same post as its parent.",
+                                "ar": "يجب أن ينتمي الرد المتداخل إلى نفس المنشور مثل الأصل.",
+                            }
+                        }
                     )
             except Reply.DoesNotExist:
-                raise NotFound("Parent reply not found or has been deleted")
+                raise NotFound(
+                    {
+                        "reply": {
+                            "en": "Parent reply not found or has been deleted.",
+                            "ar": "الرد الأصلي غير موجود أو تم حذفه.",
+                        }
+                    }
+                )
 
         instance = serializer.save(user=self.request.user)
         mentioned_users = extract_mentions(text_en, text_ar)
@@ -305,7 +340,8 @@ class ReplyViewSet(viewsets.ModelViewSet):
             or request.data.get("images")
         ):
             return CustomResponse(
-                message="Either text or images must be provided",
+                message_en="Either text or images must be provided.",
+                message_ar="يجب توفير النص أو الصور.",
                 status_code=400,
             )
         serializer = self.get_serializer(data=request.data)
@@ -314,7 +350,10 @@ class ReplyViewSet(viewsets.ModelViewSet):
         response_data = serializer.data  # This is already serialized
         response_data["mentioned_users"] = mentioned_users
         return CustomResponse(
-            data=response_data, message="Reply created successfully", status_code=201
+            data=response_data,
+            message_en="Reply created successfully.",
+            message_ar="تم إنشاء الرد بنجاح.",
+            status_code=201,
         )
 
     def list(self, request, *args, **kwargs):
@@ -331,7 +370,10 @@ class ReplyViewSet(viewsets.ModelViewSet):
         for reply_data, reply in zip(response_data, queryset):
             add_mentioned_users_to_replies(reply_data, reply)
         return CustomResponse(
-            data=response_data, message="Replies retrieved successfully", status_code=200
+            data=response_data,
+            message_en="Replies retrieved successfully.",
+            message_ar="تم استرجاع الردود بنجاح.",
+            status_code=200,
         )
 
     def retrieve(self, request, *args, **kwargs):
@@ -346,7 +388,10 @@ class ReplyViewSet(viewsets.ModelViewSet):
             add_mentioned_users_to_replies(paginated_response, instance)
             return self.get_paginated_response([paginated_response])
         return CustomResponse(
-            data=response_data, message="Reply retrieved successfully", status_code=200
+            data=response_data,
+            message_en="Reply retrieved successfully.",
+            message_ar="تم استرجاع الرد بنجاح.",
+            status_code=200,
         )
 
     def update(self, request, *args, **kwargs):
@@ -356,7 +401,8 @@ class ReplyViewSet(viewsets.ModelViewSet):
             and "images" not in request.data
         ):
             return CustomResponse(
-                message="Either text or images must be provided for update",
+                message_en="Either text or images must be provided for update.",
+                message_ar="يجب توفير النص أو الصور للتحديث.",
                 status_code=400,
             )
         instance = self.get_object()
@@ -370,10 +416,20 @@ class ReplyViewSet(viewsets.ModelViewSet):
         for child_data in response_data["child_replies"]:
             child_reply = Reply.objects.get(id=child_data["id"])
             add_mentioned_users_to_replies(child_data, child_reply)
-        return CustomResponse(data=response_data, message="Reply updated successfully")
+        return CustomResponse(
+            data=response_data,
+            message_en="Reply updated successfully.",
+            message_ar="تم تحديث الرد بنجاح.",
+        )
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        if instance.created_by != request.user:
+            return CustomResponse(
+                message_en="You do not have permission to delete this reply.",
+                message_ar="ليس لديك إذن لحذف هذا الرد.",
+                status_code=403,
+            )
         instance.is_deleted = True
         instance.save()
 
@@ -386,7 +442,9 @@ class ReplyViewSet(viewsets.ModelViewSet):
 
         soft_delete_child_replies(instance)
         return CustomResponse(
-            message="Reply and its child replies deleted successfully", status_code=204
+            message_en="Reply deleted successfully.",
+            message_ar="تم حذف الرد بنجاح.",
+            status_code=204,
         )
 
 
@@ -396,7 +454,8 @@ class LikeViewSet(viewsets.ViewSet):
         # Ensure user is authenticated
         if not request.user.is_authenticated:
             return CustomResponse(
-                message="Authentication required to like/dislike",
+                message_en="Authentication required to like/dislike.",
+                message_ar="المصادقة مطلوبة للإعجاب/عدم الإعجاب.",
                 status_code=401,
             )
 
@@ -407,12 +466,14 @@ class LikeViewSet(viewsets.ViewSet):
         # Validation: Ensure exactly one of post_id or reply_id is provided
         if not post_id and not reply_id:
             return CustomResponse(
-                message="Either post_id or reply_id must be provided",
+                message_en="Either post_id or reply_id must be provided.",
+                message_ar="يجب توفير إما post_id أو reply_id.",
                 status_code=400,
             )
         if post_id and reply_id:
             return CustomResponse(
-                message="Only one of post_id or reply_id should be provided",
+                message_en="Only one of post_id or reply_id should be provided.",
+                message_ar="يجب توفير واحد فقط من post_id أو reply_id.",
                 status_code=400,
             )
 
@@ -423,14 +484,22 @@ class LikeViewSet(viewsets.ViewSet):
                 like_kwargs = {"post": target, "reply": None}
                 target_type = "post"
             except Post.DoesNotExist:
-                raise NotFound("Post not found or has been deleted")
+                return CustomResponse(
+                    message_en="Post not found or has been deleted.",
+                    message_ar="المنشور غير موجود أو تم حذفه.",
+                    status_code=404,
+                )
         else:
             try:
                 target = Reply.objects.get(id=reply_id, is_deleted=False)
                 like_kwargs = {"reply": target, "post": None}
                 target_type = "reply"
             except Reply.DoesNotExist:
-                raise NotFound("Reply not found or has been deleted")
+                return CustomResponse(
+                    message_en="Reply not found or has been deleted.",
+                    message_ar="الرد غير موجود أو تم حذفه.",
+                    status_code=404,
+                )
 
         # Perform like toggle in a transaction for atomicity
         with transaction.atomic():
@@ -475,6 +544,7 @@ class LikeViewSet(viewsets.ViewSet):
 
         return CustomResponse(
             data={"likes_count": likes_count, "is_liked": is_liked},
-            message=f"{target_type.capitalize()} {action} successfully",
+            message_en=f"{target_type.capitalize()} {action} successfully.",
+            message_ar=f"تم {action} {target_type} بنجاح.",
             status_code=200,
         )
