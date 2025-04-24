@@ -11,19 +11,23 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
 def get_sponsor_document_path(instance, filename):
+    import uuid
+
     return os.path.join(
         settings.STORAGE_PATH,
         "platform_sponsor_documents",
-        str(instance.partner.id),
+        str(uuid.uuid4()),
         filename,
     )
 
 
 def get_partner_sponsor_logo_path(instance, filename):
+    import uuid
+
     return os.path.join(
         settings.STORAGE_PATH,
         "platform_sponsor_logos",
-        str(instance.id),
+        str(uuid.uuid4()),
         filename,
     )
 
