@@ -18,18 +18,24 @@ from apps.organizationprofile.models import OrganizationProfile
 
 
 def get_opportunity_license_path(instance, filename):
-    return os.path.join(settings.STORAGE_PATH, "license_images", str(instance.id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "license_images", str(uuid.uuid4()), filename)
 
 
 def get_opportunity_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "opportunity_images", str(instance.id), filename
+        settings.STORAGE_PATH, "opportunity_images", str(uuid.uuid4()), filename
     )
 
 
 def get_opportunity_sponsor_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "opportunity_sponsor_images", str(instance.id), filename
+        settings.STORAGE_PATH, "opportunity_sponsor_images", str(uuid.uuid4()), filename
     )
 
 

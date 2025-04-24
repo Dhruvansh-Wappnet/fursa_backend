@@ -661,12 +661,11 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
-                message_en="Role soft deleted successfully",
-                message_ar="تم حذف الدور بنجاح (حذف ناعم)",
+                message_en="Role deleted successfully",
+                message_ar="تم حذف الدور بنجاح",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except Exception as e:
@@ -1487,15 +1486,12 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 message_en="You can only delete teams for opportunities you created.",
                 message_ar="يمكنك فقط حذف الفرق للفرص التي أنشأتها.",
             )
-
         try:
-            # Soft delete
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
-                message_en="Team soft deleted successfully",
-                message_ar="تم حذف الفريق بنجاح (حذف ناعم)",
+                message_en="Team deleted successfully",
+                message_ar="تم حذف الفريق بنجاح",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except Exception as e:
@@ -2021,9 +2017,7 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                             "ar": "يمكن فقط لمنشئ الفرصة حذف الفترات الزمنية.",
                         }
                     }
-                )
-
-            # Check if the time slot has any registrations
+                )  # Check if the time slot has any registrations
             if LearnServeOpportunityAssignment.objects.filter(
                 time_slot=instance, is_deleted=False
             ).exists():
@@ -2034,9 +2028,8 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
                 data=None,
                 message_en="Time slot deleted successfully",
