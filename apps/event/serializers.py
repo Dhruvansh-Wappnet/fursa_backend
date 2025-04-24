@@ -14,9 +14,10 @@ from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
-from apps.authentication.serializers import UserSerializer as CustomUserSerializer
+from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.serializers import CustomUserSerializer
 from apps.organizationprofile.models import OrganizationProfile
 
 
@@ -96,9 +97,11 @@ class EventSerializer(serializers.ModelSerializer):
     event_images = EventImageSerializer(many=True, read_only=True)
     event_sponsor_images = EventSponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
-    created_by = serializers.PrimaryKeyRelatedField(
-        queryset=OrganizationProfile.objects.all(), required=False  # Set by view
-    )
+    # created_by = serializers.PrimaryKeyRelatedField(
+    #     queryset=OrganizationProfile.objects.all(), required=False
+    # )
+    created_by = CustomUserSerializer(source="created_by.user", read_only=True, required=False)
+    event_type_display = serializers.SerializerMethodField(read_only=True)
     license_image = serializers.ImageField(allow_null=True, required=False)
     interest_names = serializers.ListField(
         child=serializers.CharField(), write_only=True, required=False
@@ -107,6 +110,7 @@ class EventSerializer(serializers.ModelSerializer):
     location_ar = serializers.CharField(read_only=True)
     is_registered = serializers.SerializerMethodField(read_only=True)
     is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
+    is_creator = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -138,6 +142,8 @@ class EventSerializer(serializers.ModelSerializer):
             "event_sponsor_images",
             "is_registered",
             "is_saved_to_calendar",
+            "is_creator",
+            "event_type_display",
         ]
 
     def validate(self, data):
@@ -312,6 +318,17 @@ class EventSerializer(serializers.ModelSerializer):
 
         instance.refresh_from_db()
         return instance
+
+    def get_event_type_display(self, obj):
+        return MasterChoiceSerializer(obj.event_type).data if obj.event_type else None
+
+    def get_is_creator(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user is the creator of the event
+        return obj.created_by.user == request.user
 
     def get_is_registered(self, obj):
         request = self.context.get("request")
