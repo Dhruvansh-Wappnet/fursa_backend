@@ -317,7 +317,8 @@ class ManageCalendarItemView(APIView):
         # Validate required fields
         if not item_type or not item_id:
             return CustomResponse(
-                message="Missing required fields: item_type and item_id",
+                message_en="Missing required fields: item_type and item_id",
+                message_ar="الحقول المطلوبة مفقودة: item_type و item_id",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -325,7 +326,8 @@ class ManageCalendarItemView(APIView):
         valid_types = ["volunteer_opportunity", "learn_serve_opportunity", "event"]
         if item_type not in valid_types:
             return CustomResponse(
-                message=f"Invalid item_type. Must be one of: {', '.join(valid_types)}",
+                message_en=f"Invalid item_type. Must be one of: {', '.join(valid_types)}",
+                message_ar=f"نوع العنصر غير صالح. يجب أن يكون واحدًا من: {', '.join(valid_types)}",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -361,7 +363,8 @@ class ManageCalendarItemView(APIView):
 
             return CustomResponse(
                 data=serializer.data,
-                message=f"Item successfully {action} your calendar",
+                message_en=f"Item successfully {action} your calendar",
+                message_ar=f"تم {action} العنصر بنجاح في التقويم الخاص بك",
                 status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
             )
 
@@ -371,12 +374,14 @@ class ManageCalendarItemView(APIView):
             Event.DoesNotExist,
         ):
             return CustomResponse(
-                message=f"Item with id {item_id} not found",
+                message_en=f"Item with id {item_id} not found",
+                message_ar=f"لم يتم العثور على عنصر بالمعرف {item_id}",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
         except Exception as e:
             return CustomResponse(
-                message=f"An error occurred: {str(e)}",
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"detail": str(e)},
             )
@@ -397,7 +402,8 @@ class ManageCalendarItemView(APIView):
         # Validate required fields
         if is_saved is None:
             return CustomResponse(
-                message="Missing required field: is_saved",
+                message_en="Missing required field: is_saved",
+                message_ar="الحقل المطلوب مفقود: is_saved",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -415,18 +421,21 @@ class ManageCalendarItemView(APIView):
 
             return CustomResponse(
                 data=serializer.data,
-                message=f"Item successfully {save_status} your calendar",
+                message_en=f"Item successfully {save_status} your calendar",
+                message_ar=f"تم {save_status} العنصر بنجاح من التقويم الخاص بك",
                 status_code=status.HTTP_200_OK,
             )
 
         except MyCalendar.DoesNotExist:
             return CustomResponse(
-                message=f"Calendar item with id {calendar_id} not found",
+                message_en=f"Calendar item with id {calendar_id} not found",
+                message_ar=f"لم يتم العثور على عنصر التقويم بالمعرف {calendar_id}",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
         except Exception as e:
             return CustomResponse(
-                message=f"An error occurred: {str(e)}",
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"detail": str(e)},
             )
@@ -448,18 +457,21 @@ class ManageCalendarItemView(APIView):
             calendar_item.delete()
 
             return CustomResponse(
-                message="Item successfully removed from your calendar",
+                message_en="Item successfully removed from your calendar",
+                message_ar="تمت إزالة العنصر بنجاح من التقويم الخاص بك",
                 status_code=status.HTTP_200_OK,
             )
 
         except MyCalendar.DoesNotExist:
             return CustomResponse(
-                message=f"Calendar item with id {calendar_id} not found",
+                message_en=f"Calendar item with id {calendar_id} not found",
+                message_ar=f"لم يتم العثور على عنصر التقويم بالمعرف {calendar_id}",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
         except Exception as e:
             return CustomResponse(
-                message=f"An error occurred: {str(e)}",
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"detail": str(e)},
             )
@@ -522,12 +534,14 @@ class UserCalendarItemsView(APIView):
             return CustomResponse(
                 data=serializer.data,
                 meta=paginator.get_meta(),
-                message="Calendar items retrieved successfully",
+                message_en="Calendar items retrieved successfully",
+                message_ar="تم استرجاع عناصر التقويم بنجاح",
                 status_code=status.HTTP_200_OK,
             )
 
         return CustomResponse(
             data=serializer.data,
-            message="Calendar items retrieved successfully",
+            message_en="Calendar items retrieved successfully",
+            message_ar="تم استرجاع عناصر التقويم بنجاح",
             status_code=status.HTTP_200_OK,
         )

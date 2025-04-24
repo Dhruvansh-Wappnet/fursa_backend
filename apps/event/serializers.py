@@ -4,6 +4,7 @@ import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
 from .constants import PaymentStatusChoices
 from .models import Event
@@ -141,62 +142,74 @@ class EventSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, data):
-        if not data.get("title_en") and not data.get("title_ar"):
-            instance = self.instance
-            if instance and not (instance.title_en or instance.title_ar):
-                raise serializers.ValidationError(
-                    {
-                        "title": {
-                            "en": "At least one title (English or Arabic) is required.",
-                            "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+        try:
+            if not data.get("title_en") and not data.get("title_ar"):
+                instance = self.instance
+                if instance and not (instance.title_en or instance.title_ar):
+                    raise serializers.ValidationError(
+                        {
+                            "title": {
+                                "en": "At least one title (English or Arabic) is required.",
+                                "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                            }
                         }
-                    }
-                )
-            if not instance:
+                    )
+                if not instance:
+                    raise serializers.ValidationError(
+                        {
+                            "title": {
+                                "en": "At least one title (English or Arabic) is required.",
+                                "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                            }
+                        }
+                    )
+
+            start_date = data.get("start_date")
+            end_date = data.get("end_date")
+            if start_date and end_date and start_date >= end_date:
                 raise serializers.ValidationError(
                     {
-                        "title": {
-                            "en": "At least one title (English or Arabic) is required.",
-                            "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+                        "end_date": {
+                            "en": "End date must be after start date.",
+                            "ar": "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء.",
                         }
                     }
                 )
 
-        start_date = data.get("start_date")
-        end_date = data.get("end_date")
-        if start_date and end_date and start_date >= end_date:
+            latitude = data.get("latitude")
+            longitude = data.get("longitude")
+            if latitude and longitude:
+                data.update(self.get_location_data(latitude, longitude))
+
+            request = self.context["request"]
+            for key in request.FILES:
+                if key.startswith("event_sponsor_images_"):
+                    idx = key.split("_")[-1]
+                    organization_id = request.POST.get(f"sponsor_images_organization_{idx}")
+                    if organization_id:
+                        try:
+                            OrganizationProfile.objects.get(id=organization_id)
+                        except ObjectDoesNotExist:
+                            raise serializers.ValidationError(
+                                {
+                                    "event_sponsor_images": {
+                                        "en": f"Invalid organization ID: {organization_id}",
+                                        "ar": f"معرف المنظمة غير صالح: {organization_id}",
+                                    }
+                                }
+                            )
+            return data
+        except ValidationError as e:  # noqa
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
             raise serializers.ValidationError(
                 {
-                    "end_date": {
-                        "en": "End date must be after start date.",
-                        "ar": "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء.",
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
                     }
                 }
             )
-
-        latitude = data.get("latitude")
-        longitude = data.get("longitude")
-        if latitude and longitude:
-            data.update(self.get_location_data(latitude, longitude))
-
-        request = self.context["request"]
-        for key in request.FILES:
-            if key.startswith("event_sponsor_images_"):
-                idx = key.split("_")[-1]
-                organization_id = request.POST.get(f"sponsor_images_organization_{idx}")
-                if organization_id:
-                    try:
-                        OrganizationProfile.objects.get(id=organization_id)
-                    except ObjectDoesNotExist:
-                        raise serializers.ValidationError(
-                            {
-                                "event_sponsor_images": {
-                                    "en": f"Invalid organization ID: {organization_id}",
-                                    "ar": f"معرف المنظمة غير صالح: {organization_id}",
-                                }
-                            }
-                        )
-        return data
 
     def get_location_data(self, latitude, longitude):
         try:
@@ -230,101 +243,48 @@ class EventSerializer(serializers.ModelSerializer):
             return {"location_en": None, "location_ar": None}
 
     def create(self, validated_data):
-        interest_names = validated_data.pop("interest_names", [])
-        source_lang = validated_data.get("primary_language", "en")
-        translated_data = translate_event_data(validated_data, source_lang)
+        try:
+            interest_names = validated_data.pop("interest_names", [])
+            source_lang = validated_data.get("primary_language", "en")
+            translated_data = translate_event_data(validated_data, source_lang)
 
-        # Create the event with all validated data, including created_by
-        event = Event.objects.create(**translated_data)
+            # Create the event with all validated data, including created_by
+            event = Event.objects.create(**translated_data)
 
-        # Handle interests from interest_names
-        if interest_names:
-            interests = []
-            input_lang = source_lang
-            for name in interest_names:
-                normalized_name = name.strip().lower()
-                if input_lang == "en":
-                    name_en = normalized_name
-                    name_ar = translate_interest_name(normalized_name, "en", "ar")
-                else:
-                    name_ar = normalized_name
-                    name_en = translate_interest_name(normalized_name, "ar", "en")
-                interest, _ = Interest.objects.get_or_create(
-                    name_en=name_en, defaults={"name_ar": name_ar}
-                )
-                interests.append(interest)
-            event.interests.set(interests)
+            # Handle interests from interest_names
+            if interest_names:
+                interests = []
+                input_lang = source_lang
+                for name in interest_names:
+                    normalized_name = name.strip().lower()
+                    if input_lang == "en":
+                        name_en = normalized_name
+                        name_ar = translate_interest_name(normalized_name, "en", "ar")
+                    else:
+                        name_ar = normalized_name
+                        name_en = translate_interest_name(normalized_name, "ar", "en")
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en, defaults={"name_ar": name_ar}
+                    )
+                    interests.append(interest)
+                event.interests.set(interests)
 
-        # Handle event images and sponsor images
-        request = self.context["request"]
-        for key in request.FILES:
-            if key.startswith("event_images_"):
-                idx = key.split("_")[-1]
-                event_image = EventImage.objects.create(  # noqa
-                    event=event, image=request.FILES[key]
-                )  # noqa
-            elif key.startswith("event_sponsor_images_"):
-                idx = key.split("_")[-1]
-                organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
-                position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                sponsor_image = EventSponsorImage.objects.create(  # noqa
-                    event=event,
-                    image=request.FILES[key],
-                    organization=OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
-                    position=int(position) if position else None,
-                )
-
-        # Refresh the event to include related fields in the response
-        event.refresh_from_db()
-        return event
-
-    def update(self, instance, validated_data):
-        interest_names = validated_data.pop("interest_names", None)
-        source_lang = validated_data.get("primary_language", "en")
-        translated_data = translate_event_data(validated_data, source_lang)
-
-        for attr, value in translated_data.items():
-            setattr(instance, attr, value)
-        instance.save()
-
-        if interest_names is not None:
-            interests = []
-            input_lang = source_lang
-            for name in interest_names:
-                normalized_name = name.strip().lower()
-                if input_lang == "en":
-                    name_en = normalized_name
-                    name_ar = translate_interest_name(normalized_name, "en", "ar")
-                else:
-                    name_ar = normalized_name
-                    name_en = translate_interest_name(normalized_name, "ar", "en")
-                interest, _ = Interest.objects.get_or_create(
-                    name_en=name_en, defaults={"name_ar": name_ar}
-                )
-                interests.append(interest)
-            instance.interests.set(interests)
-
-        request = self.context["request"]
-        if any(key.startswith("event_images_") for key in request.FILES):
-            instance.event_images.all().delete()
+            # Handle event images and sponsor images
+            request = self.context["request"]
             for key in request.FILES:
                 if key.startswith("event_images_"):
                     idx = key.split("_")[-1]
-                    EventImage.objects.create(event=instance, image=request.FILES[key])
-
-        if any(key.startswith("event_sponsor_images_") for key in request.FILES):
-            instance.event_sponsor_images.all().delete()
-            for key in request.FILES:
-                if key.startswith("event_sponsor_images_"):
+                    event_image = EventImage.objects.create(  # noqa
+                        event=event, image=request.FILES[key]
+                    )  # noqa
+                elif key.startswith("event_sponsor_images_"):
                     idx = key.split("_")[-1]
                     organization_id = request.POST.get(
                         f"event_sponsor_images_organization_{idx}"
                     )
                     position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                    EventSponsorImage.objects.create(
-                        event=instance,
+                    sponsor_image = EventSponsorImage.objects.create(  # noqa
+                        event=event,
                         image=request.FILES[key],
                         organization=OrganizationProfile.objects.get(id=organization_id)
                         if organization_id
@@ -332,8 +292,87 @@ class EventSerializer(serializers.ModelSerializer):
                         position=int(position) if position else None,
                     )
 
-        instance.refresh_from_db()
-        return instance
+            # Refresh the event to include related fields in the response
+            event.refresh_from_db()
+            return event
+        except ValidationError as e:  # noqa
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+    def update(self, instance, validated_data):
+        try:
+            interest_names = validated_data.pop("interest_names", None)
+            source_lang = validated_data.get("primary_language", "en")
+            translated_data = translate_event_data(validated_data, source_lang)
+
+            for attr, value in translated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+
+            if interest_names is not None:
+                interests = []
+                input_lang = source_lang
+                for name in interest_names:
+                    normalized_name = name.strip().lower()
+                    if input_lang == "en":
+                        name_en = normalized_name
+                        name_ar = translate_interest_name(normalized_name, "en", "ar")
+                    else:
+                        name_ar = normalized_name
+                        name_en = translate_interest_name(normalized_name, "ar", "en")
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en, defaults={"name_ar": name_ar}
+                    )
+                    interests.append(interest)
+                instance.interests.set(interests)
+
+            request = self.context["request"]
+            if any(key.startswith("event_images_") for key in request.FILES):
+                instance.event_images.all().delete()
+                for key in request.FILES:
+                    if key.startswith("event_images_"):
+                        idx = key.split("_")[-1]
+                        EventImage.objects.create(event=instance, image=request.FILES[key])
+
+            if any(key.startswith("event_sponsor_images_") for key in request.FILES):
+                instance.event_sponsor_images.all().delete()
+                for key in request.FILES:
+                    if key.startswith("event_sponsor_images_"):
+                        idx = key.split("_")[-1]
+                        organization_id = request.POST.get(
+                            f"event_sponsor_images_organization_{idx}"
+                        )
+                        position = request.POST.get(f"event_sponsor_images_position_{idx}")
+                        EventSponsorImage.objects.create(
+                            event=instance,
+                            image=request.FILES[key],
+                            organization=OrganizationProfile.objects.get(id=organization_id)
+                            if organization_id
+                            else None,
+                            position=int(position) if position else None,
+                        )
+
+            instance.refresh_from_db()
+            return instance
+        except ValidationError as e:  # noqa
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
 
     def get_is_registered(self, obj):
         request = self.context.get("request")
@@ -407,131 +446,155 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, data):
-        request = self.context.get("request")
-        user = request.user
-        event = data.get("event")
+        try:
+            request = self.context.get("request")
+            user = request.user
+            event = data.get("event")
 
-        if request.method == "POST":
-            # 1. Check if user is the event creator
-            if (
-                hasattr(user, "organizer_profile")
-                and event.created_by == user.organizer_profile
-            ):
-                raise serializers.ValidationError(
-                    {
-                        "event": {
-                            "en": "Event creators cannot register for their own events.",
-                            "ar": "لا يمكن لمنشئي الحدث التسجيل في أحداثهم الخاصة.",
-                        }
-                    }
-                )
-
-            # 2. Check if event is deleted
-            if event.is_deleted:
-                raise serializers.ValidationError(
-                    {
-                        "event": {
-                            "en": "Cannot register for a deleted event.",
-                            "ar": "لا يمكن التسجيل في حدث محذوف.",
-                        }
-                    }
-                )
-
-            # 3. Check if event requires registration
-            if not event.registration_required:
-                raise serializers.ValidationError(
-                    {
-                        "event": {
-                            "en": "This event does not require registration.",
-                            "ar": "هذا الحدث لا يتطلب التسجيل.",
-                        }
-                    }
-                )
-
-            # 4. Check if due date has passed
-            from django.utils import timezone
-
-            current_datetime = timezone.now()
-
-            # Due date check - convert both to same type for comparison
-            if event.due_date and event.due_date < current_datetime:
-                raise serializers.ValidationError(
-                    {
-                        "event": {
-                            "en": f"Registration is closed. The due date ({event.due_date}) has passed.",
-                            "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date}).",
-                        }
-                    }
-                )
-
-            # 5. Check if event is in the future - compare dates correctly
-            current_date = current_datetime.date()
-            if event.start_date < current_date:
-                raise serializers.ValidationError(
-                    {
-                        "event": {
-                            "en": "Cannot register for past events.",
-                            "ar": "لا يمكن التسجيل في أحداث سابقة.",
-                        }
-                    }
-                )
-
-            # 6. Check total registrations against participants_needed
-            if event.participants_needed > 0:  # Only check if there's a limit
-                total_registrations = EventRegistration.objects.filter(
-                    event=event, is_deleted=False
-                ).count()
-                remaining_slots = max(0, event.participants_needed - total_registrations)
-
-                if total_registrations >= event.participants_needed:
-                    # Add remaining slots to the error context for consistent response
-                    self._remaining_slots = 0
+            if request.method == "POST":
+                # 1. Check if user is the event creator
+                if (
+                    hasattr(user, "organizer_profile")
+                    and event.created_by == user.organizer_profile
+                ):
                     raise serializers.ValidationError(
                         {
                             "event": {
-                                "en": f"No remaining slots available for this event. All {event.participants_needed} spots are filled.",
-                                "ar": f"لا توجد فتحات متبقية لهذا الحدث. تم ملء جميع {event.participants_needed} الأماكن.",
+                                "en": "Event creators cannot register for their own events.",
+                                "ar": "لا يمكن لمنشئي الحدث التسجيل في أحداثهم الخاصة.",
                             }
                         }
                     )
-                # Store remaining slots for view to use in response
-                self._remaining_slots = remaining_slots
 
-            # 7. Check for duplicate registration
-            if EventRegistration.objects.filter(
-                user=user, event=event, is_deleted=False
-            ).exists():
-                raise serializers.ValidationError(
-                    {
-                        "registration": {
-                            "en": "You are already registered for this event.",
-                            "ar": "أنت مسجل بالفعل لهذا الحدث.",
+                # 2. Check if event is deleted
+                if event.is_deleted:
+                    raise serializers.ValidationError(
+                        {
+                            "event": {
+                                "en": "Cannot register for a deleted event.",
+                                "ar": "لا يمكن التسجيل في حدث محذوف.",
+                            }
                         }
+                    )
+
+                # 3. Check if event requires registration
+                if not event.registration_required:
+                    raise serializers.ValidationError(
+                        {
+                            "event": {
+                                "en": "This event does not require registration.",
+                                "ar": "هذا الحدث لا يتطلب التسجيل.",
+                            }
+                        }
+                    )
+
+                # 4. Check if due date has passed
+                from django.utils import timezone
+
+                current_datetime = timezone.now()
+
+                # Due date check - convert both to same type for comparison
+                if event.due_date and event.due_date < current_datetime:
+                    raise serializers.ValidationError(
+                        {
+                            "event": {
+                                "en": f"Registration is closed. The due date ({event.due_date}) has passed.",
+                                "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date}).",
+                            }
+                        }
+                    )
+
+                # 5. Check if event is in the future - compare dates correctly
+                current_date = current_datetime.date()
+                if event.start_date < current_date:
+                    raise serializers.ValidationError(
+                        {
+                            "event": {
+                                "en": "Cannot register for past events.",
+                                "ar": "لا يمكن التسجيل في أحداث سابقة.",
+                            }
+                        }
+                    )
+
+                # 6. Check total registrations against participants_needed
+                if event.participants_needed > 0:  # Only check if there's a limit
+                    total_registrations = EventRegistration.objects.filter(
+                        event=event, is_deleted=False
+                    ).count()
+                    remaining_slots = max(0, event.participants_needed - total_registrations)
+
+                    if total_registrations >= event.participants_needed:
+                        # Add remaining slots to the error context for consistent response
+                        self._remaining_slots = 0
+                        raise serializers.ValidationError(
+                            {
+                                "event": {
+                                    "en": f"No remaining slots available for this event. All {event.participants_needed} spots are filled.",
+                                    "ar": f"لا توجد فتحات متبقية لهذا الحدث. تم ملء جميع {event.participants_needed} الأماكن.",
+                                }
+                            }
+                        )
+                    # Store remaining slots for view to use in response
+                    self._remaining_slots = remaining_slots
+
+                # 7. Check for duplicate registration
+                if EventRegistration.objects.filter(
+                    user=user, event=event, is_deleted=False
+                ).exists():
+                    raise serializers.ValidationError(
+                        {
+                            "registration": {
+                                "en": "You are already registered for this event.",
+                                "ar": "أنت مسجل بالفعل لهذا الحدث.",
+                            }
+                        }
+                    )
+
+                # 8. Check for conflicts with other events (optional, could be added if needed)
+                # This would involve checking for time conflicts with other registered events
+
+            return data
+        except ValidationError as e:  # noqa
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
                     }
-                )
-
-            # 8. Check for conflicts with other events (optional, could be added if needed)
-            # This would involve checking for time conflicts with other registered events
-
-        return data
+                }
+            )
 
     def create(self, validated_data):
-        user = self.context["request"].user
-        validated_data["user"] = user
+        try:
+            user = self.context["request"].user
+            validated_data["user"] = user
 
-        # Ensure we use the proper field name for payment statuses
-        event = validated_data["event"]
+            # Ensure we use the proper field name for payment statuses
+            event = validated_data["event"]
 
-        if event.paid_registration:
-            validated_data["payment_status"] = PaymentStatusChoices.PENDING
-        else:
-            validated_data["payment_status"] = PaymentStatusChoices.PAID  # No payment needed
+            if event.paid_registration:
+                validated_data["payment_status"] = PaymentStatusChoices.PENDING
+            else:
+                validated_data[
+                    "payment_status"
+                ] = PaymentStatusChoices.PAID  # No payment needed
 
-        # Use registration_status field
-        validated_data["registration_status"] = "pending"
+            # Use registration_status field
+            validated_data["registration_status"] = "pending"
 
-        registration = EventRegistration.objects.create(**validated_data)
-        return registration
+            registration = EventRegistration.objects.create(**validated_data)
+            return registration
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
 
 
 class EventFeedbackSerializer(serializers.ModelSerializer):
