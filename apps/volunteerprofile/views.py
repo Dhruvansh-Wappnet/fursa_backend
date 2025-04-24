@@ -30,8 +30,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
 
     serializer_class = VolunteerProfileSerializer
 
-    # Define the constant message once
-    PROFILE_NOT_FOUND_MESSAGE = "Volunteer profile not found."
+    # Define the constant messages once
+    PROFILE_NOT_FOUND_MESSAGE_EN = "Volunteer profile not found."
+    PROFILE_NOT_FOUND_MESSAGE_AR = "لم يتم العثور على ملف المتطوع."
 
     def get_object(self):
         """Retrieve the authenticated user's volunteer profile,
@@ -47,7 +48,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
     def handle_profile_not_found(self):
         """Returns a CustomResponse for a missing volunteer profile."""
         return CustomResponse(
-            message=self.PROFILE_NOT_FOUND_MESSAGE, status_code=status.HTTP_404_NOT_FOUND
+            message_en=self.PROFILE_NOT_FOUND_MESSAGE_EN,
+            message_ar=self.PROFILE_NOT_FOUND_MESSAGE_AR,
+            status_code=status.HTTP_404_NOT_FOUND,
         )
 
     def get(self, request, *args, **kwargs):
@@ -56,7 +59,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
             return self.handle_profile_not_found()
         serializer = self.get_serializer(instance)
         return CustomResponse(
-            data=serializer.data, message="Volunteer profile retrieved successfully."
+            data=serializer.data,
+            message_en="Volunteer profile retrieved successfully.",
+            message_ar="تم استرجاع ملف المتطوع بنجاح.",
         )
 
     def put(self, request, *args, **kwargs):
@@ -67,7 +72,9 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         serializer.is_valid(raise_exception=True)  # Errors will be caught in handle_exception
         serializer.save()
         return CustomResponse(
-            data=serializer.data, message="Volunteer profile updated successfully."
+            data=serializer.data,
+            message_en="Volunteer profile updated successfully.",
+            message_ar="تم تحديث ملف المتطوع بنجاح.",
         )
 
     def patch(self, request, *args, **kwargs):
@@ -78,14 +85,17 @@ class VolunteerProfileView(generics.RetrieveUpdateAPIView):
         serializer.is_valid(raise_exception=True)  # Errors will be caught in handle_exception
         serializer.save()
         return CustomResponse(
-            data=serializer.data, message="Volunteer profile updated successfully."
+            data=serializer.data,
+            message_en="Volunteer profile updated successfully.",
+            message_ar="تم تحديث ملف المتطوع بنجاح.",
         )
 
     def handle_exception(self, exc):
         """Ensure all errors are returned in CustomResponse format."""
         if isinstance(exc, ValidationError):
             return CustomResponse(
-                message="Validation error occurred.",
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=exc.detail,  # Pass detailed field errors
             )
@@ -104,13 +114,25 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
         try:
             volunteer_profile = VolunteerProfile.objects.get(user=user)
             if volunteer_profile.is_deleted:
-                return CustomResponse(message="Volunteer profile not found.", status_code=404)
+                return CustomResponse(
+                    message_en="Volunteer profile not found.",
+                    message_ar="لم يتم العثور على ملف المتطوع.",
+                    status_code=404,
+                )
         except VolunteerProfile.DoesNotExist:
-            return CustomResponse(message="Volunteer profile not found.", status_code=404)
+            return CustomResponse(
+                message_en="Volunteer profile not found.",
+                message_ar="لم يتم العثور على ملف المتطوع.",
+                status_code=404,
+            )
 
         # Check if the QR code exists
         if not volunteer_profile.qr_code:
-            return CustomResponse(message="QR code not generated.", status_code=400)
+            return CustomResponse(
+                message_en="QR code not generated.",
+                message_ar="لم يتم إنشاء رمز الاستجابة السريعة.",
+                status_code=400,
+            )
 
         # Get the QR code file path
         qr_code_path = volunteer_profile.qr_code.name
@@ -127,7 +149,8 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
             qr_code_url = default_storage.url(qr_code_path)
 
             return CustomResponse(
-                message="QR code details fetched successfully.",
+                message_en="QR code details fetched successfully.",
+                message_ar="تم جلب تفاصيل رمز الاستجابة السريعة بنجاح.",
                 data={
                     "qr_code_url": qr_code_url,
                     "name": full_name,
@@ -136,9 +159,11 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
                 status_code=200,
             )
 
-        except Exception as e:
+        except Exception as e:  # noqa
             return CustomResponse(
-                message=f"Error generating signed URL: {str(e)}", status_code=500
+                message_en="Error generating signed URL.",
+                message_ar="حدث خطأ أثناء إنشاء الرابط الموقع.",
+                status_code=500,
             )
 
 
@@ -187,7 +212,9 @@ class VolunteerStatisticsView(generics.RetrieveAPIView):
             }
 
             return CustomResponse(
-                data=response_data, message="Top volunteer statistics retrieved successfully."
+                data=response_data,
+                message_en="Top volunteer statistics retrieved successfully.",
+                message_ar="تم استرجاع إحصائيات أفضل المتطوعين بنجاح.",
             )
 
         # Filter by year if provided
@@ -217,7 +244,9 @@ class VolunteerStatisticsView(generics.RetrieveAPIView):
         }
 
         return CustomResponse(
-            data=response_data, message="Volunteer statistics retrieved successfully."
+            data=response_data,
+            message_en="Volunteer statistics retrieved successfully.",
+            message_ar="تم استرجاع إحصائيات المتطوع بنجاح.",
         )
 
 
@@ -261,7 +290,10 @@ class VolunteerStatisticsListView(generics.ListAPIView):
 
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
-            data=serializer.data, message="Statistics retrieved successfully", status_code=200
+            data=serializer.data,
+            message_en="Statistics retrieved successfully.",
+            message_ar="تم استرجاع الإحصائيات بنجاح.",
+            status_code=200,
         )
 
 
@@ -297,7 +329,8 @@ class TopVolunteersView(generics.ListAPIView):
 
         return CustomResponse(
             data=serializer.data,
-            message="Top volunteers retrieved successfully",
+            message_en="Top volunteers retrieved successfully.",
+            message_ar="تم استرجاع أفضل المتطوعين بنجاح.",
             status_code=200,
         )
 
@@ -322,7 +355,10 @@ class VolunteerStatisticsSummaryView(generics.RetrieveAPIView):
         instance = self.get_object()
         if not instance:
             return CustomResponse(
-                data={}, message="No statistics found for the specified year", status_code=404
+                data={},
+                message_en="No statistics found for the specified year.",
+                message_ar="لم يتم العثور على إحصائيات للسنة المحددة.",
+                status_code=404,
             )
 
         # Get all-time statistics
@@ -345,6 +381,7 @@ class VolunteerStatisticsSummaryView(generics.RetrieveAPIView):
 
         return CustomResponse(
             data=response_data,
-            message="Statistics summary retrieved successfully",
+            message_en="Statistics summary retrieved successfully.",
+            message_ar="تم استرجاع ملخص الإحصائيات بنجاح.",
             status_code=200,
         )

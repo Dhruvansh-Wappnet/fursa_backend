@@ -31,7 +31,8 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
     """
 
     serializer_class = OrganizerProfileSerializer
-    PROFILE_NOT_FOUND_MESSAGE = "Organizer profile not found."
+    PROFILE_NOT_FOUND_MESSAGE_EN = "Organizer profile not found."
+    PROFILE_NOT_FOUND_MESSAGE_AR = "لم يتم العثور على ملف المنظم."
 
     def get_object(self):
         """Retrieve the authenticated user's organizer profile."""
@@ -43,7 +44,9 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
     def handle_profile_not_found(self):
         """Returns a 404 response for missing organizer profile."""
         return CustomResponse(
-            message=self.PROFILE_NOT_FOUND_MESSAGE, status_code=status.HTTP_404_NOT_FOUND
+            message_en=self.PROFILE_NOT_FOUND_MESSAGE_EN,
+            message_ar=self.PROFILE_NOT_FOUND_MESSAGE_AR,
+            status_code=status.HTTP_404_NOT_FOUND,
         )
 
     def get(self, request, *args, **kwargs):
@@ -54,7 +57,9 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
 
         serializer = self.get_serializer(instance)
         return CustomResponse(
-            data=serializer.data, message="Organizer profile retrieved successfully."
+            data=serializer.data,
+            message_en="Organizer profile retrieved successfully.",
+            message_ar="تم استرجاع ملف المنظم بنجاح.",
         )
 
     def put(self, request, *args, **kwargs):
@@ -67,10 +72,13 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         if serializer.is_valid():
             serializer.save()
             return CustomResponse(
-                data=serializer.data, message="Organizer profile updated successfully."
+                data=serializer.data,
+                message_en="Organizer profile updated successfully.",
+                message_ar="تم تحديث ملف المنظم بنجاح.",
             )
         return CustomResponse(
-            message="Validation error occurred.",
+            message_en="Validation error occurred.",
+            message_ar="حدث خطأ في التحقق.",
             errors=serializer.errors,
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -85,10 +93,13 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         if serializer.is_valid():
             serializer.save()
             return CustomResponse(
-                data=serializer.data, message="Organizer profile updated successfully."
+                data=serializer.data,
+                message_en="Organizer profile updated successfully.",
+                message_ar="تم تحديث ملف المنظم بنجاح.",
             )
         return CustomResponse(
-            message="Validation error occurred.",
+            message_en="Validation error occurred.",
+            message_ar="حدث خطأ في التحقق.",
             errors=serializer.errors,
             status_code=status.HTTP_400_BAD_REQUEST,
         )
@@ -98,7 +109,8 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
         response = exception_handler(exc, self.get_exception_handler_context())
         if response is not None:
             return CustomResponse(
-                message="An error occurred.",
+                message_en="An error occurred.",
+                message_ar="حدث خطأ.",
                 errors=response.data,
                 status_code=response.status_code,
             )
@@ -295,7 +307,8 @@ class AllProfilesListView(generics.ListAPIView):
 
         except Exception as e:
             return CustomResponse(
-                message="An error occurred while fetching profiles",
+                message_en="An error occurred while fetching profiles.",
+                message_ar="حدث خطأ أثناء جلب الملفات الشخصية.",
                 errors=str(e),
                 status_code=500,
             )
@@ -304,12 +317,17 @@ class AllProfilesListView(generics.ListAPIView):
         response = super().handle_exception(exc)
         if isinstance(exc, PermissionDenied):
             return CustomResponse(
-                message="Authentication required",
-                errors="You must be logged in to access this resource.",
+                message_en="Authentication required.",
+                message_ar="مطلوب تسجيل الدخول.",
+                errors={
+                    "error_en": "You must be logged in to access this resource.",
+                    "error_ar": "يجب أن تكون مسجلاً للدخول للوصول إلى هذا المورد.",
+                },
                 status_code=403,
             )
         return CustomResponse(
-            message="An error occurred",
+            message_en="An error occurred.",
+            message_ar="حدث خطأ.",
             errors=str(exc),
             status_code=response.status_code if response else 500,
         )
