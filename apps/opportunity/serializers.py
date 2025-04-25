@@ -2038,6 +2038,15 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
 
 
 class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
+    opportunity_start_date = serializers.DateField(
+        source="opportunity.start_date", read_only=True
+    )
+    opportunity_end_date = serializers.DateField(source="opportunity.end_date", read_only=True)
+    opportunity_start_time = serializers.TimeField(
+        source="opportunity.start_time", read_only=True
+    )
+    opportunity_end_time = serializers.TimeField(source="opportunity.end_time", read_only=True)
+
     class Meta:
         model = LearnServeOpportuntiyTimeSlot
         fields = [
@@ -2049,6 +2058,10 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
             "participants_needed",
             "created_at",
             "updated_at",
+            "opportunity_start_date",
+            "opportunity_end_date",
+            "opportunity_start_time",
+            "opportunity_end_time",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -2159,7 +2172,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                 }
             )
 
-    def update(self, validated_data, instance):
+    def update(self, instance, validated_data):
         try:
             # 1. Check if user is the opportunity creator (will be handled in view)
             for attr, value in validated_data.items():
