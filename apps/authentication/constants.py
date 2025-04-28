@@ -12,3 +12,10 @@ class UserType(models.TextChoices):
 class SocialMediaProviderChoices(models.TextChoices):
     GOOGLE = "google", "Google"
     LINKEDIN = "linkedin", "LinkedIn"
+
+
+class InterestType(models.TextChoices):
+    PERSONAL = "personal", "Personal"
+    VOLUNTEER = "volunteer", "Volunteer"
+    LEARNSERVE = "learnserve", "LearnServe"
+    EVENT = "event", "Event"

@@ -10,6 +10,7 @@ from django.contrib.auth.models import BaseUserManager
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from .constants import InterestType
 from .constants import SocialMediaProviderChoices
 from .constants import UserType
 from apps.base.models import BaseModel
@@ -113,6 +114,9 @@ class CustomUser(BaseModel, AbstractUser):
 class Interest(BaseModel):
     name_en = models.CharField(max_length=100)
     name_ar = models.CharField(max_length=100)
+    interest_type = models.CharField(
+        max_length=20, choices=InterestType.choices, blank=True, null=True
+    )
 
     class Meta:
         unique_together = ("name_en", "name_ar")

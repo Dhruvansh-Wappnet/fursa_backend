@@ -46,9 +46,9 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
 
-    # For request: Accepts only a list of interest names
+    # For request: Accepts a list of interest objects with name and type
     interest_names = serializers.ListField(
-        child=serializers.CharField(), write_only=True, required=False
+        child=serializers.DictField(), write_only=True, required=False
     )
 
     is_public = serializers.BooleanField(required=False)
@@ -132,9 +132,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         """Update both `VolunteerProfile` and `CustomUser` fields."""
         user_data = validated_data.pop("user", {})
-        interest_names = validated_data.pop(
-            "interest_names", None
-        )  # Get interest names from request
+        interest_names = validated_data.pop("interest_names", None)
 
         # Update VolunteerProfile fields
         for attr, value in validated_data.items():
@@ -149,13 +147,22 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
 
         # Normalize and update interests
         if interest_names is not None:
-            normalized_names = [
-                name.strip().lower() for name in interest_names
-            ]  # Convert to lowercase
-            interests = [
-                Interest.objects.get_or_create(name_en=name, name_ar=name)[0]
-                for name in normalized_names
-            ]
+            interests = []
+            for interest_data in interest_names:
+                name_en = interest_data.get("name_en", "").strip()
+                name_ar = interest_data.get("name_ar", "").strip()
+                interest_type = interest_data.get("interest_type", "").strip().lower()
+                if name_en and name_ar:
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en,
+                        name_ar=name_ar,
+                        defaults={"interest_type": interest_type},
+                    )
+                    # Update interest_type if it already exists
+                    if interest.interest_type != interest_type:
+                        interest.interest_type = interest_type
+                        interest.save()
+                    interests.append(interest)
             user.interests.set(interests)
 
         return instance
