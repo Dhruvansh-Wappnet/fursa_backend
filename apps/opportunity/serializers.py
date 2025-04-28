@@ -1653,6 +1653,46 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                         }
                     )
 
+                # Ensure the user has a volunteer profile
+                if not hasattr(user, "volunteer_profile") or not user.volunteer_profile:
+                    raise ValidationError(
+                        {
+                            "volunteer_profile": {
+                                "en": "Volunteer profile is missing. Please complete your profile.",
+                                "ar": "ملف المتطوع مفقود. يرجى إكمال ملفك الشخصي.",
+                            }
+                        }
+                    )
+
+                # Ensure the user's gender is set
+                user_gender = user.volunteer_profile._gender
+                if not user_gender:
+                    raise ValidationError(
+                        {
+                            "gender": {
+                                "en": "Your gender is not set in your profile. Please update your profile.",
+                                "ar": "لم يتم تحديد جنسك في ملفك الشخصي. يرجى تحديث ملفك الشخصي.",
+                            }
+                        }
+                    )
+
+                # Validate opportunity gender
+                opportunity_gender = opportunity._gender if opportunity else None
+                if (
+                    opportunity_gender
+                    and user_gender
+                    and opportunity_gender.value_en.lower() != "both"
+                    and opportunity_gender != user_gender
+                ):
+                    raise ValidationError(
+                        {
+                            "gender": {
+                                "en": "Your gender does not match the required gender for this opportunity.",
+                                "ar": "جنسك لا يتطابق مع الجنس المطلوب لهذه الفرصة.",
+                            }
+                        }
+                    )
+
                 # 6. Check for conflicts with other opportunities
                 existing_registrations = VolunteerOpportunityRegistration.objects.filter(
                     user=user, is_deleted=False
@@ -1722,6 +1762,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             # If no time conflict (or times not provided), no conflict
 
             return data
+
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
         except Exception as e:
