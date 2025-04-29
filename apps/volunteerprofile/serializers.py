@@ -12,7 +12,8 @@ from apps.volunteerprofile.models import VolunteerStatistics
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
-    dob = serializers.DateField(source="user.dob", required=False)
+    birth_year = serializers.IntegerField(source="user.birth_year", required=False)
+
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
     )
@@ -46,6 +47,16 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
 
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_interest"),
+        source="user._interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+
+    interest_display = serializers.SerializerMethodField()
+
     # For request: Accepts a list of interest objects with name and type
     interest_names = serializers.ListField(
         child=serializers.DictField(), write_only=True, required=False
@@ -69,7 +80,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "is_verified",
             "gender",
             "gender_display",
-            "dob",
+            "birth_year",
             "instagram_link",
             "whatsapp_link",
             "linkedin_link",
@@ -89,7 +100,15 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "current_year_hours",
             "badge_info",
             "statistics",
+            "_interests",
+            "interest_display",
         ]
+
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj.user._interests.exists():
+            return MasterChoiceSerializer(obj.user._interests.all(), many=True).data
+        return None
 
     def get_gender_display(self, obj):
         """Return the serialized gender details in response."""
@@ -142,7 +161,10 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         # Update User fields
         user = instance.user
         for attr, value in user_data.items():
-            setattr(user, attr, value)
+            if attr == "_interests":
+                user._interests.set(value)  # Set the many-to-many relationship
+            else:
+                setattr(user, attr, value)
         user.save()
 
         # Normalize and update interests

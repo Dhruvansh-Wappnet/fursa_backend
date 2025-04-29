@@ -73,6 +73,13 @@ class Event(BaseModel):
 
     interests = models.ManyToManyField(Interest, related_name="events", blank=True)
 
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="event_interests",
+        limit_choices_to={"choice_type__name": "event_interest"},
+    )
+
     # Created by
     created_by = models.ForeignKey(
         OrganizationProfile, on_delete=models.CASCADE, related_name="events"
@@ -101,7 +108,7 @@ class EventSponsorImage(BaseModel):
     event = models.ForeignKey(
         Event, on_delete=models.CASCADE, related_name="event_sponsor_images"
     )
-    image = models.ImageField(upload_to=get_event_sponsor_image_path)
+    image = models.ImageField(upload_to=get_event_sponsor_image_path, null=True, blank=True)
     organization = models.ForeignKey(
         OrganizationProfile, on_delete=models.SET_NULL, null=True, blank=True
     )

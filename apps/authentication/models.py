@@ -14,6 +14,7 @@ from .constants import InterestType
 from .constants import SocialMediaProviderChoices
 from .constants import UserType
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 from apps.base.models import VerificationModel
 
 
@@ -96,6 +97,12 @@ class CustomUser(BaseModel, AbstractUser):
     twitter_link = models.URLField(blank=True, null=True)
     user_type = models.CharField(max_length=20, choices=UserType.choices)
     interests = models.ManyToManyField("Interest", related_name="users", blank=True)
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="user_interests",
+        limit_choices_to={"choice_type__name": "user_interest"},
+    )
     password_length = models.IntegerField(blank=True, null=True)
 
     nationality = models.CharField(max_length=100, blank=True, null=True)

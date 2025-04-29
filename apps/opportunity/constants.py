@@ -20,3 +20,8 @@ class AttendanceStatusChoices(models.TextChoices):
     ENTRY = "ENTRY", "Entry Recorded"
     EXIT = "EXIT", "Exit Recorded"
     COMPLETED = "COMPLETED", "Completed"
+
+
+class NationalityChoices(models.TextChoices):
+    KUWAITIS = "kuwaitis", "Kuwaitis"
+    ALL = "all", "All"

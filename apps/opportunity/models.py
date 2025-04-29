@@ -8,6 +8,7 @@ from django.db.models import Sum
 
 from .constants import AttendanceStatusChoices
 from .constants import LanguageChoices
+from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
@@ -52,19 +53,25 @@ class Opportunity(BaseModel):
     start_date = models.DateField()
     end_date = models.DateField()
     participants_needed = models.PositiveIntegerField(default=0)
-    age = models.PositiveIntegerField(null=True, blank=True)
+    from_age = models.PositiveIntegerField(null=True, blank=True)
+    to_age = models.PositiveIntegerField(null=True, blank=True)
+
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
     link = models.URLField(null=True, blank=True)
-    is_calendar = models.BooleanField(default=False)
+    is_calendar = models.BooleanField(default=True)
     primary_language = models.CharField(
         max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
     )
     rejected_reason = models.TextField(blank=True, null=True)
     location_en = models.CharField(max_length=255, null=True, blank=True)
     location_ar = models.CharField(max_length=255, null=True, blank=True)
+
+    opportunity_nationality = models.CharField(
+        choices=NationalityChoices.choices, null=True, blank=True
+    )
 
     class Meta:
         abstract = True
@@ -96,6 +103,12 @@ class VolunteerOpportunity(Opportunity):
     is_supports_disabled = models.BooleanField(default=False)
     interests = models.ManyToManyField(
         Interest, related_name="volunteer_opportunities", blank=True
+    )
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="volunteer_opportunity_interests",
+        limit_choices_to={"choice_type__name": "volunteer_opportunity_interest"},
     )
     generated_link = models.URLField(null=True, blank=True)
 
@@ -137,6 +150,12 @@ class LearnServeOpportunity(Opportunity):
     )
     interests = models.ManyToManyField(
         Interest, related_name="learn_serve_opportunities", blank=True
+    )
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="learnserve_opportunity_interests",
+        limit_choices_to={"choice_type__name": "learnserve_opportunity_interest"},
     )
 
     def __str__(self):
@@ -198,7 +217,9 @@ class OpportunitySponsorImage(BaseModel):
         blank=True,
         related_name="opportunity_sponsor_images",
     )
-    image = models.ImageField(upload_to=get_opportunity_sponsor_image_path)
+    image = models.ImageField(
+        upload_to=get_opportunity_sponsor_image_path, null=True, blank=True
+    )
     organization = models.ForeignKey(
         OrganizationProfile, on_delete=models.SET_NULL, null=True, blank=True
     )

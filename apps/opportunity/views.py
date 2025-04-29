@@ -843,27 +843,42 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
             # Get the required age from the opportunity
-            required_age = opportunity.age
-            if required_age is None:
+            required_age_from = opportunity.from_age
+            required_age_to = opportunity.to_age
+
+            if required_age_from is None:
                 raise ValidationError(
                     {
                         "opportunity": {
-                            "en": "Required age for this opportunity is not specified.",
-                            "ar": "العمر المطلوب لهذه الفرصة غير محدد.",
+                            "en": "Minimum required age for this opportunity is not specified.",
+                            "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
                         }
                     }
                 )
 
-            # Check if user's age meets the required age
-            if user_age < required_age:
-                raise ValidationError(
-                    {
-                        "age": {
-                            "en": f"User age ({user_age}) is below the required age ({required_age}) for this opportunity.",
-                            "ar": f"عمر المستخدم ({user_age}) أقل من العمر المطلوب ({required_age}) لهذه الفرصة.",
+            if required_age_to is None:
+                # If to_age is not specified, check if user_age is above or equal to from_age
+                if user_age < required_age_from:
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) is below the minimum required age ({required_age_from}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) أقل من الحد الأدنى للعمر المطلوب ({required_age_from}) لهذه الفرصة.",
+                            }
                         }
-                    }
-                )
+                    )
+            else:
+                # If to_age is specified, check if user_age is within the range
+                if user_age < required_age_from or user_age > required_age_to:
+                    required_age = f"{required_age_from} - {required_age_to}"
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) does not meet the required age range ({required_age}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) لا يتوافق مع النطاق العمري المطلوب ({required_age}) لهذه الفرصة.",
+                            }
+                        }
+                    )
 
             # Age requirement met, proceed with registration
             registration = serializer.save()
@@ -903,7 +918,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     "assignment_id": assignment.id if assignment else None,
                     "remaining_slots": remaining_slots,
                     "user_age": user_age,
-                    "required_age": required_age,
+                    "required_age_from": required_age_from,
+                    "required_age_to": required_age_to,
                     "meets_age_requirement": True,
                 },
                 message_en="Successfully registered for the opportunity.",
@@ -2097,7 +2113,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Include age details in response
             user_age = calculate_age(request.user.birth_year)
-            required_age = opportunity.age
+            required_age_from = opportunity.from_age
+            required_age_to = opportunity.to_age
 
             return CustomResponse(
                 data=serializer.data,
@@ -2107,7 +2124,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
                 meta={
                     "remaining_slots": remaining_slots,
                     "user_age": user_age,
-                    "required_age": required_age,
+                    "required_age_from": required_age_from,
+                    "required_age_to": required_age_to,
                 },
             )
         except ValidationError as e:
