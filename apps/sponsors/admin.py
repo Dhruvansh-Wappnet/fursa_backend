@@ -1,8 +1,104 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.http import JsonResponse
+from django.template.loader import render_to_string
+from django.urls import path
+from django.urls import reverse
+from django.utils.html import format_html
+from django.views.decorators.csrf import csrf_exempt
 
 from .models import Sponsor
+from apps.authentication.tasks import send_email_task
+from apps.organizationprofile.constants import OrganizationStatusChoices
 
-# Register your models here.
-admin.site.register(Sponsor)
+
+class SponsorAdmin(admin.ModelAdmin):
+    list_display = ("id", "org_name", "approval_status", "action_buttons")
+
+    def action_buttons(self, obj):
+        if obj.approval_status == OrganizationStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_sponsor", args=[obj.id])
+            reject_url = reverse("admin:reject_sponsor", args=[obj.id])
+            return format_html(
+                '<button type="button" class="verify" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                approve_url,
+                reject_url,
+            )
+        return format_html("<strong>{}</strong>", obj.approval_status.capitalize())
+
+    action_buttons.short_description = "Actions"
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "approve/<int:sponsor_id>/",
+                self.admin_site.admin_view(self.approve_sponsor),
+                name="approve_sponsor",
+            ),
+            path(
+                "reject/<int:sponsor_id>/",
+                self.admin_site.admin_view(self.reject_sponsor),
+                name="reject_sponsor",
+            ),
+        ]
+        return custom_urls + urls
+
+    def approve_sponsor(self, request, sponsor_id):
+        """Approve sponsor"""
+        sponsor = Sponsor.objects.get(id=sponsor_id)
+        sponsor.approval_status = OrganizationStatusChoices.APPROVED
+        sponsor.save()
+
+        # Send approval email
+        html_message = render_to_string(
+            "sponsors/sponsor_approval_email.html",  # Updated path
+            {"sponsor": sponsor},
+        )
+        plain_message = f"Dear {sponsor.person_name},\n\nYour sponsorship application has been approved.\n\nThank you for your support!"
+
+        send_email_task.delay(
+            subject="Sponsorship Approved",
+            plain_message=plain_message,
+            recipient_list=[sponsor.email],
+            html_message=html_message,
+        )
+
+        return JsonResponse({"success": True, "message": "Sponsor approved successfully."})
+
+    @csrf_exempt
+    def reject_sponsor(self, request, sponsor_id):
+        """Reject sponsor"""
+        if request.method == "POST":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
+
+            sponsor = Sponsor.objects.get(id=sponsor_id)
+            sponsor.approval_status = OrganizationStatusChoices.REJECTED
+            sponsor.save()
+
+            # Send rejection email
+            html_message = render_to_string(
+                "sponsors/sponsor_rejection_email.html",  # Updated path
+                {"sponsor": sponsor, "rejection_reason": rejection_reason},
+            )
+            plain_message = f"Dear {sponsor.person_name},\n\nYour sponsorship application has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please contact us."
+
+            send_email_task.delay(
+                subject="Sponsorship Rejected",
+                plain_message=plain_message,
+                recipient_list=[sponsor.email],
+                html_message=html_message,
+            )
+
+            return JsonResponse({"success": True, "message": "Sponsor rejected successfully."})
+
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    class Media:
+        js = ("admin/js/approve_reject_opportunity.js",)
+
+
+admin.site.register(Sponsor, SponsorAdmin)
