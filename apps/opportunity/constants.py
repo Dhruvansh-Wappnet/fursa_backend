@@ -25,3 +25,10 @@ class AttendanceStatusChoices(models.TextChoices):
 class NationalityChoices(models.TextChoices):
     KUWAITIS = "kuwaitis", "Kuwaitis"
     ALL = "all", "All"
+
+
+class DeletionStatusChoices(models.TextChoices):
+    NOT_REQUESTED = "not_requested", "Not Requested"
+    PENDING = "pending", "Pending"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"

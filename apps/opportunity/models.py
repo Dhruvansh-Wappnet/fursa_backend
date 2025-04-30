@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models import Sum
 
 from .constants import AttendanceStatusChoices
+from .constants import DeletionStatusChoices
 from .constants import LanguageChoices
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
@@ -72,12 +73,18 @@ class Opportunity(BaseModel):
     opportunity_nationality = models.CharField(
         choices=NationalityChoices.choices, null=True, blank=True
     )
+    deletion_status = models.CharField(
+        max_length=20,
+        choices=DeletionStatusChoices.choices,
+        default=DeletionStatusChoices.NOT_REQUESTED,
+    )
+    deletion_rejected_reason = models.TextField(null=True, blank=True)
 
     class Meta:
         abstract = True
 
     def __str__(self):
-        return f"{self.title_en or self.title_ar} (Opportunity)"
+        return self.title_en or self.title_ar
 
 
 class VolunteerOpportunity(Opportunity):
@@ -111,6 +118,10 @@ class VolunteerOpportunity(Opportunity):
         limit_choices_to={"choice_type__name": "volunteer_opportunity_interest"},
     )
     generated_link = models.URLField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Volunteer Opportunity"
+        verbose_name_plural = "Volunteer Opportunities"
 
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Volunteer)"
@@ -158,6 +169,10 @@ class LearnServeOpportunity(Opportunity):
         limit_choices_to={"choice_type__name": "learnserve_opportunity_interest"},
     )
 
+    class Meta:
+        verbose_name = "LearnServe Opportunity"
+        verbose_name_plural = "LearnServe Opportunities"
+
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Learn & Serve)"
 
@@ -182,7 +197,7 @@ class OpportunityImage(BaseModel):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(  # Fixed typo: 'relacionado_name' to 'related_name'
+            models.CheckConstraint(
                 check=(
                     models.Q(
                         volunteer_opportunity__isnull=False,

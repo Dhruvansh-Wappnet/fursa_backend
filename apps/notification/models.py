@@ -22,5 +22,9 @@ class UserNotification(BaseModel):
     notification = models.ForeignKey(Notification, on_delete=models.CASCADE)
     is_read = models.BooleanField(default=False)
 
+    class Meta:
+        verbose_name = "Notification"
+        verbose_name_plural = "Notifications"
+
     def __str__(self):
         return f"{self.user.email}"
