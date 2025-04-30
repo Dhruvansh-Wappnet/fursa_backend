@@ -1,0 +1,91 @@
+{% extends "admin/base.html" %}
+{% load static i18n jazzmin %}
+
+{% block extrastyle %}
+<link rel="stylesheet" href="{% static 'admin/css/forsa_custom.css' %}">
+<style>
+    .notification-wrapper {
+        position: relative;
+    }
+
+    .notification-count {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    background-color: red;
+    color: white;
+    border-radius: 50%;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: bold;
+    display: none;
+}
+</style>
+{% endblock %}
+
+{% block extrahead %}
+{{ block.super }}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const navbar = document.querySelector('.main-header .navbar-nav.ml-auto');
+
+        if (navbar) {
+            navbar.insertAdjacentHTML('afterbegin', `
+                <li class="nav-item notification-wrapper">
+                    <a class="nav-link notification-icon" href="/admin/notification/usernotification/">
+                        <i class="fas fa-bell"></i>
+                        <span class="notification-count" id="notification-count">0</span>
+                    </a>
+                </li>
+            `);
+
+            fetch("/admin/notification/usernotification/unread-count/")
+                .then(res => res.json())
+                .then(data => {
+                    const badge = document.getElementById('notification-count');
+                    if (data.unread_count > 0) {
+                        badge.textContent = data.unread_count;
+                        badge.style.display = 'inline-block';
+                    } else {
+                        badge.style.display = 'none';
+                    }
+                })
+                .catch(err => console.error("Failed to fetch unread count", err));
+        } else {
+            console.error('Navbar not found. Selector: .main-header .navbar-nav.ml-auto');
+        }
+
+        document.body.addEventListener('change', function (e) {
+            if (e.target.matches('.mark-as-read')) {
+                const id = e.target.dataset.id;
+                const isRead = e.target.checked;
+
+                fetch(`/admin/notification/usernotification/${id}/mark-read/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ is_read: isRead })
+                }).then(response => {
+                    if (response.ok) {
+                        const badge = document.getElementById('notification-count');
+                        if (badge) {
+                            let count = parseInt(badge.textContent || "0");
+                            count += isRead ? -1 : 1;
+                            badge.textContent = count;
+                            if (count <= 0) {
+                                badge.style.display = 'none';
+                            } else {
+                                badge.style.display = 'inline-block';
+                            }
+                        }
+                    } else {
+                        alert('Failed to update notification.');
+                    }
+                });
+            }
+        });
+    });
+</script>
+{% endblock %}

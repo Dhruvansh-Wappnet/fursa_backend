@@ -1,4 +1,10 @@
 /* Forsa Purple Theme with #29246D and Sidebar #0c0824 */
+
+.notification-icon {
+    /* White to match Jazzmin’s navbar */
+    font-size: 16px;
+}
+
 :root {
     --forsa-purple: #29246D;
     /* Primary purple for navbar, buttons */
@@ -162,12 +168,15 @@ a.nav-link.active p {
     font-weight: 900; /* Use solid icons */
 }
 
-
+ul.nav-sidebar>li:nth-child(9) {
+    display: none !important;
+}
 /* Notification Icon */
-.nav-item:nth-of-type(10) .fa-circle:before {
+.nav-item:nth-of-type(10)  {
     content: "\f0f3"; /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free"; /* Ensure the font is correctly loaded */
     font-weight: 900; /* Use solid icons */
+    display: none;
 }
 
 /* Opportunity icon */

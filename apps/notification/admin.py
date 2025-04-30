@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
+from django.urls import path
+from django.utils.html import format_html
 
 from .models import UserNotification
 
@@ -12,7 +16,7 @@ class UserNotificationAdmin(admin.ModelAdmin):
         "notification_title_ar",
         "notification_message_en",
         "notification_message_ar",
-        "is_read",
+        "read_checkbox",
         "created_at",
     )
     search_fields = (
@@ -24,7 +28,6 @@ class UserNotificationAdmin(admin.ModelAdmin):
     )
     list_filter = ("is_read",)
 
-    # Define custom methods to display fields from related models
     def user_email(self, obj):
         return obj.user.email
 
@@ -50,15 +53,53 @@ class UserNotificationAdmin(admin.ModelAdmin):
 
     notification_message_ar.short_description = "Message (AR)"
 
-    # Filter the queryset to show only the logged-in user's notifications
+    def read_checkbox(self, obj):
+        return format_html(
+            '<input type="checkbox" class="mark-as-read" data-id="{}" {}>',
+            obj.id,
+            "checked" if obj.is_read else "",
+        )
+
+    read_checkbox.short_description = "Read"
+
     def get_queryset(self, request):
-        qs = super().get_queryset(request)
+        qs = super().get_queryset(request).select_related("user", "notification")
         return qs.filter(user=request.user)
 
-    # Optionally, disable adding UserNotifications directly if needed
     def has_add_permission(self, request):
-        return False  # Prevents adding new UserNotifications from admin
+        return False
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "unread-count/",
+                self.admin_site.admin_view(self.unread_notification_count),
+                name="unread-notification-count",
+            ),
+            path(
+                "<int:pk>/mark-read/",
+                self.admin_site.admin_view(self.mark_as_read_toggle),
+                name="usernotification-mark-read",
+            ),
+        ]
+        return custom_urls + urls
+
+    def unread_notification_count(self, request):
+        count = UserNotification.objects.filter(user=request.user, is_read=False).count()
+        return JsonResponse({"unread_count": count})
+
+    def mark_as_read_toggle(self, request, pk):
+        if request.method == "POST":
+            obj = get_object_or_404(UserNotification, pk=pk, user=request.user)
+            import json
+
+            data = json.loads(request.body)
+            is_read = data.get("is_read")
+            obj.is_read = bool(is_read)
+            obj.save()
+            return JsonResponse({"status": "success"})
+        return JsonResponse({"error": "Invalid request"}, status=400)
 
 
-# Register only UserNotification, not Notification
 admin.site.register(UserNotification, UserNotificationAdmin)
