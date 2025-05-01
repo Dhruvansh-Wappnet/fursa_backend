@@ -457,7 +457,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         _interests = validated_data.pop("_interests", None)
 
         interest_names = validated_data.pop("interest_names", [])
-        print("interest_names from validated_data: ", interest_names)
 
         # Fetch interest_names from request.POST manually
         request = self.context["request"]
@@ -479,10 +478,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             manual_interest_names.append(interest_data)
             i += 1
 
-        print("manual_interest_names from request.POST: ", manual_interest_names)
         interest_names = manual_interest_names
 
-        print("interest_names: ", interest_names)
         validated_data = translate_opportunity_data(validated_data)
         user = self.context["request"].user
 
@@ -551,7 +548,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 )
 
         # Handle opportunity_sponsor_images (only organization_id and position, no image)
-        i = 0
+        i = 1
         while True:
             organization_key = f"opportunity_sponsor_images_organization_{i}"
             position_key = f"opportunity_sponsor_images_position_{i}"
@@ -582,7 +579,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         _interests = validated_data.pop("_interests", None)
         interest_names = validated_data.pop("interest_names", None)
-        print("interest_names from validated_data: ", interest_names)
 
         # Fetch interest_names from request.POST manually
         request = self.context["request"]
@@ -603,8 +599,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             }
             manual_interest_names.append(interest_data)
             i += 1
-
-        print("manual_interest_names from request.POST: ", manual_interest_names)
 
         # Use manual_interest_names if available, otherwise fall back to validated_data
         interest_names = manual_interest_names
@@ -718,7 +712,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             key.startswith("opportunity_sponsor_images_organization_") for key in request.POST
         ):
             instance.opportunity_sponsor_images.all().delete()
-            i = 0
+            i = 1
             while True:
                 organization_key = f"opportunity_sponsor_images_organization_{i}"
                 position_key = f"opportunity_sponsor_images_position_{i}"
@@ -776,6 +770,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.DictField(), write_only=True, required=False
     )
+
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        source="_gender",
+        write_only=True,
+        required=False,
+    )
+
+    gender_display = serializers.SerializerMethodField()
+
     learning_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="learning_type"),
         source="_learning_type",
@@ -844,6 +848,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "certificate_type_display",
             "interests",
             "interest_names",
+            "gender",
+            "gender_display",
             "opportunity_images",
             "opportunity_sponsor_images",
             "after_completed_images_count",
@@ -898,6 +904,9 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if obj._certificate_type
             else None
         )
+
+    def get_gender_display(self, obj):
+        return MasterChoiceSerializer(obj._gender).data if obj._gender else None
 
     def get_registered_volunteers_count(self, obj):
         """Count the number of registered volunteers for this opportunity."""
@@ -1071,7 +1080,6 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             _interests = validated_data.pop("_interests", None)
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", [])
-            print("interest_names from validated_data: ", interest_names)
 
             # Fetch interest_names from request.POST manually
             request = self.context["request"]
@@ -1092,8 +1100,6 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 }
                 manual_interest_names.append(interest_data)
                 i += 1
-
-            print("manual_interest_names from request.POST: ", manual_interest_names)
 
             # Use manual_interest_names if available, otherwise fall back to validated_data
             interest_names = manual_interest_names or interest_names
@@ -1149,7 +1155,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         image=request.FILES[key],
                         is_after_completed=is_after_completed,
                     )
-            i = 0
+            i = 1
             while True:
                 organization_key = f"opportunity_sponsor_images_organization_{i}"
                 position_key = f"opportunity_sponsor_images_position_{i}"
@@ -1199,7 +1205,6 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
-            print("interest_names from validated_data: ", interest_names)
 
             # Fetch interest_names from request.POST manually
             manual_interest_names = []
@@ -1219,8 +1224,6 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 }
                 manual_interest_names.append(interest_data)
                 i += 1
-
-            print("manual_interest_names from request.POST: ", manual_interest_names)
 
             # Use manual_interest_names if available, otherwise fall back to validated_data
             interest_names = manual_interest_names or interest_names
@@ -1330,7 +1333,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 for key in request.POST
             ):
                 instance.opportunity_sponsor_images.all().delete()
-                i = 0
+                i = 1
                 while True:
                     organization_key = f"opportunity_sponsor_images_organization_{i}"
                     position_key = f"opportunity_sponsor_images_position_{i}"
@@ -2272,6 +2275,15 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
 
 
 class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
+    opportunity_start_date = serializers.DateField(
+        source="opportunity.start_date", read_only=True
+    )
+    opportunity_end_date = serializers.DateField(source="opportunity.end_date", read_only=True)
+    opportunity_start_time = serializers.TimeField(
+        source="opportunity.start_time", read_only=True
+    )
+    opportunity_end_time = serializers.TimeField(source="opportunity.end_time", read_only=True)
+
     class Meta:
         model = LearnServeOpportuntiyTimeSlot
         fields = [
@@ -2283,6 +2295,10 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
             "participants_needed",
             "created_at",
             "updated_at",
+            "opportunity_start_date",
+            "opportunity_end_date",
+            "opportunity_start_time",
+            "opportunity_end_time",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -2393,7 +2409,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                 }
             )
 
-    def update(self, validated_data, instance):
+    def update(self, instance, validated_data):
         try:
             # 1. Check if user is the opportunity creator (will be handled in view)
             for attr, value in validated_data.items():

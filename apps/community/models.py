@@ -52,13 +52,15 @@ class Post(BaseModel):
 
 
 def get_post_image_path(instance, filename):
-    post_id = instance.post.pk if instance.post else "unsaved_post"
-    return os.path.join(settings.STORAGE_PATH, "post_images", str(post_id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "post_images", str(uuid.uuid4()), filename)
 
 
 def get_reply_image_path(instance, filename):
-    reply_id = instance.reply.pk if instance.reply else "unsaved_reply"
-    return os.path.join(settings.STORAGE_PATH, "reply_images", str(reply_id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "reply_images", str(uuid.uuid4()), filename)
 
 
 class PostImage(BaseModel):

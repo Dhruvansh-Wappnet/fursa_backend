@@ -7,10 +7,15 @@ import openpyxl
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Case
+from django.db.models import IntegerField
 from django.db.models import Q
+from django.db.models import Value
+from django.db.models import When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.timezone import now
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
@@ -26,22 +31,46 @@ from .serializers import EventFeedbackLikeSerializer
 from .serializers import EventFeedbackSerializer
 from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
+from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+
+# for listing and retreiving event I want the condition of authentication to be optional
+# for the rest of the methods I want the authentication to be required
 
 
 class EventViewSet(viewsets.ModelViewSet):
     queryset = Event.objects.all()
     serializer_class = EventSerializer
     pagination_class = CustomPagination
-    permission_classes = [IsAuthenticated]
-    authentication_classes = [TokenAuthentication]
+    # permission_classes = [IsAuthenticated]
+    # authentication_classes = [TokenAuthentication]
+
+    def get_permissions(self):
+        """
+        Override permissions to allow unauthenticated access to list and retrieve actions.
+        """
+        if self.action in ["list", "retrieve"]:
+            return []  # No permissions required for these actions
+        return [permission() for permission in self.permission_classes]
 
     def get_queryset(self):
         queryset = super().get_queryset()
         org_id = self.request.query_params.get("organization", None)
         if org_id:
             queryset = queryset.filter(created_by__id=org_id)
+
+        today = now().date()
+        queryset = queryset.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
+
         return queryset
 
     def create(self, request, *args, **kwargs):
@@ -172,159 +201,21 @@ class EventViewSet(viewsets.ModelViewSet):
                 errors={"error": {"en": str(e), "ar": str(e)}},
             )
 
+    # need to filter the list by event_type
+
     def list(self, request, *args, **kwargs):
+        """
+        List all events with optional filtering by organization ID.
+        """
         try:
-            queryset = self.filter_queryset(self.get_queryset())
-
-            # Check for download flag
-            download = request.query_params.get("download", "false").lower() == "true"
-
-            # Filter by event if provided
-            event_id = request.query_params.get("event")
-            if event_id:
-                queryset = queryset.filter(event_id=event_id)
-
-            # Filter by registration status if provided
-            status_param = request.query_params.get("status")
-            if status_param:
-                queryset = queryset.filter(registration_status=status_param)
-
-            # Filter by payment status if provided
-            payment_status = request.query_params.get("payment_status")
-            if payment_status:
-                queryset = queryset.filter(payment_status=payment_status)
-
-            # Filter by attendance status if provided
-            attendance = request.query_params.get("is_attended")
-            if attendance is not None:
-                is_attended = attendance.lower() == "true"
-                queryset = queryset.filter(is_attended=is_attended)
-
-            # Search functionality
-            search_query = request.query_params.get("search")
-            if search_query:
-                queryset = queryset.filter(
-                    Q(user__first_name__icontains=search_query)
-                    | Q(user__last_name__icontains=search_query)
-                    | Q(user__email__icontains=search_query)
-                    | Q(user__phone_number__icontains=search_query)
+            queryset = self.get_queryset()
+            event_type = request.query_params.get("event_type")
+            if event_type:
+                event_id = MasterChoice.objects.get(
+                    choice_type__name="event_type",
+                    value_en=event_type,
                 )
-
-            # Sorting functionality
-            sort_by = request.query_params.get("sort_by", "registration_date")
-            sort_order = request.query_params.get("sort_order", "desc")
-
-            # Define allowed sort fields
-            allowed_sort_fields = {
-                "registration_date": "registration_date",
-                "name": "user__first_name",
-                "email": "user__email",
-                "status": "registration_status",
-                "attendance": "is_attended",
-                "payment": "payment_status",
-            }
-
-            # Get the actual field to sort by
-            sort_field = allowed_sort_fields.get(sort_by, "registration_date")
-
-            # Apply sorting
-            if sort_order.lower() == "asc":
-                queryset = queryset.order_by(sort_field)
-            else:
-                queryset = queryset.order_by(f"-{sort_field}")
-
-            # Handle download request
-            if download:
-                if not event_id:
-                    raise ValidationError(
-                        {
-                            "event_id": {
-                                "en": "Event ID is required to download registrations.",
-                                "ar": "معرف الحدث مطلوب لتنزيل التسجيلات.",
-                            }
-                        }
-                    )
-
-                if not queryset.exists():
-                    raise ValidationError(
-                        {
-                            "registrations": {
-                                "en": "No registrations found to generate an Excel file.",
-                                "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
-                            }
-                        }
-                    )
-
-                # Validate ownership
-                first_registration = queryset.first()
-                if not hasattr(first_registration.event, "created_by"):
-                    raise ValidationError(
-                        {
-                            "event": {
-                                "en": "Unable to verify event ownership due to an internal error.",
-                                "ar": "تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
-                            }
-                        }
-                    )
-
-                user = request.user
-                if not (
-                    hasattr(user, "organizer_profile")
-                    and user.organizer_profile
-                    and first_registration.event.created_by == user.organizer_profile
-                ):
-                    raise ValidationError(
-                        {
-                            "permission": {
-                                "en": "You do not have permission to download registrations for this event.",
-                                "ar": "ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
-                            }
-                        }
-                    )
-
-                # Generate Excel file
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Event Registrations"
-
-                # Define headers for the Excel file
-                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
-                worksheet.append(headers)
-
-                # Set column widths for readability
-                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
-                for col, width in column_widths.items():
-                    worksheet.column_dimensions[col].width = width
-
-                # Populate Excel with data from the filtered queryset
-                for registration in queryset:
-                    row = [
-                        registration.user.get_full_name() or registration.user.username,
-                        registration.user.email,
-                        registration.user.country_code or "",
-                        registration.user.phone_number,
-                    ]
-                    worksheet.append(row)
-
-                # Save the workbook to a buffer
-                buffer = BytesIO()
-                workbook.save(buffer)
-                buffer.seek(0)
-
-                # Define file path and name
-                filename = "Event_Registrations.xlsx"
-                file_path = os.path.join(
-                    settings.STORAGE_PATH,
-                    "event_registration_sheets",
-                    str(event_id),
-                    filename,
-                )
-                default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                download_url = default_storage.url(file_path)
-
-                return JsonResponse({"downloadUrl": download_url})
-
-            # Default list response with pagination
+                queryset = queryset.filter(event_type=event_id)
             page = self.paginate_queryset(queryset)
             if page is not None:
                 serializer = self.get_serializer(page, many=True)
@@ -333,8 +224,8 @@ class EventViewSet(viewsets.ModelViewSet):
             serializer = self.get_serializer(queryset, many=True)
             return CustomResponse(
                 data=serializer.data,
-                message_en="Registrations retrieved successfully.",
-                message_ar="تم استرداد التسجيلات بنجاح.",
+                message_en="Events retrieved successfully",
+                message_ar="تم استرداد الأحداث بنجاح",
                 status_code=status.HTTP_200_OK,
             )
         except ValidationError as e:

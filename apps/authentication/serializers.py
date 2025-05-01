@@ -137,7 +137,6 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         email = attrs.get("email")
-        print("email: ", email)
         if not email:
             raise ValidationError(
                 {

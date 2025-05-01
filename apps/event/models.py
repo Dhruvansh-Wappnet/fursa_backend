@@ -16,18 +16,24 @@ from apps.organizationprofile.models import OrganizationProfile
 
 
 def get_event_image_path(instance, filename):
-    return os.path.join(settings.STORAGE_PATH, "event_images", str(instance.id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "event_images", str(uuid.uuid4()), filename)
 
 
 def get_event_sponsor_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "event_sponsor_images", str(instance.id), filename
+        settings.STORAGE_PATH, "event_sponsor_images", str(uuid.uuid4()), filename
     )
 
 
 def get_event_license_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "event_license_images", str(instance.id), filename
+        settings.STORAGE_PATH, "event_license_images", str(uuid.uuid4()), filename
     )
 
 

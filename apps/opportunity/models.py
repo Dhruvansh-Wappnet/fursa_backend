@@ -20,18 +20,24 @@ from apps.organizationprofile.models import OrganizationProfile
 
 
 def get_opportunity_license_path(instance, filename):
-    return os.path.join(settings.STORAGE_PATH, "license_images", str(instance.id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "license_images", str(uuid.uuid4()), filename)
 
 
 def get_opportunity_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "opportunity_images", str(instance.id), filename
+        settings.STORAGE_PATH, "opportunity_images", str(uuid.uuid4()), filename
     )
 
 
 def get_opportunity_sponsor_image_path(instance, filename):
+    import uuid
+
     return os.path.join(
-        settings.STORAGE_PATH, "opportunity_sponsor_images", str(instance.id), filename
+        settings.STORAGE_PATH, "opportunity_sponsor_images", str(uuid.uuid4()), filename
     )
 
 
@@ -139,7 +145,14 @@ class LearnServeOpportunity(Opportunity):
         related_name="learn_serve_opportunities_learning_type",
         limit_choices_to={"choice_type__name": "learning_type"},
     )
-
+    _gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="learn_serve_opportunity_genders",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "opportunity_gender"},
+    )
     # Updating format to reference MasterChoice
     _format = models.ForeignKey(
         MasterChoice,

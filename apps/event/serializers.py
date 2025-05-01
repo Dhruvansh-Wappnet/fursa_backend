@@ -20,6 +20,7 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.serializers import CustomUserSerializer  # noqa
 from apps.organizationprofile.models import OrganizationProfile
 
 
@@ -124,6 +125,11 @@ class EventSerializer(serializers.ModelSerializer):
     created_by = serializers.PrimaryKeyRelatedField(
         queryset=OrganizationProfile.objects.all(), required=False  # Set by view
     )
+    # created_by = serializers.PrimaryKeyRelatedField(
+    #     queryset=OrganizationProfile.objects.all(), required=False
+    # )
+    created_by = CustomUserSerializer(source="created_by.user", read_only=True, required=False)
+    event_type_display = serializers.SerializerMethodField(read_only=True)
     license_image = serializers.ImageField(allow_null=True, required=False)
     interest_names = serializers.ListField(
         child=serializers.DictField(), write_only=True, required=False
@@ -132,6 +138,7 @@ class EventSerializer(serializers.ModelSerializer):
     location_ar = serializers.CharField(read_only=True)
     is_registered = serializers.SerializerMethodField(read_only=True)
     is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
+    is_creator = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -165,6 +172,8 @@ class EventSerializer(serializers.ModelSerializer):
             "is_saved_to_calendar",
             "interest_display",
             "_interests",
+            "is_creator",
+            "event_type_display",
         ]
 
     def validate(self, data):
@@ -279,7 +288,6 @@ class EventSerializer(serializers.ModelSerializer):
             # Pop interest_names from validated_data
             _interests = validated_data.pop("_interests", None)
             interest_names = validated_data.pop("interest_names", [])
-            print("interest_names from validated_data: ", interest_names)
 
             # Fetch interest_names from request.POST manually
             request = self.context["request"]
@@ -300,8 +308,6 @@ class EventSerializer(serializers.ModelSerializer):
                 }
                 manual_interest_names.append(interest_data)
                 i += 1
-
-            print("manual_interest_names from request.POST: ", manual_interest_names)
 
             # Use manual_interest_names if available, otherwise fall back to validated_data
             interest_names = manual_interest_names or interest_names
@@ -381,7 +387,6 @@ class EventSerializer(serializers.ModelSerializer):
             _interests = validated_data.pop("_interests", None)
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
-            print("interest_names from validated_data: ", interest_names)
 
             # Fetch interest_names from request.POST manually
             request = self.context["request"]
@@ -402,8 +407,6 @@ class EventSerializer(serializers.ModelSerializer):
                 }
                 manual_interest_names.append(interest_data)
                 i += 1
-
-            print("manual_interest_names from request.POST: ", manual_interest_names)
 
             # Use manual_interest_names if available, otherwise fall back to validated_data
             interest_names = manual_interest_names or interest_names
@@ -482,6 +485,17 @@ class EventSerializer(serializers.ModelSerializer):
                 }
             )
 
+    def get_event_type_display(self, obj):
+        return MasterChoiceSerializer(obj.event_type).data if obj.event_type else None
+
+    def get_is_creator(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+
+        # Check if the current user is the creator of the event
+        return obj.created_by.user == request.user
+
     def get_is_registered(self, obj):
         request = self.context.get("request")
         if not request or not hasattr(request, "user") or request.user.is_anonymous:
@@ -509,6 +523,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
     event_title = serializers.SerializerMethodField(read_only=True)
     payment_required = serializers.SerializerMethodField(read_only=True)
     payment_status_details = serializers.SerializerMethodField(read_only=True)
+    full_name = serializers.SerializerMethodField()
+    user_contact_number = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = EventRegistration
@@ -527,6 +544,8 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "payment_status",
             "payment_status_details",
             "payment_required",
+            "full_name",
+            "user_contact_number",
         ]
         read_only_fields = [
             "id",
@@ -536,6 +555,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "is_attended",
             "payment_status",
         ]
+
+    def get_user_contact_number(self, obj):
+        return f"{obj.user.country_code} {obj.user.phone_number}"
+
+    def get_full_name(self, obj):
+        return obj.user.get_full_name() if obj.user else None
 
     def get_user_name(self, obj):
         return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.email

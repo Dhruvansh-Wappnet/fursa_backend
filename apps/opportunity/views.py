@@ -9,14 +9,19 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
+from django.db.models import Case
+from django.db.models import IntegerField
 from django.db.models import Q
 from django.db.models import Sum
+from django.db.models import Value
+from django.db.models import When
 from django.db.models.functions import Concat
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
+from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
@@ -100,6 +105,17 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
+
+        today = now().date()
+        queryset = queryset.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
 
         return queryset
 
@@ -353,11 +369,11 @@ class ListOpportunities(APIView):
         if request.user.is_authenticated:
             opportunities = VolunteerOpportunity.objects.filter(
                 created_by=request.user
-            ).order_by("-created_at")
+            ).order_by("due_date")
         else:
             opportunities = VolunteerOpportunity.objects.filter(
                 is_public=True, approval_status="approved"
-            ).order_by("-created_at")
+            ).order_by("due_date")
 
         # Apply filters (unchanged)
         search = request.query_params.get("search")
@@ -397,6 +413,17 @@ class ListOpportunities(APIView):
                     message_ar=f"قيمة الحالة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+        # Annotate opportunities with a flag for future/past due_date
+        today = now().date()
+        opportunities = opportunities.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
 
         paginator = self.pagination_class()
         try:
@@ -661,12 +688,11 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
-                message_en="Role soft deleted successfully",
-                message_ar="تم حذف الدور بنجاح (حذف ناعم)",
+                message_en="Role deleted successfully",
+                message_ar="تم حذف الدور بنجاح",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except Exception as e:
@@ -1503,15 +1529,12 @@ class VolunteerOpportunityTeamViewSet(viewsets.ModelViewSet):
                 message_en="You can only delete teams for opportunities you created.",
                 message_ar="يمكنك فقط حذف الفرق للفرص التي أنشأتها.",
             )
-
         try:
-            # Soft delete
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
-                message_en="Team soft deleted successfully",
-                message_ar="تم حذف الفريق بنجاح (حذف ناعم)",
+                message_en="Team deleted successfully",
+                message_ar="تم حذف الفريق بنجاح",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except Exception as e:
@@ -2037,9 +2060,7 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                             "ar": "يمكن فقط لمنشئ الفرصة حذف الفترات الزمنية.",
                         }
                     }
-                )
-
-            # Check if the time slot has any registrations
+                )  # Check if the time slot has any registrations
             if LearnServeOpportunityAssignment.objects.filter(
                 time_slot=instance, is_deleted=False
             ).exists():
@@ -2050,9 +2071,8 @@ class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-            instance.is_deleted = True
-            instance.deleted_at = timezone.now()
-            instance.save()
+            # Hard delete instead of soft delete
+            instance.delete()
             return CustomResponse(
                 data=None,
                 message_en="Time slot deleted successfully",

@@ -19,7 +19,9 @@ from apps.base.models import VerificationModel
 
 
 def get_profile_pic_path(instance, filename):
-    return os.path.join(settings.STORAGE_PATH, "profile_pics", str(instance.id), filename)
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "profile_pics", str(uuid.uuid4()), filename)
 
 
 def generate_otp():

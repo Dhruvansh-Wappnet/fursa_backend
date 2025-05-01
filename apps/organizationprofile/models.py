@@ -12,10 +12,12 @@ from apps.base.models import MasterChoice
 
 
 def get_document_path(instance, filename):
+    import uuid
+
     return os.path.join(
         settings.STORAGE_PATH,
         "organizer_documents",
-        str(instance.organizer_profile.id),
+        str(uuid.uuid4()),
         filename,
     )
 
