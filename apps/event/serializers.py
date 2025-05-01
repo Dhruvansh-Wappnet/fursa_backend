@@ -418,6 +418,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
     event_title = serializers.SerializerMethodField(read_only=True)
     payment_required = serializers.SerializerMethodField(read_only=True)
     payment_status_details = serializers.SerializerMethodField(read_only=True)
+    full_name = serializers.SerializerMethodField()
+    user_contact_number = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = EventRegistration
@@ -436,6 +439,8 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "payment_status",
             "payment_status_details",
             "payment_required",
+            "full_name",
+            "user_contact_number",
         ]
         read_only_fields = [
             "id",
@@ -445,6 +450,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "is_attended",
             "payment_status",
         ]
+
+    def get_user_contact_number(self, obj):
+        return f"{obj.user.country_code} {obj.user.phone_number}"
+
+    def get_full_name(self, obj):
+        return obj.user.get_full_name() if obj.user else None
 
     def get_user_name(self, obj):
         return f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.email
