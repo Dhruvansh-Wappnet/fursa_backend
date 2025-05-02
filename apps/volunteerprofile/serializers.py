@@ -13,7 +13,7 @@ from apps.volunteerprofile.models import VolunteerStatistics
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
-    dob = serializers.DateField(source="user.dob", required=False)
+    dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
 
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
@@ -31,7 +31,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         source="user.twitter_link", required=False, allow_null=True, allow_blank=True
     )
     nationality = serializers.CharField(
-        source="user.nationality", required=False
+        source="user.nationality", required=False, allow_null=True, allow_blank=True
     )  # Add nationality
 
     socialMedia = serializers.SerializerMethodField()
@@ -40,6 +40,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         source="_gender",
         write_only=True,
         required=False,
+        allow_null=True,
     )
 
     # Returns full gender details in the response

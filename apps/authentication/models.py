@@ -16,6 +16,7 @@ from .constants import UserType
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
 from apps.base.models import VerificationModel
+from apps.opportunity.constants import NationalityChoices
 
 
 def get_profile_pic_path(instance, filename):
@@ -107,7 +108,7 @@ class CustomUser(BaseModel, AbstractUser):
     )
     password_length = models.IntegerField(blank=True, null=True)
 
-    nationality = models.CharField(max_length=100, blank=True, null=True)
+    nationality = models.CharField(choices=NationalityChoices.choices, null=True, blank=True)
     birth_year = models.IntegerField(blank=True, null=True)
 
     USERNAME_FIELD = "email"
