@@ -15,6 +15,7 @@ from django.utils import timezone
 from apps.authentication.models import CustomUser
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.volunteerprofile.constants import VolunteerHealthStatusChoices
 
 
 def get_qr_code_path(instance, filename):
@@ -81,7 +82,9 @@ class VolunteerProfile(BaseModel):
     )
     occupation = models.CharField(max_length=100, blank=True, null=True)
     experience = models.TextField(blank=True, null=True)
-    health_concerns = models.TextField(blank=True, null=True)
+    health_concerns = models.CharField(
+        choices=VolunteerHealthStatusChoices.choices, blank=True, null=True
+    )
     is_public = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)
 
