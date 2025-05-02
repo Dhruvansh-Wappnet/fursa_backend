@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import DeleteAllTimeSlotsView
 from .views import FeedbackLikeView
 from .views import GetOpportunityDetails
 from .views import LearnServeOpportunityRegistrationListView
@@ -101,5 +102,10 @@ urlpatterns = [
         "volunteer-attendance/history/",
         VolunteerAttendanceHistoryView.as_view(),
         name="volunteer-attendance-history",
+    ),
+    path(
+        "delete-time-slots/<int:opportunity_id>/",
+        DeleteAllTimeSlotsView.as_view(),
+        name="delete-time-slot",
     ),
 ]
