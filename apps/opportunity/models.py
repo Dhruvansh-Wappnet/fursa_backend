@@ -7,7 +7,9 @@ from django.db import models
 from django.db.models import Sum
 
 from .constants import AttendanceStatusChoices
+from .constants import DeletionStatusChoices
 from .constants import LanguageChoices
+from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
@@ -58,13 +60,15 @@ class Opportunity(BaseModel):
     start_date = models.DateField()
     end_date = models.DateField()
     participants_needed = models.PositiveIntegerField(default=0)
-    age = models.PositiveIntegerField(null=True, blank=True)
+    from_age = models.PositiveIntegerField(null=True, blank=True)
+    to_age = models.PositiveIntegerField(null=True, blank=True)
+
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
     link = models.URLField(null=True, blank=True)
-    is_calendar = models.BooleanField(default=False)
+    is_calendar = models.BooleanField(default=True)
     primary_language = models.CharField(
         max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
     )
@@ -72,11 +76,21 @@ class Opportunity(BaseModel):
     location_en = models.CharField(max_length=255, null=True, blank=True)
     location_ar = models.CharField(max_length=255, null=True, blank=True)
 
+    opportunity_nationality = models.CharField(
+        choices=NationalityChoices.choices, null=True, blank=True
+    )
+    deletion_status = models.CharField(
+        max_length=20,
+        choices=DeletionStatusChoices.choices,
+        default=DeletionStatusChoices.NOT_REQUESTED,
+    )
+    deletion_rejected_reason = models.TextField(null=True, blank=True)
+
     class Meta:
         abstract = True
 
     def __str__(self):
-        return f"{self.title_en or self.title_ar} (Opportunity)"
+        return self.title_en or self.title_ar
 
 
 class VolunteerOpportunity(Opportunity):
@@ -103,7 +117,17 @@ class VolunteerOpportunity(Opportunity):
     interests = models.ManyToManyField(
         Interest, related_name="volunteer_opportunities", blank=True
     )
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="volunteer_opportunity_interests",
+        limit_choices_to={"choice_type__name": "volunteer_opportunity_interest"},
+    )
     generated_link = models.URLField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Volunteer Opportunity"
+        verbose_name_plural = "Volunteer Opportunities"
 
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Volunteer)"
@@ -121,7 +145,14 @@ class LearnServeOpportunity(Opportunity):
         related_name="learn_serve_opportunities_learning_type",
         limit_choices_to={"choice_type__name": "learning_type"},
     )
-
+    _gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        related_name="learn_serve_opportunity_genders",
+        blank=True,
+        null=True,
+        limit_choices_to={"choice_type__name": "opportunity_gender"},
+    )
     # Updating format to reference MasterChoice
     _format = models.ForeignKey(
         MasterChoice,
@@ -144,6 +175,16 @@ class LearnServeOpportunity(Opportunity):
     interests = models.ManyToManyField(
         Interest, related_name="learn_serve_opportunities", blank=True
     )
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="learnserve_opportunity_interests",
+        limit_choices_to={"choice_type__name": "learnserve_opportunity_interest"},
+    )
+
+    class Meta:
+        verbose_name = "LearnServe Opportunity"
+        verbose_name_plural = "LearnServe Opportunities"
 
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Learn & Serve)"
@@ -169,7 +210,7 @@ class OpportunityImage(BaseModel):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(  # Fixed typo: 'relacionado_name' to 'related_name'
+            models.CheckConstraint(
                 check=(
                     models.Q(
                         volunteer_opportunity__isnull=False,
@@ -204,7 +245,9 @@ class OpportunitySponsorImage(BaseModel):
         blank=True,
         related_name="opportunity_sponsor_images",
     )
-    image = models.ImageField(upload_to=get_opportunity_sponsor_image_path)
+    image = models.ImageField(
+        upload_to=get_opportunity_sponsor_image_path, null=True, blank=True
+    )
     organization = models.ForeignKey(
         OrganizationProfile, on_delete=models.SET_NULL, null=True, blank=True
     )

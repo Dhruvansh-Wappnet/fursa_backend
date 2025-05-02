@@ -9,14 +9,19 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
+from django.db.models import Case
+from django.db.models import IntegerField
 from django.db.models import Q
 from django.db.models import Sum
+from django.db.models import Value
+from django.db.models import When
 from django.db.models.functions import Concat
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
+from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
@@ -100,6 +105,17 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
+
+        today = now().date()
+        queryset = queryset.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
 
         return queryset
 
@@ -353,11 +369,11 @@ class ListOpportunities(APIView):
         if request.user.is_authenticated:
             opportunities = VolunteerOpportunity.objects.filter(
                 created_by=request.user
-            ).order_by("-created_at")
+            ).order_by("due_date")
         else:
             opportunities = VolunteerOpportunity.objects.filter(
                 is_public=True, approval_status="approved"
-            ).order_by("-created_at")
+            ).order_by("due_date")
 
         # Apply filters (unchanged)
         search = request.query_params.get("search")
@@ -397,6 +413,17 @@ class ListOpportunities(APIView):
                     message_ar=f"قيمة الحالة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+        # Annotate opportunities with a flag for future/past due_date
+        today = now().date()
+        opportunities = opportunities.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
 
         paginator = self.pagination_class()
         try:
@@ -842,27 +869,42 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
             # Get the required age from the opportunity
-            required_age = opportunity.age
-            if required_age is None:
+            required_age_from = opportunity.from_age
+            required_age_to = opportunity.to_age
+
+            if required_age_from is None:
                 raise ValidationError(
                     {
                         "opportunity": {
-                            "en": "Required age for this opportunity is not specified.",
-                            "ar": "العمر المطلوب لهذه الفرصة غير محدد.",
+                            "en": "Minimum required age for this opportunity is not specified.",
+                            "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
                         }
                     }
                 )
 
-            # Check if user's age meets the required age
-            if user_age < required_age:
-                raise ValidationError(
-                    {
-                        "age": {
-                            "en": f"User age ({user_age}) is below the required age ({required_age}) for this opportunity.",
-                            "ar": f"عمر المستخدم ({user_age}) أقل من العمر المطلوب ({required_age}) لهذه الفرصة.",
+            if required_age_to is None:
+                # If to_age is not specified, check if user_age is above or equal to from_age
+                if user_age < required_age_from:
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) is below the minimum required age ({required_age_from}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) أقل من الحد الأدنى للعمر المطلوب ({required_age_from}) لهذه الفرصة.",
+                            }
                         }
-                    }
-                )
+                    )
+            else:
+                # If to_age is specified, check if user_age is within the range
+                if user_age < required_age_from or user_age > required_age_to:
+                    required_age = f"{required_age_from} - {required_age_to}"
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) does not meet the required age range ({required_age}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) لا يتوافق مع النطاق العمري المطلوب ({required_age}) لهذه الفرصة.",
+                            }
+                        }
+                    )
 
             # Age requirement met, proceed with registration
             registration = serializer.save()
@@ -902,7 +944,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     "assignment_id": assignment.id if assignment else None,
                     "remaining_slots": remaining_slots,
                     "user_age": user_age,
-                    "required_age": required_age,
+                    "required_age_from": required_age_from,
+                    "required_age_to": required_age_to,
                     "meets_age_requirement": True,
                 },
                 message_en="Successfully registered for the opportunity.",
@@ -2090,7 +2133,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Include age details in response
             user_age = calculate_age(request.user.birth_year)
-            required_age = opportunity.age
+            required_age_from = opportunity.from_age
+            required_age_to = opportunity.to_age
 
             return CustomResponse(
                 data=serializer.data,
@@ -2100,7 +2144,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
                 meta={
                     "remaining_slots": remaining_slots,
                     "user_age": user_age,
-                    "required_age": required_age,
+                    "required_age_from": required_age_from,
+                    "required_age_to": required_age_to,
                 },
             )
         except ValidationError as e:

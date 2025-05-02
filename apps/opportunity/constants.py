@@ -20,3 +20,16 @@ class AttendanceStatusChoices(models.TextChoices):
     ENTRY = "ENTRY", "Entry Recorded"
     EXIT = "EXIT", "Exit Recorded"
     COMPLETED = "COMPLETED", "Completed"
+
+
+class NationalityChoices(models.TextChoices):
+    KUWAITIS = "kuwaitis", "Kuwaitis"
+    ALL = "all", "All"
+    OTHER = "other", "Other"
+
+
+class DeletionStatusChoices(models.TextChoices):
+    NOT_REQUESTED = "not_requested", "Not Requested"
+    PENDING = "pending", "Pending"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"

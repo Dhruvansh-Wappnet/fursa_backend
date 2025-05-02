@@ -10,10 +10,13 @@ from django.contrib.auth.models import BaseUserManager
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from .constants import InterestType
 from .constants import SocialMediaProviderChoices
 from .constants import UserType
 from apps.base.models import BaseModel
+from apps.base.models import MasterChoice
 from apps.base.models import VerificationModel
+from apps.opportunity.constants import NationalityChoices
 
 
 def get_profile_pic_path(instance, filename):
@@ -97,9 +100,15 @@ class CustomUser(BaseModel, AbstractUser):
     twitter_link = models.URLField(blank=True, null=True)
     user_type = models.CharField(max_length=20, choices=UserType.choices)
     interests = models.ManyToManyField("Interest", related_name="users", blank=True)
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="user_interests",
+        limit_choices_to={"choice_type__name": "user_interest"},
+    )
     password_length = models.IntegerField(blank=True, null=True)
 
-    nationality = models.CharField(max_length=100, blank=True, null=True)
+    nationality = models.CharField(choices=NationalityChoices.choices, null=True, blank=True)
     birth_year = models.IntegerField(blank=True, null=True)
 
     USERNAME_FIELD = "email"
@@ -115,6 +124,9 @@ class CustomUser(BaseModel, AbstractUser):
 class Interest(BaseModel):
     name_en = models.CharField(max_length=100)
     name_ar = models.CharField(max_length=100)
+    interest_type = models.CharField(
+        max_length=20, choices=InterestType.choices, blank=True, null=True
+    )
 
     class Meta:
         unique_together = ("name_en", "name_ar")

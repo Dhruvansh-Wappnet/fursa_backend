@@ -127,9 +127,21 @@ class OpportunityImageSerializer(serializers.ModelSerializer):
 
 
 class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
+    image = serializers.SerializerMethodField()
+
     class Meta:
         model = OpportunitySponsorImage
         fields = ["id", "image", "organization", "position"]
+
+    def get_image(self, obj):
+        # i want the profile_pic of the organization if present and if not then i want social_profile_pic_url and both not then null
+        if obj.organization:
+            if obj.organization.user.profile_pic:
+                return self.context["request"].build_absolute_uri(
+                    obj.organization.user.profile_pic.url
+                )
+            elif obj.organization.user.social_profile_pic_url:
+                return obj.organization.user.social_profile_pic_url
 
 
 class CustomUserSerializer(serializers.ModelSerializer):
@@ -187,8 +199,21 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     opportunity_images = OpportunityImageSerializer(many=True, read_only=True)
     opportunity_sponsor_images = OpportunitySponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
+
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="volunteer_opportunity_interest"
+        ),
+        # source="_interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+
+    interest_display = serializers.SerializerMethodField()
+
     interest_names = serializers.ListField(
-        child=serializers.CharField(), write_only=True, required=False
+        child=serializers.DictField(), write_only=True, required=False
     )
     license_image = serializers.ImageField(required=False, allow_null=True)
     user_type = serializers.CharField(source="created_by.user_type", read_only=True)
@@ -224,8 +249,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "due_date",
             "start_date",
             "end_date",
+            "opportunity_nationality",
             "participants_needed",
-            "age",
+            "from_age",
+            "to_age",
             "start_time",
             "end_time",
             "latitude",
@@ -256,6 +283,8 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "is_saved_to_calendar",
             "location_en",
             "location_ar",
+            "interest_display",
+            "_interests",
         ]
         read_only_fields = [
             "id",
@@ -271,6 +300,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "location_en",
             "location_ar",
         ]
+
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj._interests.exists():
+            return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
 
     def get_opportunity_type(self, obj):
         return "volunteer_opportunity"
@@ -418,7 +453,33 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
+        # interest_names = validated_data.pop("interest_names", [])
+        _interests = validated_data.pop("_interests", None)
+
         interest_names = validated_data.pop("interest_names", [])
+
+        # Fetch interest_names from request.POST manually
+        request = self.context["request"]
+        manual_interest_names = []
+        i = 0
+        while True:
+            name_en_key = f"interest_names[{i}][name_en]"
+            name_ar_key = f"interest_names[{i}][name_ar]"
+            interest_type_key = f"interest_names[{i}][interest_type]"
+
+            if name_en_key not in request.POST and name_ar_key not in request.POST:
+                break  # No more interest_names entries
+
+            interest_data = {
+                "name_en": request.POST.get(name_en_key, "").strip(),
+                "name_ar": request.POST.get(name_ar_key, "").strip(),
+                "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+            }
+            manual_interest_names.append(interest_data)
+            i += 1
+
+        interest_names = manual_interest_names
+
         validated_data = translate_opportunity_data(validated_data)
         user = self.context["request"].user
 
@@ -449,30 +510,25 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             opportunity.generated_link = registration_link
             opportunity.save()
 
+        if _interests is not None:
+            opportunity._interests.set(_interests)
+
         if interest_names:
             interests = []
-            input_lang = validated_data["primary_language"]
-            for name in interest_names:
-                normalized_name = name.strip().lower()
-                if input_lang == "en":
-                    name_en = normalized_name
-                    name_ar = translate_interest_name(normalized_name, "en", "ar")
-                else:
-                    name_ar = normalized_name
-                    name_en = translate_interest_name(normalized_name, "ar", "en")
-                if not name_en or not name_ar:
-                    raise ValidationError(
-                        {
-                            "non_field_errors": {
-                                "en": f"Failed to translate interest name: {name}",
-                                "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
-                            }
-                        }
+            for interest_data in interest_names:
+                name_en = interest_data.get("name_en", "").strip()
+                name_ar = interest_data.get("name_ar", "").strip()
+                interest_type = interest_data.get("interest_type", "").strip().lower()
+                if name_en and name_ar:
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en,
+                        name_ar=name_ar,
+                        defaults={"interest_type": interest_type},
                     )
-                interest, _ = Interest.objects.get_or_create(
-                    name_en=name_en, defaults={"name_ar": name_ar}
-                )
-                interests.append(interest)
+                    if interest.interest_type != interest_type:
+                        interest.interest_type = interest_type
+                        interest.save()
+                    interests.append(interest)
             opportunity.interests.set(interests)
 
         request = self.context["request"]
@@ -490,25 +546,63 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     image=request.FILES[key],
                     is_after_completed=is_after_completed,
                 )
-            elif key.startswith("opportunity_sponsor_images_"):
-                idx = key.split("_")[-1]
-                organization_id = request.POST.get(
-                    f"opportunity_sponsor_images_organization_{idx}"
-                )
-                position = request.POST.get(f"opportunity_sponsor_images_position_{idx}")
-                OpportunitySponsorImage.objects.create(
-                    volunteer_opportunity=opportunity,
-                    image=request.FILES[key],
-                    organization=OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
-                    position=int(position) if position else None,
-                )
+
+        # Handle opportunity_sponsor_images (only organization_id and position, no image)
+        i = 1
+        while True:
+            organization_key = f"opportunity_sponsor_images_organization_{i}"
+            position_key = f"opportunity_sponsor_images_position_{i}"
+
+            organization_id = request.POST.get(organization_key)
+            position = request.POST.get(position_key)
+
+            if not organization_id and not position:
+                break
+
+            sponsor_image_data = {
+                "volunteer_opportunity": opportunity,
+                "image": None,  # Explicitly set to null
+                "organization": OrganizationProfile.objects.get(id=organization_id)
+                if organization_id
+                else None,
+                "position": int(position) if position else None,
+            }
+
+            # Create only if at least organization or position is provided
+            if sponsor_image_data["organization"] or sponsor_image_data["position"]:
+                OpportunitySponsorImage.objects.create(**sponsor_image_data)
+
+            i += 1
 
         return opportunity
 
     def update(self, instance, validated_data):
+        _interests = validated_data.pop("_interests", None)
         interest_names = validated_data.pop("interest_names", None)
+
+        # Fetch interest_names from request.POST manually
+        request = self.context["request"]
+        manual_interest_names = []
+        i = 0
+        while True:
+            name_en_key = f"interest_names[{i}][name_en]"
+            name_ar_key = f"interest_names[{i}][name_ar]"
+            interest_type_key = f"interest_names[{i}][interest_type]"
+
+            if name_en_key not in request.POST and name_ar_key not in request.POST:
+                break  # No more interest_names entries
+
+            interest_data = {
+                "name_en": request.POST.get(name_en_key, "").strip(),
+                "name_ar": request.POST.get(name_ar_key, "").strip(),
+                "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+            }
+            manual_interest_names.append(interest_data)
+            i += 1
+
+        # Use manual_interest_names if available, otherwise fall back to validated_data
+        interest_names = manual_interest_names
+
         retranslate = (
             self.context["request"].query_params.get("retranslate", "false").lower() == "true"
         )
@@ -523,30 +617,29 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             setattr(instance, attr, value)
         instance.save()
 
-        if interest_names is not None:
+        if _interests is not None:
+            instance._interests.set(_interests)
+
+        if interest_names is None or not interest_names:
+            # Clear existing interests if no interest_names are provided
+            instance.interests.clear()
+        else:
+            # Process provided interest_names
             interests = []
-            input_lang = instance.primary_language
-            for name in interest_names:
-                normalized_name = name.strip().lower()
-                if input_lang == "en":
-                    name_en = normalized_name
-                    name_ar = translate_interest_name(normalized_name, "en", "ar")
-                else:
-                    name_ar = normalized_name
-                    name_en = translate_interest_name(normalized_name, "ar", "en")
-                if not name_en or not name_ar:
-                    raise ValidationError(
-                        {
-                            "non_field_errors": {
-                                "en": f"Failed to translate interest name: {name}",
-                                "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
-                            }
-                        }
+            for interest_data in interest_names:
+                name_en = interest_data.get("name_en", "").strip()
+                name_ar = interest_data.get("name_ar", "").strip()
+                interest_type = interest_data.get("interest_type", "").strip().lower()
+                if name_en and name_ar:
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en,
+                        name_ar=name_ar,
+                        defaults={"interest_type": interest_type},
                     )
-                interest, _ = Interest.objects.get_or_create(
-                    name_en=name_en, defaults={"name_ar": name_ar}
-                )
-                interests.append(interest)
+                    if interest.interest_type != interest_type:
+                        interest.interest_type = interest_type
+                        interest.save()
+                    interests.append(interest)
             instance.interests.set(interests)
 
         request = self.context["request"]
@@ -614,23 +707,35 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                             is_after_completed=is_after_completed,
                         )
 
-        if any(key.startswith("opportunity_sponsor_images_") for key in request.FILES):
+        # Handle opportunity_sponsor_images (only organization_id and position, no image)
+        if any(
+            key.startswith("opportunity_sponsor_images_organization_") for key in request.POST
+        ):
             instance.opportunity_sponsor_images.all().delete()
-            for key in request.FILES:
-                if key.startswith("opportunity_sponsor_images_"):
-                    idx = key.split("_")[-1]
-                    organization_id = request.POST.get(
-                        f"opportunity_sponsor_images_organization_{idx}"
-                    )
-                    position = request.POST.get(f"opportunity_sponsor_images_position_{idx}")
-                    OpportunitySponsorImage.objects.create(
-                        volunteer_opportunity=instance,
-                        image=request.FILES[key],
-                        organization=OrganizationProfile.objects.get(id=organization_id)
-                        if organization_id
-                        else None,
-                        position=int(position) if position else None,
-                    )
+            i = 1
+            while True:
+                organization_key = f"opportunity_sponsor_images_organization_{i}"
+                position_key = f"opportunity_sponsor_images_position_{i}"
+
+                organization_id = request.POST.get(organization_key)
+                position = request.POST.get(position_key)
+
+                if not organization_id and not position:
+                    break
+
+                sponsor_image_data = {
+                    "volunteer_opportunity": instance,
+                    "image": None,  # Explicitly set to null
+                    "organization": OrganizationProfile.objects.get(id=organization_id)
+                    if organization_id
+                    else None,
+                    "position": int(position) if position else None,
+                }
+
+                if sponsor_image_data["organization"] or sponsor_image_data["position"]:
+                    OpportunitySponsorImage.objects.create(**sponsor_image_data)
+
+                i += 1
 
         return instance
 
@@ -649,9 +754,32 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     opportunity_images = OpportunityImageSerializer(many=True, read_only=True)
     opportunity_sponsor_images = OpportunitySponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
-    interest_names = serializers.ListField(
-        child=serializers.CharField(), write_only=True, required=False
+
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="learnserve_opportunity_interest"
+        ),
+        # source="_interests",
+        many=True,
+        write_only=True,
+        required=False,
     )
+
+    interest_display = serializers.SerializerMethodField()
+
+    interest_names = serializers.ListField(
+        child=serializers.DictField(), write_only=True, required=False
+    )
+
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        source="_gender",
+        write_only=True,
+        required=False,
+    )
+
+    gender_display = serializers.SerializerMethodField()
+
     learning_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="learning_type"),
         source="_learning_type",
@@ -700,7 +828,9 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "start_date",
             "end_date",
             "participants_needed",
-            "age",
+            "opportunity_nationality",
+            "from_age",
+            "to_age",
             "start_time",
             "end_time",
             "latitude",
@@ -718,6 +848,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "certificate_type_display",
             "interests",
             "interest_names",
+            "gender",
+            "gender_display",
             "opportunity_images",
             "opportunity_sponsor_images",
             "after_completed_images_count",
@@ -728,6 +860,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "location_en",
             "location_ar",
             "is_saved_to_calendar",
+            "_interests",
+            "interest_display",
         ]
         read_only_fields = [
             "id",
@@ -740,6 +874,12 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "location_en",
             "location_ar",
         ]
+
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj._interests.exists():
+            return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
 
     def get_is_attended(self, obj):
         request = self.context.get("request")
@@ -764,6 +904,9 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if obj._certificate_type
             else None
         )
+
+    def get_gender_display(self, obj):
+        return MasterChoiceSerializer(obj._gender).data if obj._gender else None
 
     def get_registered_volunteers_count(self, obj):
         """Count the number of registered volunteers for this opportunity."""
@@ -934,7 +1077,33 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         try:
+            _interests = validated_data.pop("_interests", None)
+            # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", [])
+
+            # Fetch interest_names from request.POST manually
+            request = self.context["request"]
+            manual_interest_names = []
+            i = 0
+            while True:
+                name_en_key = f"interest_names[{i}][name_en]"
+                name_ar_key = f"interest_names[{i}][name_ar]"
+                interest_type_key = f"interest_names[{i}][interest_type]"
+
+                if name_en_key not in request.POST and name_ar_key not in request.POST:
+                    break  # No more interest_names entries
+
+                interest_data = {
+                    "name_en": request.POST.get(name_en_key, "").strip(),
+                    "name_ar": request.POST.get(name_ar_key, "").strip(),
+                    "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+                }
+                manual_interest_names.append(interest_data)
+                i += 1
+
+            # Use manual_interest_names if available, otherwise fall back to validated_data
+            interest_names = manual_interest_names or interest_names
+
             validated_data = translate_opportunity_data(validated_data)
             user = self.context["request"].user
 
@@ -950,30 +1119,25 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 opportunity.approval_status = OrganizationStatusChoices.APPROVED
                 opportunity.save()
 
+            if _interests is not None:
+                opportunity._interests.set(_interests)
+
             if interest_names:
                 interests = []
-                input_lang = validated_data.get("primary_language", "en")
-                for name in interest_names:
-                    normalized_name = name.strip().lower()
-                    if input_lang == "en":
-                        name_en = normalized_name
-                        name_ar = translate_interest_name(normalized_name, "en", "ar")
-                    else:
-                        name_ar = normalized_name
-                        name_en = translate_interest_name(normalized_name, "ar", "en")
-                    if not name_en or not name_ar:
-                        raise serializers.ValidationError(
-                            {
-                                "interest_names": {
-                                    "en": f"Failed to translate interest name: {name}",
-                                    "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
-                                }
-                            }
+                for interest_data in interest_names:
+                    name_en = interest_data.get("name_en", "").strip()
+                    name_ar = interest_data.get("name_ar", "").strip()
+                    interest_type = interest_data.get("interest_type", "").strip().lower()
+                    if name_en and name_ar:
+                        interest, _ = Interest.objects.get_or_create(
+                            name_en=name_en,
+                            name_ar=name_ar,
+                            defaults={"interest_type": interest_type},
                         )
-                    interest, _ = Interest.objects.get_or_create(
-                        name_en=name_en, defaults={"name_ar": name_ar}
-                    )
-                    interests.append(interest)
+                        if interest.interest_type != interest_type:
+                            interest.interest_type = interest_type
+                            interest.save()
+                        interests.append(interest)
                 opportunity.interests.set(interests)
 
             request = self.context["request"]
@@ -991,22 +1155,28 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         image=request.FILES[key],
                         is_after_completed=is_after_completed,
                     )
-                elif key.startswith("opportunity_sponsor_images_"):
-                    idx = key.split("_")[-1]
-                    organization_id = request.POST.get(
-                        f"opportunity_sponsor_images_organization_{idx}"
-                    )
-                    position = request.POST.get(f"opportunity_sponsor_images_position_{idx}")
-                    OpportunitySponsorImage.objects.create(
-                        learn_serve_opportunity=opportunity,
-                        image=request.FILES[key],
-                        organization=OrganizationProfile.objects.get(id=organization_id)
-                        if organization_id
-                        else None,
-                        position=int(position) if position else None,
-                    )
+            i = 1
+            while True:
+                organization_key = f"opportunity_sponsor_images_organization_{i}"
+                position_key = f"opportunity_sponsor_images_position_{i}"
+                organization_id = request.POST.get(organization_key)
+                position = request.POST.get(position_key)
+                if not organization_id and not position:
+                    break
+                sponsor_image_data = {
+                    "learn_serve_opportunity": opportunity,
+                    "image": None,
+                    "organization": OrganizationProfile.objects.get(id=organization_id)
+                    if organization_id
+                    else None,
+                    "position": int(position) if position else None,
+                }
+                if sponsor_image_data["organization"] or sponsor_image_data["position"]:
+                    OpportunitySponsorImage.objects.create(**sponsor_image_data)
+                i += 1
 
             return opportunity
+
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
         except Exception as e:
@@ -1021,6 +1191,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         try:
+            _interests = validated_data.pop("_interests", None)
             request = self.context["request"]
             if instance.created_by != request.user:
                 raise serializers.ValidationError(
@@ -1032,7 +1203,31 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     }
                 )
 
+            # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
+
+            # Fetch interest_names from request.POST manually
+            manual_interest_names = []
+            i = 0
+            while True:
+                name_en_key = f"interest_names[{i}][name_en]"
+                name_ar_key = f"interest_names[{i}][name_ar]"
+                interest_type_key = f"interest_names[{i}][interest_type]"
+
+                if name_en_key not in request.POST and name_ar_key not in request.POST:
+                    break  # No more interest_names entries
+
+                interest_data = {
+                    "name_en": request.POST.get(name_en_key, "").strip(),
+                    "name_ar": request.POST.get(name_ar_key, "").strip(),
+                    "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+                }
+                manual_interest_names.append(interest_data)
+                i += 1
+
+            # Use manual_interest_names if available, otherwise fall back to validated_data
+            interest_names = manual_interest_names or interest_names
+
             retranslate = request.query_params.get("retranslate", "false").lower() == "true"
 
             if retranslate:
@@ -1045,31 +1240,28 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 setattr(instance, attr, value)
             instance.save()
 
-            # Update interests if provided
-            if interest_names is not None:
+            if _interests is not None:
+                instance._interests.set(_interests)
+
+            # Update interests if provided, clear if not provided
+            if interest_names is None or not interest_names:
+                instance.interests.clear()
+            else:
                 interests = []
-                input_lang = instance.primary_language
-                for name in interest_names:
-                    normalized_name = name.strip().lower()
-                    if input_lang == "en":
-                        name_en = normalized_name
-                        name_ar = translate_interest_name(normalized_name, "en", "ar")
-                    else:
-                        name_ar = normalized_name
-                        name_en = translate_interest_name(normalized_name, "ar", "en")
-                    if not name_en or not name_ar:
-                        raise serializers.ValidationError(
-                            {
-                                "interest_names": {
-                                    "en": f"Failed to translate interest name: {name}",
-                                    "ar": f"فشل في ترجمة اسم الاهتمام: {name}",
-                                }
-                            }
+                for interest_data in interest_names:
+                    name_en = interest_data.get("name_en", "").strip()
+                    name_ar = interest_data.get("name_ar", "").strip()
+                    interest_type = interest_data.get("interest_type", "").strip().lower()
+                    if name_en and name_ar:
+                        interest, _ = Interest.objects.get_or_create(
+                            name_en=name_en,
+                            name_ar=name_ar,
+                            defaults={"interest_type": interest_type},
                         )
-                    interest, _ = Interest.objects.get_or_create(
-                        name_en=name_en, defaults={"name_ar": name_ar}
-                    )
-                    interests.append(interest)
+                        if interest.interest_type != interest_type:
+                            interest.interest_type = interest_type
+                            interest.save()
+                        interests.append(interest)
                 instance.interests.set(interests)
 
             # Handle opportunity images update based on status
@@ -1136,28 +1328,32 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                                 is_after_completed=is_after_completed,
                             )
 
-            # Handle sponsor images update
-            if any(key.startswith("opportunity_sponsor_images_") for key in request.FILES):
+            if any(
+                key.startswith("opportunity_sponsor_images_organization_")
+                for key in request.POST
+            ):
                 instance.opportunity_sponsor_images.all().delete()
-                for key in request.FILES:
-                    if key.startswith("opportunity_sponsor_images_"):
-                        idx = key.split("_")[-1]
-                        organization_id = request.POST.get(
-                            f"opportunity_sponsor_images_organization_{idx}"
-                        )
-                        position = request.POST.get(
-                            f"opportunity_sponsor_images_position_{idx}"
-                        )
-                        OpportunitySponsorImage.objects.create(
-                            learn_serve_opportunity=instance,
-                            image=request.FILES[key],
-                            organization=OrganizationProfile.objects.get(id=organization_id)
-                            if organization_id
-                            else None,
-                            position=int(position) if position else None,
-                        )
-
+                i = 1
+                while True:
+                    organization_key = f"opportunity_sponsor_images_organization_{i}"
+                    position_key = f"opportunity_sponsor_images_position_{i}"
+                    organization_id = request.POST.get(organization_key)
+                    position = request.POST.get(position_key)
+                    if not organization_id and not position:
+                        break
+                    sponsor_image_data = {
+                        "learn_serve_opportunity": instance,
+                        "image": None,
+                        "organization": OrganizationProfile.objects.get(id=organization_id)
+                        if organization_id
+                        else None,
+                        "position": int(position) if position else None,
+                    }
+                    if sponsor_image_data["organization"] or sponsor_image_data["position"]:
+                        OpportunitySponsorImage.objects.create(**sponsor_image_data)
+                    i += 1
             return instance
+
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
         except Exception as e:
@@ -1653,6 +1849,46 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                         }
                     )
 
+                # Ensure the user has a volunteer profile
+                if not hasattr(user, "volunteer_profile") or not user.volunteer_profile:
+                    raise ValidationError(
+                        {
+                            "volunteer_profile": {
+                                "en": "Volunteer profile is missing. Please complete your profile.",
+                                "ar": "ملف المتطوع مفقود. يرجى إكمال ملفك الشخصي.",
+                            }
+                        }
+                    )
+
+                # Ensure the user's gender is set
+                user_gender = user.volunteer_profile._gender
+                if not user_gender:
+                    raise ValidationError(
+                        {
+                            "gender": {
+                                "en": "Your gender is not set in your profile. Please update your profile.",
+                                "ar": "لم يتم تحديد جنسك في ملفك الشخصي. يرجى تحديث ملفك الشخصي.",
+                            }
+                        }
+                    )
+
+                # Validate opportunity gender
+                opportunity_gender = opportunity._gender if opportunity else None
+                if (
+                    opportunity_gender
+                    and user_gender
+                    and opportunity_gender.value_en.lower() != "both"
+                    and opportunity_gender != user_gender
+                ):
+                    raise ValidationError(
+                        {
+                            "gender": {
+                                "en": "Your gender does not match the required gender for this opportunity.",
+                                "ar": "جنسك لا يتطابق مع الجنس المطلوب لهذه الفرصة.",
+                            }
+                        }
+                    )
+
                 # 6. Check for conflicts with other opportunities
                 existing_registrations = VolunteerOpportunityRegistration.objects.filter(
                     user=user, is_deleted=False
@@ -1722,6 +1958,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             # If no time conflict (or times not provided), no conflict
 
             return data
+
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
         except Exception as e:
@@ -2411,29 +2648,45 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     }
                 )
 
-            required_age = opportunity.age
-            if required_age is None:
-                raise serializers.ValidationError(
+            required_age_from = opportunity.from_age
+            required_age_to = opportunity.to_age
+
+            if required_age_from is None:
+                raise ValidationError(
                     {
-                        "age": {
-                            "en": "Required age for this opportunity is not specified in the database.",
-                            "ar": "العمر المطلوب لهذه الفرصة غير محدد في قاعدة البيانات.",
+                        "opportunity": {
+                            "en": "Minimum required age for this opportunity is not specified.",
+                            "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
                         }
                     }
                 )
 
-            # Ensure user's age is greater than or equal to required age
-            if user_age < required_age:  # Changed from < to enforce >=
-                raise serializers.ValidationError(
-                    {
-                        "age": {
-                            "en": f"User age ({user_age}) must be greater than or equal to the required age ({required_age}).",
-                            "ar": f"يجب أن يكون عمر المستخدم ({user_age}) أكبر من أو يساوي العمر المطلوب ({required_age}).",
+            if required_age_to is None:
+                # If to_age is not specified, check if user_age is above or equal to from_age
+                if user_age < required_age_from:
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) is below the minimum required age ({required_age_from}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) أقل من الحد الأدنى للعمر المطلوب ({required_age_from}) لهذه الفرصة.",
+                            }
                         }
-                    }
-                )
+                    )
+            else:
+                # If to_age is specified, check if user_age is within the range
+                if user_age < required_age_from or user_age > required_age_to:
+                    required_age = f"{required_age_from} - {required_age_to}"
+                    raise ValidationError(
+                        {
+                            "age": {
+                                "en": f"User age ({user_age}) does not meet the required age range ({required_age}) for this opportunity.",
+                                "ar": f"عمر المستخدم ({user_age}) لا يتوافق مع النطاق العمري المطلوب ({required_age}) لهذه الفرصة.",
+                            }
+                        }
+                    )
 
             return data
+
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by view
         except Exception as e:

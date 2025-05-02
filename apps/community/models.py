@@ -11,6 +11,22 @@ from apps.base.models import BaseModel
 from apps.opportunity.constants import LanguageChoices
 
 
+class ForbiddenWord(BaseModel):
+    word_en = models.CharField(max_length=255, blank=True, null=True)
+    word_ar = models.CharField(max_length=255, blank=True, null=True)
+
+    def __str__(self):
+        return self.word_en or self.word_ar or "Unnamed Word"
+
+    def clean(self):
+        if not self.word_en and not self.word_ar:
+            raise ValidationError("At least one word (English or Arabic) must be provided.")
+
+    class Meta:
+        verbose_name = "Forbidden Word"
+        verbose_name_plural = "Forbidden Words"
+
+
 class Post(BaseModel):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="posts")
     title_en = models.CharField(max_length=255, blank=True, null=True)

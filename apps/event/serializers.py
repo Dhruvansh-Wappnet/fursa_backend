@@ -15,10 +15,12 @@ from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.serializers import UserSerializer as CustomUserSerializer
+from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
-from apps.opportunity.serializers import CustomUserSerializer
+from apps.opportunity.serializers import CustomUserSerializer  # noqa
 from apps.organizationprofile.models import OrganizationProfile
 
 
@@ -88,16 +90,41 @@ class EventSponsorImageSerializer(serializers.ModelSerializer):
     organization = serializers.PrimaryKeyRelatedField(
         queryset=OrganizationProfile.objects.all(), allow_null=True
     )
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = EventSponsorImage
         fields = ["id", "image", "organization", "position"]
+
+    def get_image(self, obj):
+        # i want the profile_pic of the organization if present and if not then i want social_profile_pic_url and both not then null
+        if obj.organization:
+            if obj.organization.user.profile_pic:
+                return self.context["request"].build_absolute_uri(
+                    obj.organization.user.profile_pic.url
+                )
+            elif obj.organization.user.social_profile_pic_url:
+                return obj.organization.user.social_profile_pic_url
 
 
 class EventSerializer(serializers.ModelSerializer):
     event_images = EventImageSerializer(many=True, read_only=True)
     event_sponsor_images = EventSponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
+
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_interest"),
+        # source="_interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+
+    interest_display = serializers.SerializerMethodField()
+
+    created_by = serializers.PrimaryKeyRelatedField(
+        queryset=OrganizationProfile.objects.all(), required=False  # Set by view
+    )
     # created_by = serializers.PrimaryKeyRelatedField(
     #     queryset=OrganizationProfile.objects.all(), required=False
     # )
@@ -105,7 +132,7 @@ class EventSerializer(serializers.ModelSerializer):
     event_type_display = serializers.SerializerMethodField(read_only=True)
     license_image = serializers.ImageField(allow_null=True, required=False)
     interest_names = serializers.ListField(
-        child=serializers.CharField(), write_only=True, required=False
+        child=serializers.DictField(), write_only=True, required=False
     )
     location_en = serializers.CharField(read_only=True)
     location_ar = serializers.CharField(read_only=True)
@@ -143,6 +170,8 @@ class EventSerializer(serializers.ModelSerializer):
             "event_sponsor_images",
             "is_registered",
             "is_saved_to_calendar",
+            "interest_display",
+            "_interests",
             "is_creator",
             "event_type_display",
         ]
@@ -217,6 +246,12 @@ class EventSerializer(serializers.ModelSerializer):
                 }
             )
 
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj._interests.exists():
+            return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
+
     def get_location_data(self, latitude, longitude):
         try:
             # Fetch location details in English
@@ -250,53 +285,87 @@ class EventSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         try:
+            # Pop interest_names from validated_data
+            _interests = validated_data.pop("_interests", None)
             interest_names = validated_data.pop("interest_names", [])
+
+            # Fetch interest_names from request.POST manually
+            request = self.context["request"]
+            manual_interest_names = []
+            i = 0
+            while True:
+                name_en_key = f"interest_names[{i}][name_en]"
+                name_ar_key = f"interest_names[{i}][name_ar]"
+                interest_type_key = f"interest_names[{i}][interest_type]"
+
+                if name_en_key not in request.POST and name_ar_key not in request.POST:
+                    break  # No more interest_names entries
+
+                interest_data = {
+                    "name_en": request.POST.get(name_en_key, "").strip(),
+                    "name_ar": request.POST.get(name_ar_key, "").strip(),
+                    "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+                }
+                manual_interest_names.append(interest_data)
+                i += 1
+
+            # Use manual_interest_names if available, otherwise fall back to validated_data
+            interest_names = manual_interest_names or interest_names
+
             source_lang = validated_data.get("primary_language", "en")
             translated_data = translate_event_data(validated_data, source_lang)
 
             # Create the event with all validated data, including created_by
             event = Event.objects.create(**translated_data)
 
+            if _interests is not None:
+                event._interests.set(_interests)
+
             # Handle interests from interest_names
             if interest_names:
                 interests = []
-                input_lang = source_lang
-                for name in interest_names:
-                    normalized_name = name.strip().lower()
-                    if input_lang == "en":
-                        name_en = normalized_name
-                        name_ar = translate_interest_name(normalized_name, "en", "ar")
-                    else:
-                        name_ar = normalized_name
-                        name_en = translate_interest_name(normalized_name, "ar", "en")
-                    interest, _ = Interest.objects.get_or_create(
-                        name_en=name_en, defaults={"name_ar": name_ar}
-                    )
-                    interests.append(interest)
+                for interest_data in interest_names:
+                    name_en = interest_data.get("name_en", "").strip()
+                    name_ar = interest_data.get("name_ar", "").strip()
+                    interest_type = interest_data.get("interest_type", "").strip().lower()
+                    if name_en and name_ar:
+                        interest, _ = Interest.objects.get_or_create(
+                            name_en=name_en,
+                            name_ar=name_ar,
+                            defaults={"interest_type": interest_type},
+                        )
+                        if interest.interest_type != interest_type:
+                            interest.interest_type = interest_type
+                            interest.save()
+                        interests.append(interest)
                 event.interests.set(interests)
 
             # Handle event images and sponsor images
-            request = self.context["request"]
             for key in request.FILES:
                 if key.startswith("event_images_"):
                     idx = key.split("_")[-1]
-                    event_image = EventImage.objects.create(  # noqa
-                        event=event, image=request.FILES[key]
-                    )  # noqa
-                elif key.startswith("event_sponsor_images_"):
-                    idx = key.split("_")[-1]
-                    organization_id = request.POST.get(
-                        f"event_sponsor_images_organization_{idx}"
-                    )
-                    position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                    sponsor_image = EventSponsorImage.objects.create(  # noqa
-                        event=event,
-                        image=request.FILES[key],
-                        organization=OrganizationProfile.objects.get(id=organization_id)
-                        if organization_id
-                        else None,
-                        position=int(position) if position else None,
-                    )
+                    EventImage.objects.create(event=event, image=request.FILES[key])
+
+            # After handling request.FILES for sponsor images
+            sponsor_keys = [
+                key
+                for key in request.POST
+                if key.startswith("event_sponsor_images_organization_")
+            ]
+            for key in sponsor_keys:
+                idx = key.split("_")[-1]
+                organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
+                position = request.POST.get(f"event_sponsor_images_position_{idx}")
+                # image = request.FILES.get(f"event_sponsor_images_{idx}")  # This may be None
+
+                EventSponsorImage.objects.create(
+                    event=event,
+                    image=None,
+                    organization=OrganizationProfile.objects.get(id=organization_id)
+                    if organization_id
+                    else None,
+                    position=int(position) if position else None,
+                )
 
             # Refresh the event to include related fields in the response
             event.refresh_from_db()
@@ -315,7 +384,33 @@ class EventSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         try:
+            _interests = validated_data.pop("_interests", None)
+            # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
+
+            # Fetch interest_names from request.POST manually
+            request = self.context["request"]
+            manual_interest_names = []
+            i = 0
+            while True:
+                name_en_key = f"interest_names[{i}][name_en]"
+                name_ar_key = f"interest_names[{i}][name_ar]"
+                interest_type_key = f"interest_names[{i}][interest_type]"
+
+                if name_en_key not in request.POST and name_ar_key not in request.POST:
+                    break  # No more interest_names entries
+
+                interest_data = {
+                    "name_en": request.POST.get(name_en_key, "").strip(),
+                    "name_ar": request.POST.get(name_ar_key, "").strip(),
+                    "interest_type": request.POST.get(interest_type_key, "").strip().lower(),
+                }
+                manual_interest_names.append(interest_data)
+                i += 1
+
+            # Use manual_interest_names if available, otherwise fall back to validated_data
+            interest_names = manual_interest_names or interest_names
+
             source_lang = validated_data.get("primary_language", "en")
             translated_data = translate_event_data(validated_data, source_lang)
 
@@ -323,24 +418,30 @@ class EventSerializer(serializers.ModelSerializer):
                 setattr(instance, attr, value)
             instance.save()
 
-            if interest_names is not None:
+            if _interests is not None:
+                instance._interests.set(_interests)
+
+            # Update interests if provided, clear if not provided or empty
+            if interest_names is None or not interest_names:
+                instance.interests.clear()
+            else:
                 interests = []
-                input_lang = source_lang
-                for name in interest_names:
-                    normalized_name = name.strip().lower()
-                    if input_lang == "en":
-                        name_en = normalized_name
-                        name_ar = translate_interest_name(normalized_name, "en", "ar")
-                    else:
-                        name_ar = normalized_name
-                        name_en = translate_interest_name(normalized_name, "ar", "en")
-                    interest, _ = Interest.objects.get_or_create(
-                        name_en=name_en, defaults={"name_ar": name_ar}
-                    )
-                    interests.append(interest)
+                for interest_data in interest_names:
+                    name_en = interest_data.get("name_en", "").strip()
+                    name_ar = interest_data.get("name_ar", "").strip()
+                    interest_type = interest_data.get("interest_type", "").strip().lower()
+                    if name_en and name_ar:
+                        interest, _ = Interest.objects.get_or_create(
+                            name_en=name_en,
+                            name_ar=name_ar,
+                            defaults={"interest_type": interest_type},
+                        )
+                        if interest.interest_type != interest_type:
+                            interest.interest_type = interest_type
+                            interest.save()
+                        interests.append(interest)
                 instance.interests.set(interests)
 
-            request = self.context["request"]
             if any(key.startswith("event_images_") for key in request.FILES):
                 instance.event_images.all().delete()
                 for key in request.FILES:
@@ -348,23 +449,27 @@ class EventSerializer(serializers.ModelSerializer):
                         idx = key.split("_")[-1]
                         EventImage.objects.create(event=instance, image=request.FILES[key])
 
-            if any(key.startswith("event_sponsor_images_") for key in request.FILES):
-                instance.event_sponsor_images.all().delete()
-                for key in request.FILES:
-                    if key.startswith("event_sponsor_images_"):
-                        idx = key.split("_")[-1]
-                        organization_id = request.POST.get(
-                            f"event_sponsor_images_organization_{idx}"
-                        )
-                        position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                        EventSponsorImage.objects.create(
-                            event=instance,
-                            image=request.FILES[key],
-                            organization=OrganizationProfile.objects.get(id=organization_id)
-                            if organization_id
-                            else None,
-                            position=int(position) if position else None,
-                        )
+            instance.event_sponsor_images.all().delete()
+
+            sponsor_keys = [
+                key
+                for key in request.POST
+                if key.startswith("event_sponsor_images_organization_")
+            ]
+            for key in sponsor_keys:
+                idx = key.split("_")[-1]
+                organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
+                position = request.POST.get(f"event_sponsor_images_position_{idx}")
+                # image = request.FILES.get(f"event_sponsor_images_{idx}")  # Can be None
+
+                EventSponsorImage.objects.create(
+                    event=instance,
+                    image=None,
+                    organization=OrganizationProfile.objects.get(id=organization_id)
+                    if organization_id
+                    else None,
+                    position=int(position) if position else None,
+                )
 
             instance.refresh_from_db()
             return instance

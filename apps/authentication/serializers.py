@@ -137,7 +137,6 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         email = attrs.get("email")
-        print("email: ", email)
         if not email:
             raise ValidationError(
                 {
@@ -833,4 +832,4 @@ class CheckUserSerializer(serializers.Serializer):
 class InterestSerializer(serializers.ModelSerializer):
     class Meta:
         model = Interest
-        fields = ["id", "name_en", "name_ar"]
+        fields = ["id", "name_en", "name_ar", "interest_type"]

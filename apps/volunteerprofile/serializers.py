@@ -12,7 +12,9 @@ from apps.volunteerprofile.models import VolunteerStatistics
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
-    dob = serializers.DateField(source="user.dob", required=False)
+    birth_year = serializers.IntegerField(source="user.birth_year", required=False)
+    dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
+
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
     )
@@ -29,7 +31,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         source="user.twitter_link", required=False, allow_null=True, allow_blank=True
     )
     nationality = serializers.CharField(
-        source="user.nationality", required=False
+        source="user.nationality", required=False, allow_null=True, allow_blank=True
     )  # Add nationality
 
     socialMedia = serializers.SerializerMethodField()
@@ -38,6 +40,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         source="_gender",
         write_only=True,
         required=False,
+        allow_null=True,
     )
 
     # Returns full gender details in the response
@@ -46,9 +49,19 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     # For response: Nested InterestSerializer (id + name)
     interests = InterestSerializer(source="user.interests", many=True, read_only=True)
 
-    # For request: Accepts only a list of interest names
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_interest"),
+        source="user._interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+
+    interest_display = serializers.SerializerMethodField()
+
+    # For request: Accepts a list of interest objects with name and type
     interest_names = serializers.ListField(
-        child=serializers.CharField(), write_only=True, required=False
+        child=serializers.DictField(), write_only=True, required=False
     )
 
     is_public = serializers.BooleanField(required=False)
@@ -69,7 +82,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "is_verified",
             "gender",
             "gender_display",
-            "dob",
+            "birth_year",
             "instagram_link",
             "whatsapp_link",
             "linkedin_link",
@@ -89,7 +102,16 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "current_year_hours",
             "badge_info",
             "statistics",
+            "_interests",
+            "interest_display",
+            "dob",
         ]
+
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj.user._interests.exists():
+            return MasterChoiceSerializer(obj.user._interests.all(), many=True).data
+        return None
 
     def get_gender_display(self, obj):
         """Return the serialized gender details in response."""
@@ -132,9 +154,16 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         """Update both `VolunteerProfile` and `CustomUser` fields."""
         user_data = validated_data.pop("user", {})
-        interest_names = validated_data.pop(
-            "interest_names", None
-        )  # Get interest names from request
+        interest_names = validated_data.pop("interest_names", None)
+
+        if user_data.get("dob"):
+            dob = user_data["dob"]
+            if isinstance(dob, str):
+                # Convert string to date object
+                from datetime import datetime
+
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            user_data["birth_year"] = dob.year if dob else None
 
         # Update VolunteerProfile fields
         for attr, value in validated_data.items():
@@ -144,18 +173,30 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         # Update User fields
         user = instance.user
         for attr, value in user_data.items():
-            setattr(user, attr, value)
+            if attr == "_interests":
+                user._interests.set(value)  # Set the many-to-many relationship
+            else:
+                setattr(user, attr, value)
         user.save()
 
         # Normalize and update interests
         if interest_names is not None:
-            normalized_names = [
-                name.strip().lower() for name in interest_names
-            ]  # Convert to lowercase
-            interests = [
-                Interest.objects.get_or_create(name_en=name, name_ar=name)[0]
-                for name in normalized_names
-            ]
+            interests = []
+            for interest_data in interest_names:
+                name_en = interest_data.get("name_en", "").strip()
+                name_ar = interest_data.get("name_ar", "").strip()
+                interest_type = interest_data.get("interest_type", "").strip().lower()
+                if name_en and name_ar:
+                    interest, _ = Interest.objects.get_or_create(
+                        name_en=name_en,
+                        name_ar=name_ar,
+                        defaults={"interest_type": interest_type},
+                    )
+                    # Update interest_type if it already exists
+                    if interest.interest_type != interest_type:
+                        interest.interest_type = interest_type
+                        interest.save()
+                    interests.append(interest)
             user.interests.set(interests)
 
         return instance

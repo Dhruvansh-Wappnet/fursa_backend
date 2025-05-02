@@ -7,10 +7,15 @@ import openpyxl
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Case
+from django.db.models import IntegerField
 from django.db.models import Q
+from django.db.models import Value
+from django.db.models import When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.timezone import now
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
@@ -54,6 +59,18 @@ class EventViewSet(viewsets.ModelViewSet):
         org_id = self.request.query_params.get("organization", None)
         if org_id:
             queryset = queryset.filter(created_by__id=org_id)
+
+        today = now().date()
+        queryset = queryset.annotate(
+            is_future=Case(
+                When(due_date__gte=today, then=Value(0)),  # Future or today
+                default=Value(1),  # Past
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "is_future", "due_date"
+        )  # Order by future first, then by due_date
+
         return queryset
 
     def create(self, request, *args, **kwargs):

@@ -54,6 +54,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         queryset=MasterChoice.objects.filter(choice_type__name="sector"),
         write_only=True,
         required=False,
+        allow_null=True,
     )
 
     # Returns full details of `_organizer_type` in responses
@@ -66,6 +67,16 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.CharField(), write_only=True, required=False
     )
+
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_interest"),
+        source="user._interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+
+    interest_display = serializers.SerializerMethodField()
 
     documents = OrganizationDocumentSerializer(many=True, read_only=True)
 
@@ -100,8 +111,16 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "new_documents",
             "longitude",
             "latitude",
-            "nationality",  # Add nationality
+            "nationality",
+            "interest_display",
+            "_interests",
         ]
+
+    def get_interest_display(self, obj):
+        """Return the serialized interest details in response."""
+        if obj.user._interests.exists():
+            return MasterChoiceSerializer(obj.user._interests.all(), many=True).data
+        return None
 
     def get_organizer_type_display(self, obj):
         """Return the serialized `_organizer_type` details in response."""
@@ -163,7 +182,10 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         # Update User fields
         user = instance.user
         for attr, value in user_data.items():
-            setattr(user, attr, value)
+            if attr == "_interests":
+                user._interests.set(value)
+            else:
+                setattr(user, attr, value)
         user.save()
 
         # Normalize and update interests
