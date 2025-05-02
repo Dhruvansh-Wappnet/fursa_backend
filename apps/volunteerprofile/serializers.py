@@ -13,6 +13,7 @@ from apps.volunteerprofile.models import VolunteerStatistics
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
+    dob = serializers.DateField(source="user.dob", required=False)
 
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
@@ -102,6 +103,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "statistics",
             "_interests",
             "interest_display",
+            "dob",
         ]
 
     def get_interest_display(self, obj):
@@ -152,6 +154,15 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         """Update both `VolunteerProfile` and `CustomUser` fields."""
         user_data = validated_data.pop("user", {})
         interest_names = validated_data.pop("interest_names", None)
+
+        if user_data.get("dob"):
+            dob = user_data["dob"]
+            if isinstance(dob, str):
+                # Convert string to date object
+                from datetime import datetime
+
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            user_data["birth_year"] = dob.year if dob else None
 
         # Update VolunteerProfile fields
         for attr, value in validated_data.items():

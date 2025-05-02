@@ -54,6 +54,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         queryset=MasterChoice.objects.filter(choice_type__name="sector"),
         write_only=True,
         required=False,
+        allow_null=True,
     )
 
     # Returns full details of `_organizer_type` in responses

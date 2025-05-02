@@ -25,6 +25,7 @@ class AttendanceStatusChoices(models.TextChoices):
 class NationalityChoices(models.TextChoices):
     KUWAITIS = "kuwaitis", "Kuwaitis"
     ALL = "all", "All"
+    OTHER = "other", "Other"
 
 
 class DeletionStatusChoices(models.TextChoices):
