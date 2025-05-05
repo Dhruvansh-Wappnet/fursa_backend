@@ -18,6 +18,7 @@ class Command(BaseCommand):
             ],
             "learning_type": [
                 {"value_en": "Workshops", "value_ar": "ورش العمل"},
+                {"value_en": "Internship", "value_ar": "التدريب الداخلي"},
                 {"value_en": "Tutoring Classes", "value_ar": "دروس خصوصية"},
                 {"value_en": "Sports Training", "value_ar": "التدريب الرياضي"},
                 {"value_en": "Lectures", "value_ar": "محاضرات"},
