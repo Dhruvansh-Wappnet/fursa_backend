@@ -85,6 +85,7 @@ class Opportunity(BaseModel):
         default=DeletionStatusChoices.NOT_REQUESTED,
     )
     deletion_rejected_reason = models.TextField(null=True, blank=True)
+    is_kuwaitis = models.BooleanField(default=False)
 
     class Meta:
         abstract = True

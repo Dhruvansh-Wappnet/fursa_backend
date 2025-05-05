@@ -36,6 +36,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import AttendanceStatusChoices
+from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
@@ -117,6 +118,11 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         ).order_by(
             "is_future", "due_date"
         )  # Order by future first, then by due_date
+
+        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        if self.request.user.is_authenticated:
+            if self.request.user.nationality != NationalityChoices.KUWAITIS:
+                queryset = queryset.filter(is_kuwaitis=False).distinct()
 
         return queryset
 
@@ -401,6 +407,11 @@ class ListOpportunities(APIView):
             opportunities = opportunities.filter(
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
+
+        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        if request.user.is_authenticated:
+            if request.user.nationality != NationalityChoices.KUWAITIS:
+                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         opportunity_status = request.query_params.get("status")
         if opportunity_status:

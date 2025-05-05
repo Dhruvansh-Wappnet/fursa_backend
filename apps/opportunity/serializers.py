@@ -285,6 +285,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "location_ar",
             "interest_display",
             "_interests",
+            "is_kuwaitis",
         ]
         read_only_fields = [
             "id",
@@ -862,6 +863,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "is_saved_to_calendar",
             "_interests",
             "interest_display",
+            "is_kuwaitis",
         ]
         read_only_fields = [
             "id",
@@ -2318,22 +2320,55 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                     }
                 )
 
-            # 2. Validate date is within opportunity's start_date and end_date
+            # Validate date
+            if not data.get("date"):
+                raise serializers.ValidationError(
+                    {
+                        "date": {
+                            "en": f"Date is required. Please provide a date between {opportunity.start_date} and {opportunity.end_date}.",
+                            "ar": f"التاريخ مطلوب. يرجى تقديم تاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
+                        }
+                    }
+                )
+
+            # Validate date is within opportunity's start_date and end_date
             if data.get("date"):
                 if not (opportunity.start_date <= data["date"] <= opportunity.end_date):
                     raise serializers.ValidationError(
                         {
                             "date": {
-                                "en": "Date must be between opportunity's start_date and end_date.",
-                                "ar": "يجب أن يكون التاريخ بين تاريخ البدء وتاريخ الانتهاء للفرصة.",
+                                "en": f"Date must be between {opportunity.start_date} and {opportunity.end_date}.",
+                                "ar": f"يجب أن يكون التاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
                             }
                         }
                     )
 
-            # 3. Validate time is within opportunity's start_time and end_time
+            # Validate start_time and end_time
             start_time = data.get("start_time")
             end_time = data.get("end_time")
 
+            # Check if both start_time and end_time are provided
+            if not start_time:
+                raise serializers.ValidationError(
+                    {
+                        "start_time": {
+                            "en": f"Start time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
+                            "ar": f"وقت البدء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
+                        }
+                    }
+                )
+
+            if not end_time:
+                raise serializers.ValidationError(
+                    {
+                        "end_time": {
+                            "en": f"End time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
+                            "ar": f"وقت الانتهاء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
+                        }
+                    }
+                )
+
+            # Validate time is within opportunity's start_time and end_time
             if start_time and end_time and opportunity.start_time and opportunity.end_time:
                 if not (
                     opportunity.start_time <= start_time <= end_time <= opportunity.end_time
@@ -2341,8 +2376,8 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {
                             "time": {
-                                "en": "Time slot must be within opportunity's start_time and end_time.",
-                                "ar": "يجب أن تكون الفترة الزمنية ضمن وقت البدء ووقت الانتهاء للفرصة.",
+                                "en": f"Time slot must be within {opportunity.start_time} and {opportunity.end_time}.",
+                                "ar": f"يجب أن تكون الفترة الزمنية بين {opportunity.start_time} و{opportunity.end_time}.",
                             }
                         }
                     )
@@ -2356,7 +2391,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                         }
                     )
 
-            # 5. Validate participants_needed
+            # Validate participants_needed
             participants = data.get("participants_needed")
             if participants:
                 # Calculate total participants already allocated for this opportunity
@@ -2383,7 +2418,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                     )
 
             return data
-        except ValidationError as e:  # noqa
+        except serializers.ValidationError as e:
             raise  # Re-raise to be caught by viewset
         except Exception as e:
             raise serializers.ValidationError(
