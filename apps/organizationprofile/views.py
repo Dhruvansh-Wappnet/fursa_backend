@@ -16,6 +16,7 @@ from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.serializers import OrganizationProfileListSerializer
 from apps.organizationprofile.serializers import OrganizerProfileSerializer
@@ -369,9 +370,9 @@ class ListOrganizationsView(APIView):
     )
     def get(self, request):
         # Fetch all non-deleted organization profiles
-        organizations = OrganizationProfile.objects.filter(is_deleted=False).select_related(
-            "user"
-        )
+        organizations = OrganizationProfile.objects.filter(
+            is_deleted=False, organization_status=OrganizationStatusChoices.APPROVED
+        ).select_related("user")
 
         # Apply name filter if provided
         name_filter = request.query_params.get("name", None)

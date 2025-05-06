@@ -6,6 +6,7 @@ from io import BytesIO
 
 import openpyxl
 from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
@@ -35,6 +36,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import AttendanceStatusChoices
+from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
 from .models import LearnServeOpportunity
@@ -116,6 +118,11 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         ).order_by(
             "is_future", "due_date"
         )  # Order by future first, then by due_date
+
+        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        if self.request.user.is_authenticated:
+            if self.request.user.nationality != NationalityChoices.KUWAITIS:
+                queryset = queryset.filter(is_kuwaitis=False).distinct()
 
         return queryset
 
@@ -400,6 +407,11 @@ class ListOpportunities(APIView):
             opportunities = opportunities.filter(
                 Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
             ).distinct()
+
+        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        if request.user.is_authenticated:
+            if request.user.nationality != NationalityChoices.KUWAITIS:
+                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         opportunity_status = request.query_params.get("status")
         if opportunity_status:
@@ -2715,3 +2727,53 @@ class VolunteerAttendanceHistoryView(generics.ListAPIView):
             message_ar="تم استرداد سجلات الحضور بنجاح",
             status_code=status.HTTP_200_OK,
         )
+
+
+# need to create 1 api to delete all the time slots for learn serve opportunity, also check if the time slots are not used in any registration and in payload i will get the learnserve opportunity id without using serializer
+class DeleteAllTimeSlotsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if the user is the creator of the opportunity
+            opportunity = get_object_or_404(
+                LearnServeOpportunity, id=opportunity_id, created_by=request.user
+            )
+
+            # Check if any time slots are registered
+            if LearnServeOpportunityAssignment.objects.filter(
+                time_slot__opportunity=opportunity, is_deleted=False
+            ).exists():
+                return CustomResponse(
+                    message_en="Cannot delete time slots. Volunteers are registered in these time slots.",
+                    message_ar="لا يمكن حذف الفترات الزمنية. المتطوعون مسجلون في هذه الفترات الزمنية.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Delete all time slots for the opportunity
+            LearnServeOpportuntiyTimeSlot.objects.filter(opportunity=opportunity).delete()
+
+            return CustomResponse(
+                message_en="All time slots deleted successfully.",
+                message_ar="تم حذف جميع الفترات الزمنية بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="Opportunity not found.",
+                message_ar="لم يتم العثور على الفرصة.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
