@@ -648,7 +648,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             download = request.query_params.get("download", "false").lower() == "true"
 
             # Filter by event if provided
-            event_id = request.query_params.get("event")
+            event_id = request.query_params.get("event_id")
             if event_id:
                 queryset = queryset.filter(event_id=event_id)
 
