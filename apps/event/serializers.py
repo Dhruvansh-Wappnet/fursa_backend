@@ -341,10 +341,25 @@ class EventSerializer(serializers.ModelSerializer):
                 event.interests.set(interests)
 
             # Handle event images and sponsor images
+            # for key in request.FILES:
+            #     if key.startswith("event_images_"):
+            #         idx = key.split("_")[-1]
+            #         EventImage.objects.create(event=event, image=request.FILES[key])
+            # Handle opportunity images
+            # Check for both old and new style keys for backward compatibility
             for key in request.FILES:
-                if key.startswith("event_images_"):
+                if key.startswith("new_event_images_"):
+                    # New style - used in the update method
+                    EventImage.objects.create(
+                        event=event, image=request.FILES[key], is_after_completed=False
+                    )
+                elif key.startswith("opportunity_images_"):
+                    # Old style - keep for backward compatibility
                     idx = key.split("_")[-1]
-                    EventImage.objects.create(event=event, image=request.FILES[key])
+                    EventImage.objects.create(
+                        event=event,
+                        image=request.FILES[key],
+                    )
 
             # After handling request.FILES for sponsor images
             sponsor_keys = [
@@ -414,6 +429,15 @@ class EventSerializer(serializers.ModelSerializer):
             source_lang = validated_data.get("primary_language", "en")
             translated_data = translate_event_data(validated_data, source_lang)
 
+            # Handle license_image_removed flag
+            license_image_removed = request.POST.get("license_image_removed") == "true"
+            if license_image_removed:
+                # Explicitly set license_image to None when the flag is true
+                instance.license_image = None
+                # Remove from validated_data if it exists to prevent overwriting with None
+                if "license_image" in validated_data:
+                    del validated_data["license_image"]
+
             for attr, value in translated_data.items():
                 setattr(instance, attr, value)
             instance.save()
@@ -450,6 +474,22 @@ class EventSerializer(serializers.ModelSerializer):
                         EventImage.objects.create(event=instance, image=request.FILES[key])
 
             instance.event_sponsor_images.all().delete()
+
+            #
+            # Get existing image IDs that should be kept
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+            print("existing_image_ids: ", existing_image_ids)
+
+            # Delete images that are not in the existing_image_ids list
+            instance.event_images.exclude(id__in=existing_image_ids).delete()
+
+            # Add new images
+            for key in request.FILES:
+                if key.startswith("new_event_images_"):
+                    EventImage.objects.create(
+                        event=instance,
+                        image=request.FILES[key],
+                    )
 
             sponsor_keys = [
                 key
