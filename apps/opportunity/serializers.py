@@ -533,8 +533,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             opportunity.interests.set(interests)
 
         request = self.context["request"]
+        # Handle opportunity images
+        # Check for both old and new style keys for backward compatibility
         for key in request.FILES:
-            if key.startswith("opportunity_images_"):
+            if key.startswith("new_opportunity_images_"):
+                # New style - used in the update method
+                OpportunityImage.objects.create(
+                    volunteer_opportunity=opportunity,
+                    image=request.FILES[key],
+                    is_after_completed=False,
+                )
+            elif key.startswith("opportunity_images_"):
+                # Old style - keep for backward compatibility
                 idx = key.split("_")[-1]
                 is_after_completed = (
                     request.POST.get(
@@ -613,6 +623,15 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 validated_data, source_lang=instance.primary_language
             )
 
+        # Handle license_image_removed flag
+        license_image_removed = request.POST.get("license_image_removed") == "true"
+        if license_image_removed:
+            # Explicitly set license_image to None when the flag is true
+            instance.license_image = None
+            # Remove from validated_data if it exists to prevent overwriting with None
+            if "license_image" in validated_data:
+                del validated_data["license_image"]
+
         # Update instance fields, including opportunity_status if provided
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -644,75 +663,66 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             instance.interests.set(interests)
 
         request = self.context["request"]
-        if any(key.startswith("opportunity_images_") for key in request.FILES):
-            if instance.opportunity_status == "completed":
-                # Preserve old images and append new ones with a limit
-                new_after_completed_count = sum(
-                    1
-                    for key in request.FILES
-                    if key.startswith("opportunity_images_")
-                    and (
-                        request.POST.get(
-                            f"opportunity_images_is_after_completed_{key.split('_')[-1]}",
-                            "false",
-                        ).lower()
-                        == "true"
-                        or instance.opportunity_status == "completed"
-                    )
-                )
-                current_after_completed_count = instance.opportunity_images.filter(
-                    is_after_completed=True
-                ).count()
 
-                if current_after_completed_count + new_after_completed_count > 10:
-                    raise serializers.ValidationError(
-                        {
-                            "non_field_errors": {
-                                "en": "Cannot have more than 10 images marked as after completion when opportunity is completed.",
-                                "ar": "لا يمكن أن يكون هناك أكثر من 10 صور تم وضع علامة عليها بعد الانتهاء عندما تكون الفرصة مكتملة.",
-                            }
+        # Handle opportunity images
+        if instance.opportunity_status != "completed":
+            # Get existing image IDs that should be kept
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+
+            # Delete images that are not in the existing_image_ids list
+            instance.opportunity_images.exclude(id__in=existing_image_ids).delete()
+
+            # Add new images
+            for key in request.FILES:
+                if key.startswith("new_opportunity_images_"):
+                    OpportunityImage.objects.create(
+                        volunteer_opportunity=instance,
+                        image=request.FILES[key],
+                        is_after_completed=False,
+                    )
+        else:
+            # For completed opportunities, handle differently
+            # Get count of existing after-completed images
+            current_after_completed_count = instance.opportunity_images.filter(
+                is_after_completed=True
+            ).count()
+
+            # Count new images being added
+            new_after_completed_count = sum(
+                1 for key in request.FILES if key.startswith("new_opportunity_images_")
+            )
+
+            # Check if adding new images would exceed the limit
+            if current_after_completed_count + new_after_completed_count > 10:
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Cannot have more than 10 images marked as after completion when opportunity is completed.",
+                            "ar": "لا يمكن أن يكون هناك أكثر من 10 صور تم وضع علامة عليها بعد الانتهاء عندما تكون الفرصة مكتملة.",
                         }
+                    }
+                )
+
+            # For completed opportunities, keep existing images and add new ones
+            for key in request.FILES:
+                if key.startswith("new_opportunity_images_"):
+                    OpportunityImage.objects.create(
+                        volunteer_opportunity=instance,
+                        image=request.FILES[key],
+                        is_after_completed=True,
                     )
 
-                # Append new images without deleting old ones
-                for key in request.FILES:
-                    if key.startswith("opportunity_images_"):
-                        idx = key.split("_")[-1]
-                        is_after_completed = (
-                            instance.opportunity_status == "completed"
-                            or request.POST.get(
-                                f"opportunity_images_is_after_completed_{idx}", "false"
-                            ).lower()
-                            == "true"
-                        )
-                        OpportunityImage.objects.create(
-                            volunteer_opportunity=instance,
-                            image=request.FILES[key],
-                            is_after_completed=is_after_completed,
-                        )
-            else:
-                # Clear old images and replace with new ones when not completed
-                instance.opportunity_images.all().delete()
-                for key in request.FILES:
-                    if key.startswith("opportunity_images_"):
-                        idx = key.split("_")[-1]
-                        is_after_completed = (
-                            request.POST.get(
-                                f"opportunity_images_is_after_completed_{idx}", "false"
-                            ).lower()
-                            == "true"
-                        )
-                        OpportunityImage.objects.create(
-                            volunteer_opportunity=instance,
-                            image=request.FILES[key],
-                            is_after_completed=is_after_completed,
-                        )
-
-        # Handle opportunity_sponsor_images (only organization_id and position, no image)
+        # Handle sponsor images similarly
         if any(
             key.startswith("opportunity_sponsor_images_organization_") for key in request.POST
         ):
-            instance.opportunity_sponsor_images.all().delete()
+            # Get existing sponsor image IDs that should be kept
+            existing_sponsor_ids = request.POST.getlist("existing_sponsor_image_ids", [])
+
+            # Delete sponsor images that are not in the existing_sponsor_ids list
+            instance.opportunity_sponsor_images.exclude(id__in=existing_sponsor_ids).delete()
+
+            # Add/update sponsor information
             i = 1
             while True:
                 organization_key = f"opportunity_sponsor_images_organization_{i}"
@@ -726,7 +736,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
                 sponsor_image_data = {
                     "volunteer_opportunity": instance,
-                    "image": None,  # Explicitly set to null
+                    "image": None,
                     "organization": OrganizationProfile.objects.get(id=organization_id)
                     if organization_id
                     else None,
@@ -1143,8 +1153,18 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 opportunity.interests.set(interests)
 
             request = self.context["request"]
+            # Handle opportunity images
+            # Check for both old and new style keys for backward compatibility
             for key in request.FILES:
-                if key.startswith("opportunity_images_"):
+                if key.startswith("new_opportunity_images_"):
+                    # New style - used in the update method
+                    OpportunityImage.objects.create(
+                        learn_serve_opportunity=opportunity,
+                        image=request.FILES[key],
+                        is_after_completed=False,
+                    )
+                elif key.startswith("opportunity_images_"):
+                    # Old style - keep for backward compatibility
                     idx = key.split("_")[-1]
                     is_after_completed = (
                         request.POST.get(
@@ -1157,6 +1177,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         image=request.FILES[key],
                         is_after_completed=is_after_completed,
                     )
+
             i = 1
             while True:
                 organization_key = f"opportunity_sponsor_images_organization_{i}"
@@ -1267,68 +1288,52 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 instance.interests.set(interests)
 
             # Handle opportunity images update based on status
-            if any(key.startswith("opportunity_images_") for key in request.FILES):
-                if instance.opportunity_status == "completed":
-                    # Preserve old images and append new ones with limit
-                    new_after_completed_count = sum(
-                        1
-                        for key in request.FILES
-                        if key.startswith("opportunity_images_")
-                        and (
-                            request.POST.get(
-                                f"opportunity_images_is_after_completed_{key.split('_')[-1]}",
-                                "false",
-                            ).lower()
-                            == "true"
-                            or instance.opportunity_status == "completed"
-                        )
-                    )
-                    current_after_completed_count = instance.opportunity_images.filter(
-                        is_after_completed=True
-                    ).count()
+            if instance.opportunity_status != "completed":
+                # Get existing image IDs that should be kept
+                existing_image_ids = request.POST.getlist("existing_image_ids", [])
 
-                    if current_after_completed_count + new_after_completed_count > 10:
-                        raise serializers.ValidationError(
-                            {
-                                "opportunity_images": {
-                                    "en": "Cannot have more than 10 images marked as after completion when opportunity is completed.",
-                                    "ar": "لا يمكن أن يكون هناك أكثر من 10 صور تم وضع علامة عليها بعد الانتهاء عندما تكون الفرصة مكتملة.",
-                                }
+                # Delete images that are not in the existing_image_ids list
+                instance.opportunity_images.exclude(id__in=existing_image_ids).delete()
+
+                # Add new images
+                for key in request.FILES:
+                    if key.startswith("new_opportunity_images_"):
+                        OpportunityImage.objects.create(
+                            learn_serve_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=False,
+                        )
+            else:
+                # For completed opportunities, handle differently
+                # Get count of existing after-completed images
+                current_after_completed_count = instance.opportunity_images.filter(
+                    is_after_completed=True
+                ).count()
+
+                # Count new images being added
+                new_after_completed_count = sum(
+                    1 for key in request.FILES if key.startswith("new_opportunity_images_")
+                )
+
+                # Check if adding new images would exceed the limit
+                if current_after_completed_count + new_after_completed_count > 10:
+                    raise serializers.ValidationError(
+                        {
+                            "non_field_errors": {
+                                "en": "Cannot have more than 10 images marked as after completion when opportunity is completed.",
+                                "ar": "لا يمكن أن يكون هناك أكثر من 10 صور تم وضع علامة عليها بعد الانتهاء عندما تكون الفرصة مكتملة.",
                             }
-                        )
+                        }
+                    )
 
-                    for key in request.FILES:
-                        if key.startswith("opportunity_images_"):
-                            idx = key.split("_")[-1]
-                            is_after_completed = (
-                                instance.opportunity_status == "completed"
-                                or request.POST.get(
-                                    f"opportunity_images_is_after_completed_{idx}", "false"
-                                ).lower()
-                                == "true"
-                            )
-                            OpportunityImage.objects.create(
-                                learn_serve_opportunity=instance,
-                                image=request.FILES[key],
-                                is_after_completed=is_after_completed,
-                            )
-                else:
-                    # Clear old images and replace with new ones
-                    instance.opportunity_images.all().delete()
-                    for key in request.FILES:
-                        if key.startswith("opportunity_images_"):
-                            idx = key.split("_")[-1]
-                            is_after_completed = (
-                                request.POST.get(
-                                    f"opportunity_images_is_after_completed_{idx}", "false"
-                                ).lower()
-                                == "true"
-                            )
-                            OpportunityImage.objects.create(
-                                learn_serve_opportunity=instance,
-                                image=request.FILES[key],
-                                is_after_completed=is_after_completed,
-                            )
+                # For completed opportunities, keep existing images and add new ones
+                for key in request.FILES:
+                    if key.startswith("new_opportunity_images_"):
+                        OpportunityImage.objects.create(
+                            learn_serve_opportunity=instance,
+                            image=request.FILES[key],
+                            is_after_completed=True,
+                        )
 
             if any(
                 key.startswith("opportunity_sponsor_images_organization_")
@@ -2419,6 +2424,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
 
             return data
         except serializers.ValidationError as e:
+            print(f"Validation error: {e}")  # Log the error for debugging
             raise  # Re-raise to be caught by viewset
         except Exception as e:
             raise serializers.ValidationError(
