@@ -351,7 +351,7 @@ class EventSerializer(serializers.ModelSerializer):
                 if key.startswith("new_event_images_"):
                     # New style - used in the update method
                     EventImage.objects.create(
-                        event=event, image=request.FILES[key], is_after_completed=False
+                        event=event, image=request.FILES[key]
                     )
                 elif key.startswith("opportunity_images_"):
                     # Old style - keep for backward compatibility
