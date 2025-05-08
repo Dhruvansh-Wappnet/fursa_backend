@@ -24,6 +24,7 @@ from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
 
 from .models import Event
 from .models import EventFeedback
@@ -1719,3 +1720,72 @@ class EventFeedbackLikeViewSet(viewsets.ModelViewSet):
             message="Feedback likes retrieved successfully.",
             status_code=status.HTTP_200_OK,
         )
+
+
+class UnregisterEventView(APIView):
+    """
+    View for unregistering from an event.
+    """
+
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [TokenAuthentication]
+
+    def delete(self, request, event_id):
+        try:
+            # Get the event registration
+            registration = get_object_or_404(
+                EventRegistration, event_id=event_id, user=request.user, is_deleted=False
+            )
+
+            # Store event and user info before deletion
+            event = registration.event
+            user = registration.user
+            unregistration_time = timezone.now()
+
+            # Send email notification to event creator
+            html_message = render_to_string(
+                "emails/event_unregistration_notification.html",
+                {
+                    "event_title": event.title_en or event.title_ar,
+                    "user_name": user.get_full_name(),
+                    "user_email": user.email,
+                    "unregistration_time": unregistration_time,
+                },
+            )
+            plain_message = strip_tags(html_message)
+
+            # Send email asynchronously
+            send_email_task.delay(
+                "Event Unregistration Notification",
+                plain_message,
+                [event.created_by.user.email],
+                html_message=html_message,
+            )
+
+            # Create notification for event creator
+            create_notification_for_users(
+                title_en="Event Unregistration",
+                title_ar="إلغاء التسجيل في الحدث",
+                message_en=f"{user.get_full_name()} has unregistered from your event '{event.title_en}'",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل في الحدث الخاص بك '{event.title_ar}'",
+                user_ids=[event.created_by.user.id],
+            )
+
+            # Permanently delete the registration
+            registration.delete()
+
+            return CustomResponse(
+                data=None,
+                message_en="Successfully unregistered from the event.",
+                message_ar="تم إلغاء التسجيل في الحدث بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An error occurred while unregistering from the event.",
+                message_ar="حدث خطأ أثناء إلغاء التسجيل في الحدث.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )

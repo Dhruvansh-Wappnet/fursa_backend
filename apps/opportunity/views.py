@@ -2949,3 +2949,158 @@ class DeleteAllRolesView(APIView):
                 message_ar="لم يتم العثور على الفرصة.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
+
+
+class UnregisterVolunteerOpportunityView(APIView):
+    """
+    API View to unregister from a volunteer opportunity.
+    DELETE: Permanently delete the registration for the authenticated user
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if registration exists
+            registration = get_object_or_404(
+                VolunteerOpportunityRegistration,
+                opportunity_id=opportunity_id,
+                user=request.user,
+                is_deleted=False,
+            )
+
+            opportunity = registration.opportunity
+            user = request.user
+            unregistered_at = timezone.now()
+
+            # Delete any assignments associated with this registration
+            VolunteerOpportunityAssignment.objects.filter(registration=registration).delete()
+
+            # Delete the registration permanently
+            registration.delete()
+
+            # Send email notification to opportunity creator
+            subject = "Volunteer Unregistration Notification"
+            html_message = render_to_string(
+                "emails/volunteer_unregistration_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "user": user,
+                    "unregistered_at": unregistered_at,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Create notification for opportunity creator
+            create_notification_for_users(
+                title_en=f"Volunteer Unregistration: {opportunity.title_en}",
+                title_ar=f"إلغاء تسجيل المتطوع: {opportunity.title_ar}",
+                message_en=f"{user.get_full_name()} has unregistered from your volunteer opportunity.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التطوع الخاصة بك.",
+                user_ids=[opportunity.created_by.id],
+            )
+
+            return CustomResponse(
+                message_en="Successfully unregistered from the opportunity.",
+                message_ar="تم إلغاء التسجيل من الفرصة بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="You are not registered for this opportunity.",
+                message_ar="أنت غير مسجل في هذه الفرصة.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def post(self, request, opportunity_id):
+        # Add post method to support both DELETE and POST
+        return self.delete(request, opportunity_id)
+
+
+class UnregisterLearnServeOpportunityView(APIView):
+    """
+    API View to unregister from a learn serve opportunity.
+    DELETE: Permanently delete the registration for the authenticated user
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if registration exists
+            registration = get_object_or_404(
+                LearnServeOpportunityRegistration,
+                opportunity_id=opportunity_id,
+                user=request.user,
+            )
+
+            opportunity = registration.opportunity
+            user = request.user
+            unregistered_at = timezone.now()
+
+            # Delete any assignments associated with this registration
+            LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
+
+            # Delete the registration permanently
+            registration.delete()
+
+            # Send email notification to opportunity creator
+            subject = "Learn & Serve Unregistration Notification"
+            html_message = render_to_string(
+                "emails/learn_serve_unregistration_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "user": user,
+                    "unregistered_at": unregistered_at,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Create notification for opportunity creator
+            create_notification_for_users(
+                title_en=f"Learn & Serve Unregistration: {opportunity.title_en}",
+                title_ar=f"إلغاء تسجيل التعلم والخدمة: {opportunity.title_ar}",
+                message_en=f"{user.get_full_name()} has unregistered from your learn & serve opportunity.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التعلم والخدمة الخاصة بك.",
+                user_ids=[opportunity.created_by.id],
+            )
+
+            return CustomResponse(
+                message_en="Successfully unregistered from the learn serve opportunity.",
+                message_ar="تم إلغاء التسجيل من فرصة التعلم والخدمة بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="You are not registered for this learn serve opportunity.",
+                message_ar="أنت غير مسجل في فرصة التعلم والخدمة هذه.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def post(self, request, opportunity_id):
+        # Add post method to support both DELETE and POST
+        return self.delete(request, opportunity_id)

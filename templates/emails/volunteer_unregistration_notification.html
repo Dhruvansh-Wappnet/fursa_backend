@@ -1,0 +1,18 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ opportunity.created_by.get_full_name }},</p>
+
+<p>A volunteer has unregistered from your opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+
+<p>Unregistration Details:</p>
+<ul>
+    <li><strong>Volunteer Name:</strong> {{ user.get_full_name }}</li>
+    <li><strong>Email:</strong> {{ user.email }}</li>
+    <li><strong>Unregistered on:</strong> {{ unregistered_at }}</li>
+</ul>
+
+<p>You can review this and other registrations in your dashboard.</p>
+
+<p>Best regards,<br>The Fursa Team</p>
+{% endblock %}

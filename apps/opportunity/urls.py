@@ -16,6 +16,8 @@ from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
+from .views import UnregisterLearnServeOpportunityView
+from .views import UnregisterVolunteerOpportunityView
 from .views import UpdateAttendanceView
 from .views import VolunteerAttendanceHistoryView
 from .views import VolunteerAttendanceView
@@ -113,5 +115,15 @@ urlpatterns = [
         "delete-roles/<int:opportunity_id>/",
         DeleteAllRolesView.as_view(),
         name="delete-roles",
+    ),
+    path(
+        "volunteer-opportunities/<int:opportunity_id>/unregister/",
+        UnregisterVolunteerOpportunityView.as_view(),
+        name="unregister-volunteer-opportunity",
+    ),
+    path(
+        "learn-serve-opportunities/<int:opportunity_id>/unregister/",
+        UnregisterLearnServeOpportunityView.as_view(),
+        name="unregister-learn-serve-opportunity",
     ),
 ]

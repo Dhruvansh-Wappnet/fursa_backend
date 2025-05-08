@@ -86,7 +86,7 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
 class EventImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = EventImage
-        fields = ["id", "image", "is_after_completed"]
+        fields = ["id", "image"]
 
 
 class EventSponsorImageSerializer(serializers.ModelSerializer):
