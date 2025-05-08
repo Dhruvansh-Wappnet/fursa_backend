@@ -1,0 +1,18 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear Event Creator,</p>
+
+<p>A participant has unregistered from your event: <strong>{{ event_title }}</strong></p>
+
+<p>Unregistration Details:</p>
+<ul>
+    <li><strong>Participant Name:</strong> {{ user_name }}</li>
+    <li><strong>Email:</strong> {{ user_email }}</li>
+    <li><strong>Unregistered on:</strong> {{ unregistration_time }}</li>
+</ul>
+
+<p>You can review this and other registrations in your dashboard.</p>
+
+<p>Best regards,<br>The Fursa Team</p>
+{% endblock %}

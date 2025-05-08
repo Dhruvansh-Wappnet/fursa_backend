@@ -67,6 +67,7 @@ from .serializers import VolunteerOpportunityTeamSerializer
 from apps.authentication.tasks import send_email_task
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 
@@ -276,7 +277,67 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 instance, data=request.data, partial=partial, context={"request": request}
             )
             serializer.is_valid(raise_exception=True)
+
+            # Track which fields are being updated
+            updated_fields = []
+            for field in request.data:
+                if field in [
+                    "title_en",
+                    "title_ar",
+                    "description_en",
+                    "description_ar",
+                    "start_date",
+                    "end_date",
+                    "location_en",
+                    "location_ar",
+                ]:
+                    updated_fields.append(field)
+
             self.perform_update(serializer)
+
+            # Send notifications and emails to registered users if any fields were updated
+            if updated_fields:
+                # Get all registered users for this opportunity
+                registered_users = LearnServeOpportunityRegistration.objects.filter(
+                    opportunity=instance
+                ).select_related("user")
+
+                # Send notifications and emails to each registered user
+                for registration in registered_users:
+                    user = registration.user
+
+                    # Prepare email content
+                    subject = "Learn & Serve Opportunity Update Notification"
+                    html_message = render_to_string(
+                        "emails/learn_serve_update_notification.html",
+                        {
+                            "user": user,
+                            "opportunity": instance,
+                            "updated_fields": updated_fields,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
+
+                    # Send email using Celery task
+                    send_email_task.delay(
+                        subject, plain_message, [user.email], html_message=html_message
+                    )
+
+                    # Create notification
+                    notification_title_en = f"Update to {instance.title_en}"
+                    notification_title_ar = f"تحديث {instance.title_ar}"
+                    notification_message_en = f"The learn & serve opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
+                    notification_message_ar = f"تم تحديث فرصة التعلم والخدمة. التغييرات التي تمت على: {', '.join(updated_fields)}"
+
+                    # Create notification for the user
+                    create_notification_for_users(
+                        title_en=notification_title_en,
+                        title_ar=notification_title_ar,
+                        message_en=notification_message_en,
+                        message_ar=notification_message_ar,
+                        user_ids=[user.id],
+                    )
+
             return CustomResponse(
                 data=serializer.data,
                 message_en="Opportunity updated successfully",
@@ -444,10 +505,7 @@ class ListOpportunities(APIView):
                 page, many=True, context={"request": request}
             )
             return paginator.get_paginated_response(serializer.data)
-        except Exception as e:
-            serializer = VolunteerOpportunitySerializer(
-                opportunities, many=True, context={"request": request}
-            )
+        except Exception as e:  # noqa
             return CustomResponse(
                 data=serializer.data,
                 message_en=f"Data retrieved successfully (pagination skipped due to: {str(e)})",
@@ -534,6 +592,22 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         latitude = self.request.data.get("latitude")
         longitude = self.request.data.get("longitude")
+
+        # Track which fields are being updated
+        updated_fields = []
+        for field in request.data:
+            if field in [
+                "title_en",
+                "title_ar",
+                "description_en",
+                "description_ar",
+                "start_date",
+                "end_date",
+                "location_en",
+                "location_ar",
+            ]:
+                updated_fields.append(field)
+
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
@@ -553,6 +627,52 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 serializer.save(location_en=location_en, location_ar=location_ar)
             else:
                 serializer.save()
+
+            # Send notifications and emails to registered users if any fields were updated
+            if updated_fields:
+                # Get all registered users for this opportunity
+                registered_users = VolunteerOpportunityRegistration.objects.filter(
+                    opportunity=instance, is_deleted=False
+                ).select_related("user")
+
+                # Send notifications and emails to each registered user
+                for registration in registered_users:
+                    user = registration.user
+
+                    # Prepare email content
+                    subject = "Opportunity Update Notification"
+                    html_message = render_to_string(
+                        "emails/opportunity_update_notification.html",
+                        {
+                            "user": user,
+                            "opportunity": instance,
+                            "updated_fields": updated_fields,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
+
+                    # Send email using Celery task
+                    send_email_task.delay(
+                        subject, plain_message, [user.email], html_message=html_message
+                    )
+
+                    # Create notification
+                    notification_title_en = f"Update to {instance.title_en}"
+                    notification_title_ar = f"تحديث {instance.title_ar}"
+                    notification_message_en = f"The opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
+                    notification_message_ar = (
+                        f"تم تحديث الفرصة. التغييرات التي تمت على: {', '.join(updated_fields)}"
+                    )
+
+                    # Create notification for the user
+                    create_notification_for_users(
+                        title_en=notification_title_en,
+                        title_ar=notification_title_ar,
+                        message_en=notification_message_en,
+                        message_ar=notification_message_ar,
+                        user_ids=[user.id],
+                    )
+
         except Exception as e:
             return CustomResponse(
                 data=None,
@@ -2777,3 +2897,210 @@ class DeleteAllTimeSlotsView(APIView):
                 message_ar="لم يتم العثور على الفرصة.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
+
+
+class DeleteAllRolesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if the user is the creator of the opportunity
+            opportunity = get_object_or_404(
+                VolunteerOpportunity,
+                id=opportunity_id,
+                created_by=request.user,
+                is_deleted=False,
+            )
+
+            # Check if any roles are assigned to volunteers
+            if VolunteerOpportunityAssignment.objects.filter(
+                role__opportunity=opportunity, is_deleted=False
+            ).exists():
+                return CustomResponse(
+                    message_en="Cannot delete roles. Volunteers are assigned to these roles.",
+                    message_ar="لا يمكن حذف الأدوار. المتطوعون معينون في هذه الأدوار.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Delete all roles for the opportunity
+            VolunteerOpportunityRole.objects.filter(opportunity=opportunity).delete()
+
+            return CustomResponse(
+                message_en="All roles deleted successfully.",
+                message_ar="تم حذف جميع الأدوار بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="Opportunity not found.",
+                message_ar="لم يتم العثور على الفرصة.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+
+class UnregisterVolunteerOpportunityView(APIView):
+    """
+    API View to unregister from a volunteer opportunity.
+    DELETE: Permanently delete the registration for the authenticated user
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if registration exists
+            registration = get_object_or_404(
+                VolunteerOpportunityRegistration,
+                opportunity_id=opportunity_id,
+                user=request.user,
+                is_deleted=False,
+            )
+
+            opportunity = registration.opportunity
+            user = request.user
+            unregistered_at = timezone.now()
+
+            # Delete any assignments associated with this registration
+            VolunteerOpportunityAssignment.objects.filter(registration=registration).delete()
+
+            # Delete the registration permanently
+            registration.delete()
+
+            # Send email notification to opportunity creator
+            subject = "Volunteer Unregistration Notification"
+            html_message = render_to_string(
+                "emails/volunteer_unregistration_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "user": user,
+                    "unregistered_at": unregistered_at,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Create notification for opportunity creator
+            create_notification_for_users(
+                title_en=f"Volunteer Unregistration: {opportunity.title_en}",
+                title_ar=f"إلغاء تسجيل المتطوع: {opportunity.title_ar}",
+                message_en=f"{user.get_full_name()} has unregistered from your volunteer opportunity.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التطوع الخاصة بك.",
+                user_ids=[opportunity.created_by.id],
+            )
+
+            return CustomResponse(
+                message_en="Successfully unregistered from the opportunity.",
+                message_ar="تم إلغاء التسجيل من الفرصة بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="You are not registered for this opportunity.",
+                message_ar="أنت غير مسجل في هذه الفرصة.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def post(self, request, opportunity_id):
+        # Add post method to support both DELETE and POST
+        return self.delete(request, opportunity_id)
+
+
+class UnregisterLearnServeOpportunityView(APIView):
+    """
+    API View to unregister from a learn serve opportunity.
+    DELETE: Permanently delete the registration for the authenticated user
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id):
+        try:
+            # Check if registration exists
+            registration = get_object_or_404(
+                LearnServeOpportunityRegistration,
+                opportunity_id=opportunity_id,
+                user=request.user,
+            )
+
+            opportunity = registration.opportunity
+            user = request.user
+            unregistered_at = timezone.now()
+
+            # Delete any assignments associated with this registration
+            LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
+
+            # Delete the registration permanently
+            registration.delete()
+
+            # Send email notification to opportunity creator
+            subject = "Learn & Serve Unregistration Notification"
+            html_message = render_to_string(
+                "emails/learn_serve_unregistration_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "user": user,
+                    "unregistered_at": unregistered_at,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Create notification for opportunity creator
+            create_notification_for_users(
+                title_en=f"Learn & Serve Unregistration: {opportunity.title_en}",
+                title_ar=f"إلغاء تسجيل التعلم والخدمة: {opportunity.title_ar}",
+                message_en=f"{user.get_full_name()} has unregistered from your learn & serve opportunity.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التعلم والخدمة الخاصة بك.",
+                user_ids=[opportunity.created_by.id],
+            )
+
+            return CustomResponse(
+                message_en="Successfully unregistered from the learn serve opportunity.",
+                message_ar="تم إلغاء التسجيل من فرصة التعلم والخدمة بنجاح.",
+                status_code=status.HTTP_204_NO_CONTENT,
+            )
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="You are not registered for this learn serve opportunity.",
+                message_ar="أنت غير مسجل في فرصة التعلم والخدمة هذه.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def post(self, request, opportunity_id):
+        # Add post method to support both DELETE and POST
+        return self.delete(request, opportunity_id)

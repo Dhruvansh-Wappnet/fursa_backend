@@ -8,6 +8,7 @@ from .views import EventFeedbackLikeViewSet
 from .views import EventFeedbackViewSet
 from .views import EventRegistrationViewSet
 from .views import EventViewSet
+from .views import UnregisterEventView
 
 router = DefaultRouter()
 router.register(r"events", EventViewSet, basename="event")
@@ -26,4 +27,9 @@ urlpatterns = [
         EventRegistrationViewSet.as_view({"get": "event_registrations_by_id"}),
     ),
     path("", include(router.urls)),
+    path(
+        "events/<int:event_id>/unregister/",
+        UnregisterEventView.as_view(),
+        name="unregister-event",
+    ),
 ]

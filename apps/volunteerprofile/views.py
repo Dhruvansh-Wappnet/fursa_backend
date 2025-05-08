@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.core.files.storage import default_storage
 from django.db.models import F
+from django.db.models import Q
 from django.db.models import Sum
 from django.db.models import Window
 from django.db.models.functions import DenseRank
@@ -9,9 +10,14 @@ from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.opportunity.models import LearnServeOpportunity
+from apps.opportunity.models import LearnServeOpportunityRegistration
+from apps.opportunity.models import VolunteerOpportunity
+from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import TopVolunteerSerializer
@@ -385,3 +391,187 @@ class VolunteerStatisticsSummaryView(generics.RetrieveAPIView):
             message_ar="تم استرجاع ملخص الإحصائيات بنجاح.",
             status_code=200,
         )
+
+
+class AvailableVolunteersListView(generics.ListAPIView):
+    """
+    API to list all platform-approved volunteers who are:
+    1. Not registered for the specified opportunity
+    2. Don't have time conflicts with the opportunity
+    3. Are verified
+    Supports search by:
+    - Email
+    - Nickname
+    - Full name (first name + last name)
+    """
+
+    serializer_class = VolunteerProfileSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        opportunity_type = self.request.query_params.get("type")
+        search_query = self.request.query_params.get("search", "").strip()
+
+        if not opportunity_id or not opportunity_type:
+            raise ValidationError(
+                {
+                    "error": {
+                        "en": "Both opportunity_id and type parameters are required",
+                        "ar": "كل من معرف الفرصة ونوع الفرصة مطلوبان",
+                    }
+                }
+            )
+
+        try:
+            # Get base queryset of verified volunteer profiles
+            queryset = VolunteerProfile.objects.filter(
+                is_verified=True, is_deleted=False
+            ).select_related("user")
+
+            # Handle volunteer opportunities
+            if opportunity_type.lower() == "volunteer":
+                opportunity = VolunteerOpportunity.objects.get(
+                    id=opportunity_id, is_deleted=False
+                )
+
+                # Check if user is the creator
+                if opportunity.created_by != self.request.user:
+                    raise ValidationError(
+                        {
+                            "error": {
+                                "en": "You are not authorized to view volunteers for this opportunity",
+                                "ar": "غير مصرح لك بعرض المتطوعين لهذه الفرصة",
+                            }
+                        }
+                    )
+
+                # 1. Exclude already registered volunteers
+                registered_users = VolunteerOpportunityRegistration.objects.filter(
+                    opportunity=opportunity, is_deleted=False
+                ).values_list("user_id", flat=True)
+                queryset = queryset.exclude(user_id__in=registered_users)
+
+                # 2. Exclude volunteers with time conflicts
+                conflicting_users = VolunteerOpportunityRegistration.objects.filter(
+                    is_deleted=False,
+                    opportunity__start_date__lt=opportunity.end_date,
+                    opportunity__end_date__gt=opportunity.start_date,
+                ).values_list("user_id", flat=True)
+                queryset = queryset.exclude(user_id__in=conflicting_users)
+
+            # Handle learn & serve opportunities
+            elif opportunity_type.lower() == "learnserve":
+                opportunity = LearnServeOpportunity.objects.get(
+                    id=opportunity_id, is_deleted=False
+                )
+
+                # Check if user is the creator
+                if opportunity.created_by != self.request.user:
+                    raise ValidationError(
+                        {
+                            "error": {
+                                "en": "You are not authorized to view volunteers for this opportunity",
+                                "ar": "غير مصرح لك بعرض المتطوعين لهذه الفرصة",
+                            }
+                        }
+                    )
+
+                # 1. Exclude already registered volunteers
+                registered_users = LearnServeOpportunityRegistration.objects.filter(
+                    opportunity=opportunity, is_deleted=False
+                ).values_list("user_id", flat=True)
+                queryset = queryset.exclude(user_id__in=registered_users)
+
+                # 2. Exclude volunteers with time conflicts
+                conflicting_users = LearnServeOpportunityRegistration.objects.filter(
+                    is_deleted=False,
+                    opportunity__start_date__lt=opportunity.end_date,
+                    opportunity__end_date__gt=opportunity.start_date,
+                ).values_list("user_id", flat=True)
+                queryset = queryset.exclude(user_id__in=conflicting_users)
+
+            else:
+                raise ValidationError(
+                    {
+                        "error": {
+                            "en": 'Invalid opportunity type. Must be either "volunteer" or "learnServe"',
+                            "ar": 'نوع الفرصة غير صالح. يجب أن يكون إما "volunteer" أو "learnServe"',
+                        }
+                    }
+                )
+
+            # Apply search if provided
+            if search_query:
+                search_terms = search_query.split()
+                if len(search_terms) > 1:
+                    # If multiple words, try to match as full name
+                    first_name_term = search_terms[0]
+                    last_name_term = search_terms[-1]
+                    queryset = queryset.filter(
+                        Q(user__email__icontains=search_query)
+                        | Q(nickname__icontains=search_query)  # Full email match
+                        |  # Full nickname match
+                        # Full name match (first word as first name, last word as last name)
+                        (
+                            Q(user__first_name__icontains=first_name_term)
+                            & Q(user__last_name__icontains=last_name_term)
+                        )
+                    )
+                else:
+                    # Single word search
+                    queryset = queryset.filter(
+                        Q(user__email__icontains=search_query)
+                        | Q(nickname__icontains=search_query)
+                        | Q(user__first_name__icontains=search_query)
+                        | Q(user__last_name__icontains=search_query)
+                    )
+
+            return queryset.distinct()
+
+        except (VolunteerOpportunity.DoesNotExist, LearnServeOpportunity.DoesNotExist):
+            raise ValidationError(
+                {
+                    "error": {
+                        "en": "Opportunity not found or has been deleted",
+                        "ar": "لم يتم العثور على الفرصة أو تم حذفها",
+                    }
+                }
+            )
+        except Exception as e:
+            raise ValidationError(
+                {"error": {"en": f"An error occurred: {str(e)}", "ar": f"حدث خطأ: {str(e)}"}}
+            )
+
+    def list(self, request, *args, **kwargs):
+        try:
+            queryset = self.filter_queryset(self.get_queryset())
+            page = self.paginate_queryset(queryset)
+
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
+
+            serializer = self.get_serializer(queryset, many=True)
+            return CustomResponse(
+                message_en="Available volunteers retrieved successfully",
+                message_ar="تم استرجاع المتطوعين المتاحين بنجاح",
+                data=serializer.data,
+                status_code=status.HTTP_200_OK,
+            )
+
+        except ValidationError as e:
+            return CustomResponse(
+                message_en="Error retrieving available volunteers",
+                message_ar="خطأ في استرجاع المتطوعين المتاحين",
+                errors=e.detail,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en="An unexpected error occurred",
+                message_ar="حدث خطأ غير متوقع",
+                errors={"error": {"en": str(e), "ar": str(e)}},
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
