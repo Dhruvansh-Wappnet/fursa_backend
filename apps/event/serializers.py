@@ -140,6 +140,8 @@ class EventSerializer(serializers.ModelSerializer):
     is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
     is_creator = serializers.SerializerMethodField(read_only=True)
 
+    event_status = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = Event
         fields = [
@@ -174,6 +176,7 @@ class EventSerializer(serializers.ModelSerializer):
             "_interests",
             "is_creator",
             "event_type_display",
+            "event_status",
         ]
 
     def validate(self, data):
@@ -201,7 +204,7 @@ class EventSerializer(serializers.ModelSerializer):
 
             start_date = data.get("start_date")
             end_date = data.get("end_date")
-            if start_date and end_date and start_date >= end_date:
+            if start_date and end_date and start_date > end_date:
                 raise serializers.ValidationError(
                     {
                         "end_date": {
@@ -245,6 +248,17 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+
+    def get_event_status(self, obj):
+        from django.utils import timezone
+
+        current_datetime = timezone.now().date()
+        if obj.start_date > current_datetime:
+            return "upcoming"
+        elif obj.start_date <= current_datetime <= obj.end_date:
+            return "inprogress"
+        else:
+            return "completed"
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""
@@ -350,9 +364,7 @@ class EventSerializer(serializers.ModelSerializer):
             for key in request.FILES:
                 if key.startswith("new_event_images_"):
                     # New style - used in the update method
-                    EventImage.objects.create(
-                        event=event, image=request.FILES[key]
-                    )
+                    EventImage.objects.create(event=event, image=request.FILES[key])
                 elif key.startswith("opportunity_images_"):
                     # Old style - keep for backward compatibility
                     idx = key.split("_")[-1]
