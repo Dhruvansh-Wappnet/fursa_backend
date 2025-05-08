@@ -1,0 +1,17 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+<p>The following Event has been updated: <strong>{{ Event.title_en }}</strong></p>
+
+<p>The following fields have been updated:</p>
+<ul>
+    {% for field in updated_fields %}
+    <li>{{ field }}</li>
+    {% endfor %}
+</ul>
+
+<p>Please log in to your account to view the complete details.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

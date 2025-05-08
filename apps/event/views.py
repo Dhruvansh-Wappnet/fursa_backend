@@ -14,7 +14,9 @@ from django.db.models import Value
 from django.db.models import When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
+from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.html import strip_tags
 from django.utils.timezone import now
 from rest_framework import status
 from rest_framework import viewsets
@@ -31,9 +33,12 @@ from .serializers import EventFeedbackLikeSerializer
 from .serializers import EventFeedbackSerializer
 from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
+from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.notification.utils import create_notification_for_users
+from apps.organizationprofile.models import OrganizationStatusChoices
 
 # for listing and retreiving event I want the condition of authentication to be optional
 # for the rest of the methods I want the authentication to be required
@@ -59,6 +64,10 @@ class EventViewSet(viewsets.ModelViewSet):
         org_id = self.request.query_params.get("organization", None)
         if org_id:
             queryset = queryset.filter(created_by__id=org_id)
+
+        # Only filter by approval status for list and retrieve actions
+        if self.action in ["list", "retrieve"] and not self.request.user.is_staff:
+            queryset = queryset.filter(approval_status=OrganizationStatusChoices.APPROVED)
 
         today = now().date()
         queryset = queryset.annotate(
@@ -134,11 +143,71 @@ class EventViewSet(viewsets.ModelViewSet):
                     }
                 )
 
+            # Track which fields are being updated
+            updated_fields = []
+            for field in request.data:
+                if field in [
+                    "title_en",
+                    "title_ar",
+                    "description_en",
+                    "description_ar",
+                    "start_date",
+                    "end_date",
+                    "location_en",
+                    "location_ar",
+                ]:
+                    updated_fields.append(field)
+
             serializer = self.get_serializer(
                 instance, data=request.data, partial=True, context={"request": request}
             )
             serializer.is_valid(raise_exception=True)
             self.perform_update(serializer)
+
+            # Send notifications and emails to registered users if any fields were updated
+            if updated_fields:
+                # Get all registered users for this event
+                registered_users = EventRegistration.objects.filter(
+                    event=instance, is_deleted=False
+                ).select_related("user")
+
+                # Send notifications and emails to each registered user
+                for registration in registered_users:
+                    user = registration.user
+
+                    # Prepare email content
+                    subject = "Event Update Notification"
+                    html_message = render_to_string(
+                        "emails/event_update_notification.html",
+                        {
+                            "user": user,
+                            "event": instance,
+                            "updated_fields": updated_fields,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
+
+                    # Send email using Celery task
+                    send_email_task.delay(
+                        subject, plain_message, [user.email], html_message=html_message
+                    )
+
+                    # Create notification
+                    notification_title_en = f"Update to {instance.title_en}"
+                    notification_title_ar = f"تحديث {instance.title_ar}"
+                    notification_message_en = f"The event has been updated. Changes made to: {', '.join(updated_fields)}"
+                    notification_message_ar = (
+                        f"تم تحديث الحدث. التغييرات التي تمت على: {', '.join(updated_fields)}"
+                    )
+
+                    # Create notification for the user
+                    create_notification_for_users(
+                        title_en=notification_title_en,
+                        title_ar=notification_title_ar,
+                        message_en=notification_message_en,
+                        message_ar=notification_message_ar,
+                        user_ids=[user.id],
+                    )
 
             return CustomResponse(
                 data=serializer.data,
@@ -383,6 +452,207 @@ class EventViewSet(viewsets.ModelViewSet):
                 errors={"error": {"en": str(e), "ar": str(e)}},
             )
 
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        """Approve an event"""
+        try:
+            event = self.get_object()
+            if not request.user.is_staff:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only staff members can approve events",
+                            "ar": "يمكن فقط لأعضاء الموظفين الموافقة على الأحداث",
+                        }
+                    }
+                )
+
+            event.approval_status = OrganizationStatusChoices.APPROVED
+            event.rejected_reason = None
+            event.save()
+
+            return CustomResponse(
+                data=self.get_serializer(event).data,
+                message_en="Event approved successfully",
+                message_ar="تمت الموافقة على الحدث بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    @action(detail=True, methods=["post"], url_path="reject")
+    def reject(self, request, pk=None):
+        """Reject an event"""
+        try:
+            event = self.get_object()
+            if not request.user.is_staff:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only staff members can reject events",
+                            "ar": "يمكن فقط لأعضاء الموظفين رفض الأحداث",
+                        }
+                    }
+                )
+
+            reason = request.data.get("reason")
+            if not reason:
+                raise ValidationError(
+                    {
+                        "reason": {
+                            "en": "Rejection reason is required",
+                            "ar": "سبب الرفض مطلوب",
+                        }
+                    }
+                )
+
+            event.approval_status = OrganizationStatusChoices.REJECTED
+            event.rejected_reason = reason
+            event.save()
+
+            return CustomResponse(
+                data=self.get_serializer(event).data,
+                message_en="Event rejected successfully",
+                message_ar="تم رفض الحدث بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )  # noqa
+
+
+def update(self, request, *args, **kwargs):
+    try:
+        instance = self.get_object()
+        user_org = getattr(request.user, "organizer_profile", None)
+        if not user_org or instance.created_by != user_org:
+            raise ValidationError(
+                {
+                    "permission": {
+                        "en": "You can only update your own events",
+                        "ar": "يمكنك فقط تحديث الأحداث الخاصة بك",
+                    }
+                }
+            )
+
+        # Track which fields are being updated
+        updated_fields = []
+        for field in request.data:
+            if field in [
+                "title_en",
+                "title_ar",
+                "description_en",
+                "description_ar",
+                "start_date",
+                "end_date",
+                "location_en",
+                "location_ar",
+            ]:
+                updated_fields.append(field)
+
+        serializer = self.get_serializer(
+            instance, data=request.data, partial=True, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+
+        # Send notifications and emails to registered users if any fields were updated
+        if updated_fields:
+            # Get all registered users for this event
+            registered_users = EventRegistration.objects.filter(
+                event=instance, is_deleted=False
+            ).select_related("user")
+
+            # Send notifications and emails to each registered user
+            for registration in registered_users:
+                user = registration.user
+
+                # Prepare email content
+                subject = "Event Update Notification"
+                html_message = render_to_string(
+                    "emails/event_update_notification.html",
+                    {
+                        "user": user,
+                        "event": instance,
+                        "updated_fields": updated_fields,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+
+                # Send email using Celery task
+                send_email_task.delay(
+                    subject, plain_message, [user.email], html_message=html_message
+                )
+
+                # Create notification
+                notification_title_en = f"Update to {instance.title_en}"
+                notification_title_ar = f"تحديث {instance.title_ar}"
+                notification_message_en = (
+                    f"The event has been updated. Changes made to: {', '.join(updated_fields)}"
+                )
+                notification_message_ar = (
+                    f"تم تحديث الحدث. التغييرات التي تمت على: {', '.join(updated_fields)}"
+                )
+
+                # Create notification for the user
+                create_notification_for_users(
+                    title_en=notification_title_en,
+                    title_ar=notification_title_ar,
+                    message_en=notification_message_en,
+                    message_ar=notification_message_ar,
+                    user_ids=[user.id],
+                )
+
+        return CustomResponse(
+            data=serializer.data,
+            message_en="Event updated successfully",
+            message_ar="تم تحديث الحدث بنجاح",
+            status_code=status.HTTP_200_OK,
+        )
+    except ValidationError as e:
+        return CustomResponse(
+            data=None,
+            message_en="Validation error occurred.",
+            message_ar="حدث خطأ في التحقق.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            errors=e.detail,
+        )
+    except Exception as e:
+        return CustomResponse(
+            data=None,
+            message_en="An unexpected error occurred.",
+            message_ar="حدث خطأ غير متوقع.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            errors={"error": {"en": str(e), "ar": str(e)}},
+        )
+
 
 class EventRegistrationViewSet(viewsets.ModelViewSet):
     """
@@ -432,6 +702,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             ).select_related("event")
 
     def create(self, request, *args, **kwargs):
+        event = None
+        serializer = None
         try:
             event_id = request.data.get("event")
             if not event_id:
@@ -444,7 +716,18 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     }
                 )
 
-            event = get_object_or_404(Event, id=event_id)
+            # Get event object first
+            try:
+                event = Event.objects.get(id=event_id)
+            except Event.DoesNotExist:
+                raise ValidationError(
+                    {
+                        "event": {
+                            "en": "Event not found.",
+                            "ar": "الحدث غير موجود.",
+                        }
+                    }
+                )
 
             serializer = self.get_serializer(
                 data={"event": event_id}, context={"request": request}
@@ -470,63 +753,67 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_201_CREATED,
             )
         except ValidationError as e:
-            # Check for slots error
-            if "event" in e.detail and "No remaining slots" in str(
-                e.detail.get("event", [""])[0]
-            ):
-                # Get slots information
-                if hasattr(serializer, "_remaining_slots"):
-                    remaining_slots = getattr(serializer, "_remaining_slots", 0)
-                else:
-                    # Manually calculate if not available
-                    total_registered = EventRegistration.objects.filter(
-                        event=event, is_deleted=False
-                    ).count()
-                    remaining_slots = max(0, event.participants_needed - total_registered)
+            error_detail = e.detail
+            error_message = None
+            response_data = None
 
-                return CustomResponse(
-                    data={
+            # Check for slots error
+            if event and "event" in error_detail:
+                event_errors = error_detail.get("event", [])
+                if (
+                    isinstance(event_errors, list)
+                    and event_errors
+                    and "No remaining slots" in str(event_errors[0])
+                ):
+                    # Get slots information
+                    if serializer and hasattr(serializer, "_remaining_slots"):
+                        remaining_slots = getattr(serializer, "_remaining_slots", 0)
+                    else:
+                        # Manually calculate if not available
+                        total_registered = EventRegistration.objects.filter(
+                            event=event, is_deleted=False
+                        ).count()
+                        remaining_slots = max(0, event.participants_needed - total_registered)
+
+                    response_data = {
                         "event": {"id": event.id, "title": event.title_en or event.title_ar},
                         "remaining_slots": remaining_slots,
                         "total_slots": event.participants_needed,
-                    },
-                    message_en=str(e.detail.get("event", ["No slots available"])[0]),
-                    message_ar="لا توجد أماكن متاحة",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors=e.detail,
-                )
-            # Handle due date error
-            elif "event" in e.detail and "due date" in str(e.detail.get("event", [""])[0]):
-                return CustomResponse(
-                    data={
+                    }
+                    error_message = str(event_errors[0])
+                # Handle due date error
+                elif (
+                    isinstance(event_errors, list)
+                    and event_errors
+                    and "due date" in str(event_errors[0])
+                ):
+                    response_data = {
                         "event": {"id": event.id, "title": event.title_en or event.title_ar},
                         "due_date": event.due_date,
-                    },
-                    message_en=str(e.detail.get("event", ["Registration closed"])[0]),
-                    message_ar="تم إغلاق التسجيل",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors=e.detail,
-                )
-            # Handle creator cannot register error
-            elif "event" in e.detail and "creators cannot register" in str(
-                e.detail.get("event", [""])[0]
-            ):
-                return CustomResponse(
-                    data={
+                    }
+                    error_message = str(event_errors[0])
+                # Handle creator cannot register error
+                elif (
+                    isinstance(event_errors, list)
+                    and event_errors
+                    and "creators cannot register" in str(event_errors[0])
+                ):
+                    response_data = {
                         "event": {"id": event.id, "title": event.title_en or event.title_ar}
-                    },
-                    message_en=str(e.detail.get("event", ["Creator cannot register"])[0]),
-                    message_ar="لا يمكن للمنشئ التسجيل",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors=e.detail,
-                )
-            # Handle other validation errors
+                    }
+                    error_message = str(event_errors[0])
+                # Handle other validation errors
+                else:
+                    error_message = "Validation error occurred."
+            else:
+                error_message = "Validation error occurred."
+
             return CustomResponse(
-                data=None,
-                message_en="Validation error occurred.",
-                message_ar="حدث خطأ في التحقق.",
+                data=response_data,
+                message_en=error_message,
+                message_ar=error_message,
                 status_code=status.HTTP_400_BAD_REQUEST,
-                errors=e.detail,
+                errors=error_detail,
             )
         except Exception as e:
             return CustomResponse(

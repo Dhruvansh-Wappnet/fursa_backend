@@ -38,6 +38,25 @@ def get_event_license_image_path(instance, filename):
 
 
 class Event(BaseModel):
+    # Approval fields
+    approval_status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    rejected_reason = models.TextField(null=True, blank=True)
+
+    from_age = models.PositiveIntegerField(null=True, blank=True)
+    to_age = models.PositiveIntegerField(null=True, blank=True)
+    gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_genders",
+        limit_choices_to={"choice_type__name": "opportunity_gender"},
+    )
+
     # Titles in both languages
     title_en = models.CharField(max_length=255, null=True, blank=True)
     title_ar = models.CharField(max_length=255, null=True, blank=True)

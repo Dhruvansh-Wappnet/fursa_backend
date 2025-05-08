@@ -3,6 +3,7 @@ from __future__ import annotations
 import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -14,6 +15,7 @@ from .models import EventImage
 from .models import EventRegistration
 from .models import EventSponsorImage
 from apps.authentication.models import Interest
+from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer as CustomUserSerializer
 from apps.base.models import MasterChoice
@@ -21,6 +23,7 @@ from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.serializers import CustomUserSerializer  # noqa
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
 
@@ -83,7 +86,7 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
 class EventImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = EventImage
-        fields = ["id", "image"]
+        fields = ["id", "image", "is_after_completed"]
 
 
 class EventSponsorImageSerializer(serializers.ModelSerializer):
@@ -112,9 +115,26 @@ class EventSerializer(serializers.ModelSerializer):
     event_sponsor_images = EventSponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
 
+    # Approval fields
+    approval_status = serializers.CharField(read_only=True)
+    rejected_reason = serializers.CharField(read_only=True)
+
+    # User type and demographics
+    user_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_type"),
+        required=False,
+        allow_null=True,
+    )
+    from_age = serializers.IntegerField(required=False, allow_null=True)
+    to_age = serializers.IntegerField(required=False, allow_null=True)
+    gender = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        allow_null=True,
+    )
+
     _interests = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="event_interest"),
-        # source="_interests",
         many=True,
         write_only=True,
         required=False,
@@ -125,9 +145,6 @@ class EventSerializer(serializers.ModelSerializer):
     created_by = serializers.PrimaryKeyRelatedField(
         queryset=OrganizationProfile.objects.all(), required=False  # Set by view
     )
-    # created_by = serializers.PrimaryKeyRelatedField(
-    #     queryset=OrganizationProfile.objects.all(), required=False
-    # )
     created_by = CustomUserSerializer(source="created_by.user", read_only=True, required=False)
     event_type_display = serializers.SerializerMethodField(read_only=True)
     license_image = serializers.ImageField(allow_null=True, required=False)
@@ -139,6 +156,7 @@ class EventSerializer(serializers.ModelSerializer):
     is_registered = serializers.SerializerMethodField(read_only=True)
     is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
     is_creator = serializers.SerializerMethodField(read_only=True)
+    event_status = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -174,6 +192,22 @@ class EventSerializer(serializers.ModelSerializer):
             "_interests",
             "is_creator",
             "event_type_display",
+            # Add new fields
+            "approval_status",
+            "rejected_reason",
+            "user_type",
+            "from_age",
+            "to_age",
+            "gender",
+            "event_status",
+        ]
+        read_only_fields = [
+            "id",
+            "created_by",
+            "created_at",
+            "updated_at",
+            "approval_status",
+            "rejected_reason",
         ]
 
     def validate(self, data):
@@ -207,6 +241,19 @@ class EventSerializer(serializers.ModelSerializer):
                         "end_date": {
                             "en": "End date must be after start date.",
                             "ar": "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء.",
+                        }
+                    }
+                )
+
+            # Validate age range
+            from_age = data.get("from_age")
+            to_age = data.get("to_age")
+            if from_age and to_age and from_age > to_age:
+                raise serializers.ValidationError(
+                    {
+                        "age_range": {
+                            "en": "From age must be less than or equal to to age.",
+                            "ar": "يجب أن يكون العمر من أقل من أو يساوي العمر إلى.",
                         }
                     }
                 )
@@ -245,6 +292,17 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+
+    def get_event_status(self, obj):
+        from django.utils import timezone
+
+        current_datetime = timezone.now().date()
+        if obj.start_date > current_datetime:
+            return "upcoming"
+        elif obj.start_date <= current_datetime <= obj.end_date:
+            return "inprogress"
+        else:
+            return "completed"
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""
@@ -341,18 +399,10 @@ class EventSerializer(serializers.ModelSerializer):
                 event.interests.set(interests)
 
             # Handle event images and sponsor images
-            # for key in request.FILES:
-            #     if key.startswith("event_images_"):
-            #         idx = key.split("_")[-1]
-            #         EventImage.objects.create(event=event, image=request.FILES[key])
-            # Handle opportunity images
-            # Check for both old and new style keys for backward compatibility
             for key in request.FILES:
                 if key.startswith("new_event_images_"):
                     # New style - used in the update method
-                    EventImage.objects.create(
-                        event=event, image=request.FILES[key]
-                    )
+                    EventImage.objects.create(event=event, image=request.FILES[key])
                 elif key.startswith("opportunity_images_"):
                     # Old style - keep for backward compatibility
                     idx = key.split("_")[-1]
@@ -371,7 +421,6 @@ class EventSerializer(serializers.ModelSerializer):
                 idx = key.split("_")[-1]
                 organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
                 position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                # image = request.FILES.get(f"event_sponsor_images_{idx}")  # This may be None
 
                 EventSponsorImage.objects.create(
                     event=event,
@@ -384,6 +433,15 @@ class EventSerializer(serializers.ModelSerializer):
 
             # Refresh the event to include related fields in the response
             event.refresh_from_db()
+
+            # Check user type approval settings
+            user_approval = UserTypeApproval.objects.filter(
+                user_type=event.created_by.user.user_type
+            ).first()
+            if not user_approval.requires_approval:
+                event.approval_status = OrganizationStatusChoices.APPROVED
+                event.save()
+
             return event
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
@@ -662,8 +720,6 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # 4. Check if due date has passed
-                from django.utils import timezone
-
                 current_datetime = timezone.now()
 
                 # Due date check - convert both to same type for comparison
@@ -723,8 +779,61 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                         }
                     )
 
-                # 8. Check for conflicts with other events (optional, could be added if needed)
-                # This would involve checking for time conflicts with other registered events
+                # 8. Check age restrictions
+                if event.from_age or event.to_age:
+                    volunteer = user.volunteer_profile
+                    if not volunteer:
+                        raise serializers.ValidationError(
+                            {
+                                "age": {
+                                    "en": "You must have a volunteer profile to register for this event.",
+                                    "ar": "يجب أن يكون لديك ملف متطوع للتسجيل في هذا الحدث.",
+                                }
+                            }
+                        )
+
+                    if event.from_age and volunteer.age < event.from_age:
+                        raise serializers.ValidationError(
+                            {
+                                "age": {
+                                    "en": f"You must be at least {event.from_age} years old to register for this event.",
+                                    "ar": f"يجب أن يكون عمرك {event.from_age} سنة على الأقل للتسجيل في هذا الحدث.",
+                                }
+                            }
+                        )
+
+                    if event.to_age and volunteer.age > event.to_age:
+                        raise serializers.ValidationError(
+                            {
+                                "age": {
+                                    "en": f"You must be at most {event.to_age} years old to register for this event.",
+                                    "ar": f"يجب أن يكون عمرك {event.to_age} سنة على الأكثر للتسجيل في هذا الحدث.",
+                                }
+                            }
+                        )
+
+                # 9. Check gender restrictions
+                if event.gender:
+                    volunteer = user.volunteer_profile
+                    if not volunteer:
+                        raise serializers.ValidationError(
+                            {
+                                "gender": {
+                                    "en": "You must have a volunteer profile to register for this event.",
+                                    "ar": "يجب أن يكون لديك ملف متطوع للتسجيل في هذا الحدث.",
+                                }
+                            }
+                        )
+
+                    if volunteer.gender != event.gender:
+                        raise serializers.ValidationError(
+                            {
+                                "gender": {
+                                    "en": "This event is only available for your gender.",
+                                    "ar": "هذا الحدث متاح فقط لجنسك.",
+                                }
+                            }
+                        )
 
             return data
         except ValidationError as e:  # noqa
