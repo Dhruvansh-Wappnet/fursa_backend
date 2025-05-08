@@ -14,6 +14,7 @@ from apps.volunteerprofile.models import VolunteerStatistics
 class VolunteerProfileSerializer(serializers.ModelSerializer):
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
     dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
 
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
@@ -105,6 +106,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "_interests",
             "interest_display",
             "dob",
+            "email",
         ]
 
     def get_interest_display(self, obj):

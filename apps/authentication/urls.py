@@ -8,6 +8,7 @@ from .views import AccountInfoView
 from .views import CheckUserAPIView
 from .views import LinkedInCallbackView
 from .views import LoginViewSet
+from .views import PublicProfileView
 from .views import RegistrationViewSet
 from .views import ResendOtpApiView
 from .views import SocialAuthAPIView
@@ -28,4 +29,5 @@ urlpatterns = [
     path("resend_otp_or_token/", ResendOtpApiView.as_view(), name="resend_otp_or_token"),
     path("check-user/", CheckUserAPIView.as_view(), name="check-user"),
     path("linkedin/callback/", LinkedInCallbackView.as_view(), name="linkedin-callback"),
+    path("public-profile/<int:user_id>/", PublicProfileView.as_view(), name="public-profile"),
 ]
