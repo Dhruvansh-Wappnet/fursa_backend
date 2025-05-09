@@ -92,26 +92,8 @@ def send_event_update_notification(event, updated_fields):
         title_en = f"Event Update: {event.title_en}"
         title_ar = f"تحديث الحدث: {event.title_ar}"
 
-        # Create a descriptive message about what was updated
-        changes = []
-        for field in updated_fields:
-            if field == "title_en":
-                changes.append("title")
-            elif field == "description_en":
-                changes.append("description")
-            elif field == "start_date":
-                changes.append("start date")
-            elif field == "end_date":
-                changes.append("end date")
-            elif field == "location_en":
-                changes.append("location")
-            # Add more field mappings as needed
-
-        changes_text = ", ".join(changes)
-        message_en = (
-            f"The event '{event.title_en}' has been updated. Changes include: {changes_text}"
-        )
-        message_ar = f"تم تحديث الحدث '{event.title_ar}'. التغييرات تشمل: {changes_text}"
+        message_en = f"Your registered event '{event.title_en}' has been updated."
+        message_ar = f"تم تحديث الحدث المسجل لديك '{event.title_ar}'."
 
         # Create notification
         notification = Notification.objects.create(
@@ -177,26 +159,8 @@ def send_opportunity_update_notification(opportunity, updated_fields):
         title_en = f"Opportunity Update: {opportunity.title_en}"
         title_ar = f"تحديث الفرصة: {opportunity.title_ar}"
 
-        # Create a descriptive message about what was updated
-        changes = []
-        for field in updated_fields:
-            if field == "title_en":
-                changes.append("title")
-            elif field == "description_en":
-                changes.append("description")
-            elif field == "start_date":
-                changes.append("start date")
-            elif field == "end_date":
-                changes.append("end date")
-            elif field == "location_en":
-                changes.append("location")
-            # Add more field mappings as needed
-
-        changes_text = ", ".join(changes)
-        message_en = f"The opportunity '{opportunity.title_en}' has been updated. Changes include: {changes_text}"
-        message_ar = (
-            f"تم تحديث الفرصة '{opportunity.title_ar}'. التغييرات تشمل: {changes_text}"
-        )
+        message_en = f"Your registered opportunity '{opportunity.title_en}' has been updated."
+        message_ar = f"تم تحديث الفرصة المسجلة لديك '{opportunity.title_ar}'."
 
         # Create notification
         notification = Notification.objects.create(

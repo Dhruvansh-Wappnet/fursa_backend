@@ -12,6 +12,7 @@ from .models import Event
 from .models import EventImage
 from .models import EventSponsorImage
 from apps.authentication.tasks import send_email_task
+from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
@@ -93,6 +94,15 @@ class EventAdmin(admin.ModelAdmin):
             html_message=html_message,
         )
 
+        # Create notification for the event creator
+        create_notification_for_users(
+            title_en="Event Approved",
+            title_ar="تمت الموافقة على الحدث",
+            message_en=f"Your event '{event.title_en}' has been approved.",
+            message_ar=f"تمت الموافقة على حدثك '{event.title_ar}'.",
+            user_ids=[event.created_by.user.id],
+        )
+
         return JsonResponse({"success": True, "message": "Event approved successfully."})
 
     @csrf_exempt
@@ -126,6 +136,15 @@ class EventAdmin(admin.ModelAdmin):
                     plain_message=plain_message,
                     recipient_list=[event.created_by.user.email],
                     html_message=html_message,
+                )
+
+                # Create notification for the event creator
+                create_notification_for_users(
+                    title_en="Event Rejected",
+                    title_ar="تم رفض الحدث",
+                    message_en=f"Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
+                    message_ar=f"تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}",
+                    user_ids=[event.created_by.user.id],
                 )
 
                 return JsonResponse(

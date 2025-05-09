@@ -196,10 +196,8 @@ class EventViewSet(viewsets.ModelViewSet):
                     # Create notification
                     notification_title_en = f"Update to {instance.title_en}"
                     notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = f"The event has been updated. Changes made to: {', '.join(updated_fields)}"
-                    notification_message_ar = (
-                        f"تم تحديث الحدث. التغييرات التي تمت على: {', '.join(updated_fields)}"
-                    )
+                    notification_message_en = "Your registered event has been updated."
+                    notification_message_ar = "تم تحديث الحدث المسجل لديك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -374,6 +372,29 @@ class EventViewSet(viewsets.ModelViewSet):
 
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
+
+            # Send email notification to the registered user
+            subject = "Registration Confirmation for Event"
+            html_message = render_to_string(
+                "emails/event_registration_confirmation.html",
+                {
+                    "user": request.user,
+                    "event": event,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject, plain_message, [request.user.email], html_message=html_message
+            )
+
+            # Create notification for the registered user
+            create_notification_for_users(
+                title_en="Event Registration Confirmation",
+                title_ar="تأكيد التسجيل في الحدث",
+                message_en=f"You have successfully registered for the event: {event.title_en}",
+                message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
+                user_ids=[request.user.id],
+            )
 
             # Calculate remaining slots
             total_required = event.participants_needed
@@ -615,12 +636,8 @@ def update(self, request, *args, **kwargs):
                 # Create notification
                 notification_title_en = f"Update to {instance.title_en}"
                 notification_title_ar = f"تحديث {instance.title_ar}"
-                notification_message_en = (
-                    f"The event has been updated. Changes made to: {', '.join(updated_fields)}"
-                )
-                notification_message_ar = (
-                    f"تم تحديث الحدث. التغييرات التي تمت على: {', '.join(updated_fields)}"
-                )
+                notification_message_en = "Your registered event has been updated."
+                notification_message_ar = "تم تحديث الحدث المسجل لديك."
 
                 # Create notification for the user
                 create_notification_for_users(
@@ -735,6 +752,29 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
+
+            # Send email notification to the registered user
+            subject = "Registration Confirmation for Event"
+            html_message = render_to_string(
+                "emails/event_registration_confirmation.html",
+                {
+                    "user": request.user,
+                    "event": event,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject, plain_message, [request.user.email], html_message=html_message
+            )
+
+            # Create notification for the registered user
+            create_notification_for_users(
+                title_en="Event Registration Confirmation",
+                title_ar="تأكيد التسجيل في الحدث",
+                message_en=f"You have successfully registered for the event: {event.title_en}",
+                message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
+                user_ids=[request.user.id],
+            )
 
             # Calculate remaining slots
             total_required = event.participants_needed

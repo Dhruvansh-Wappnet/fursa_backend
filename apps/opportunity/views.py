@@ -64,14 +64,12 @@ from .serializers import VolunteerOpportunityRegistrationSerializer
 from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
+from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.utils import create_notification_for_users
-from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
-
-# from rest_framework.response import Response
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -326,8 +324,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     # Create notification
                     notification_title_en = f"Update to {instance.title_en}"
                     notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = f"The learn & serve opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
-                    notification_message_ar = f"تم تحديث فرصة التعلم والخدمة. التغييرات التي تمت على: {', '.join(updated_fields)}"
+                    notification_message_en = (
+                        "Your registered learn & serve opportunity has been updated."
+                    )
+                    notification_message_ar = "تم تحديث فرصة التعلم والخدمة المسجلة لديك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -659,10 +659,8 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     # Create notification
                     notification_title_en = f"Update to {instance.title_en}"
                     notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = f"The opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
-                    notification_message_ar = (
-                        f"تم تحديث الفرصة. التغييرات التي تمت على: {', '.join(updated_fields)}"
-                    )
+                    notification_message_en = "Your registered opportunity has been updated."
+                    notification_message_ar = "تم تحديث الفرصة المسجلة لديك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -1056,6 +1054,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 subject, plain_message, [request.user.email], html_message=html_message
             )
 
+            # Create notification for the user
+            create_notification_for_users(
+                title_en="Opportunity Registration Confirmation",
+                title_ar="تأكيد التسجيل في الفرصة",
+                message_en=f"You have successfully registered for the opportunity: {opportunity.title_en}",
+                message_ar=f"لقد سجلت بنجاح في الفرصة: {opportunity.title_ar}",
+                user_ids=[request.user.id],
+            )
+
             # Create assignment if role_id or team_id is provided
             assignment = None
             if role or _object:
@@ -1228,6 +1235,143 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 if not created
                 else "تم إنشاء التعيين بنجاح",
                 status_code=status.HTTP_200_OK if not created else status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    @action(detail=False, methods=["post"], url_path="direct-register")
+    def direct_register(self, request, *args, **kwargs):
+        """
+        API endpoint for opportunity owners to directly register volunteers
+        POST: Register a volunteer directly to an opportunity
+        """
+        try:
+            opportunity_id = request.data.get("opportunity_id")
+            user_id = request.data.get("user_id")
+
+            if not opportunity_id:
+                raise ValidationError(
+                    {
+                        "opportunity_id": {
+                            "en": "Opportunity ID is required to register a volunteer.",
+                            "ar": "مطلوب معرف الفرصة لتسجيل متطوع.",
+                        }
+                    }
+                )
+
+            if not user_id:
+                raise ValidationError(
+                    {
+                        "user_id": {
+                            "en": "User ID is required for direct registration.",
+                            "ar": "معرف المستخدم مطلوب للتسجيل المباشر.",
+                        }
+                    }
+                )
+
+            # Get the opportunity
+            try:
+                opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+            except VolunteerOpportunity.DoesNotExist:
+                raise ValidationError(
+                    {
+                        "opportunity_id": {
+                            "en": f"Opportunity with ID {opportunity_id} does not exist.",
+                            "ar": f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                        }
+                    }
+                )
+
+            # Verify that the user is the owner of the opportunity
+            if opportunity.created_by != request.user:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "You do not have permission to directly register volunteers for this opportunity.",
+                            "ar": "ليس لديك إذن لتسجيل المتطوعين مباشرة لهذه الفرصة.",
+                        }
+                    }
+                )
+
+            # Find the user by user_id
+            try:
+                volunteer_user = User.objects.get(id=user_id)
+            except User.DoesNotExist:
+                raise ValidationError(
+                    {
+                        "user_id": {
+                            "en": f"User with ID {user_id} does not exist. Please ask the volunteer to register on the platform first.",
+                            "ar": f"المستخدم بمعرف {user_id} غير موجود. يرجى مطالبة المتطوع بالتسجيل على المنصة أولاً.",
+                        }
+                    }
+                )
+
+            # All validations passed, create the registration
+            registration = VolunteerOpportunityRegistration.objects.create(
+                opportunity=opportunity,
+                user=volunteer_user,
+            )
+
+            assignment = VolunteerOpportunityAssignment.objects.create(
+                registration=registration
+            )
+
+            # Send email notification to the volunteer
+            subject = "Registration Confirmation for Volunteer Opportunity"
+            html_message = render_to_string(
+                "emails/volunteer_registration_confirmation.html",
+                {
+                    "user": volunteer_user,
+                    "opportunity": opportunity,
+                    "link": opportunity.link,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                subject, plain_message, [volunteer_user.email], html_message=html_message
+            )
+
+            # Create notification for the volunteer
+            create_notification_for_users(
+                title_en="Registration Confirmation",
+                title_ar="تأكيد التسجيل",
+                message_en=f"You have been registered for {opportunity.title_en} by the opportunity owner",
+                message_ar=f"تم تسجيلك في {opportunity.title_ar} من قبل مالك الفرصة",
+                user_ids=[volunteer_user.id],
+            )
+
+            total_required = opportunity.participants_needed
+            total_assigned = VolunteerOpportunityRegistration.objects.filter(
+                opportunity=opportunity, is_deleted=False
+            ).count()
+            remaining_slots = max(0, total_required - total_assigned)
+
+            registration_serializer = self.get_serializer(registration)
+
+            return CustomResponse(
+                data={
+                    "registration": registration_serializer.data,
+                    "assignment_id": assignment.id if assignment else None,
+                    "remaining_slots": remaining_slots,
+                    "meets_age_requirement": True,
+                },
+                message_en=f"Successfully registered {volunteer_user.get_full_name() or volunteer_user.email} for the opportunity.",
+                message_ar=f"تم تسجيل {volunteer_user.get_full_name() or volunteer_user.email} بنجاح في الفرصة.",
+                status_code=status.HTTP_201_CREATED,
             )
         except ValidationError as e:
             return CustomResponse(
@@ -2622,25 +2766,25 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        # Validate registration
-        try:
-            registration = VolunteerOpportunityRegistration.objects.get(
-                opportunity=opportunity, user=volunteer.user, is_deleted=False
-            )
+        # # Validate registration
+        # try:
+        #     registration = VolunteerOpportunityRegistration.objects.get(
+        #         opportunity=opportunity, user=volunteer.user, is_deleted=False
+        #     )
 
-            if registration.status != OrganizationStatusChoices.APPROVED:
-                return CustomResponse(
-                    message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
-                    message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+        #     # if registration.status != OrganizationStatusChoices.APPROVED:
+        #     #     return CustomResponse(
+        #     #         message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
+        #     #         message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
+        #     #         status_code=status.HTTP_400_BAD_REQUEST,
+        #     #     )
 
-        except VolunteerOpportunityRegistration.DoesNotExist:
-            return CustomResponse(
-                message_en="This volunteer is not registered for this opportunity. Please register before checking in.",
-                message_ar="هذا المتطوع غير مسجل لهذه الفرصة. يرجى التسجيل قبل تسجيل الدخول.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
+        # except VolunteerOpportunityRegistration.DoesNotExist:
+        #     return CustomResponse(
+        #         message_en="This volunteer is not registered for this opportunity. Please register before checking in.",
+        #         message_ar="هذا المتطوع غير مسجل لهذه الفرصة. يرجى التسجيل قبل تسجيل الدخول.",
+        #         status_code=status.HTTP_400_BAD_REQUEST,
+        #     )
 
         data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
 

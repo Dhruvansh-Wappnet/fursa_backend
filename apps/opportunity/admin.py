@@ -11,6 +11,7 @@ from django.views.decorators.csrf import csrf_exempt
 from .models import LearnServeOpportunity
 from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_email_task  # Import the email task
+from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
@@ -68,6 +69,15 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             html_message=html_message,
         )
 
+        # Create notification for the opportunity creator
+        create_notification_for_users(
+            title_en="Volunteer Opportunity Approved",
+            title_ar="تمت الموافقة على فرصة التطوع",
+            message_en=f"Your volunteer opportunity '{opportunity.title_en}' has been approved.",
+            message_ar=f"تمت الموافقة على فرصة التطوع الخاصة بك '{opportunity.title_ar}'.",
+            user_ids=[opportunity.created_by.id],
+        )
+
         return JsonResponse({"success": True, "message": "Opportunity approved successfully."})
 
     @csrf_exempt  # Ensure CSRF token is validated
@@ -103,6 +113,15 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     plain_message=plain_message,
                     recipient_list=[opportunity.created_by.email],
                     html_message=html_message,
+                )
+
+                # Create notification for the opportunity creator
+                create_notification_for_users(
+                    title_en="Volunteer Opportunity Rejected",
+                    title_ar="تم رفض فرصة التطوع",
+                    message_en=f"Your volunteer opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
+                    message_ar=f"تم رفض فرصة التطوع الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
+                    user_ids=[opportunity.created_by.id],
                 )
 
                 return JsonResponse(
@@ -171,6 +190,15 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             html_message=html_message,
         )
 
+        # Create notification for the opportunity creator
+        create_notification_for_users(
+            title_en="Learn & Serve Opportunity Approved",
+            title_ar="تمت الموافقة على فرصة التعلم والخدمة",
+            message_en=f"Your learn & serve opportunity '{opportunity.title_en}' has been approved.",
+            message_ar=f"تمت الموافقة على فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'.",
+            user_ids=[opportunity.created_by.id],
+        )
+
         return JsonResponse({"success": True, "message": "Opportunity approved successfully."})
 
     def reject_opportunity(self, request, opportunity_id):
@@ -202,6 +230,15 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 plain_message=plain_message,
                 recipient_list=[opportunity.created_by.email],
                 html_message=html_message,
+            )
+
+            # Create notification for the opportunity creator
+            create_notification_for_users(
+                title_en="Learn & Serve Opportunity Rejected",
+                title_ar="تم رفض فرصة التعلم والخدمة",
+                message_en=f"Your learn & serve opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
+                message_ar=f"تم رفض فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
+                user_ids=[opportunity.created_by.id],
             )
 
             return JsonResponse(
