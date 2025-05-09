@@ -18,6 +18,7 @@ from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityRegistration
+from apps.opportunity.serializers import VolunteerOpportunityRegistrationSerializer
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import TopVolunteerSerializer
@@ -405,7 +406,8 @@ class AvailableVolunteersListView(generics.ListAPIView):
     - Full name (first name + last name)
     """
 
-    serializer_class = VolunteerProfileSerializer
+    # Update to use VolunteerOpportunityRegistrationSerializer
+    serializer_class = VolunteerOpportunityRegistrationSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -453,13 +455,72 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 ).values_list("user_id", flat=True)
                 queryset = queryset.exclude(user_id__in=registered_users)
 
-                # 2. Exclude volunteers with time conflicts
-                conflicting_users = VolunteerOpportunityRegistration.objects.filter(
+                # 2. Exclude volunteers with time conflicts from both types of opportunities
+                # First, get conflicts from volunteer opportunities
+                vol_conflicting_users = VolunteerOpportunityRegistration.objects.filter(
                     is_deleted=False,
+                    # Check date overlap
                     opportunity__start_date__lt=opportunity.end_date,
                     opportunity__end_date__gt=opportunity.start_date,
+                    # Also check for time overlap if times are specified
+                    opportunity__start_time__lt=opportunity.end_time,
+                    opportunity__end_time__gt=opportunity.start_time,
                 ).values_list("user_id", flat=True)
-                queryset = queryset.exclude(user_id__in=conflicting_users)
+
+                # Then, get conflicts from learn & serve opportunities with overlapping dates
+                ls_conflicting_users = LearnServeOpportunityRegistration.objects.filter(
+                    is_deleted=False,
+                    # Get users with LearnServe registrations that have assigned time slots
+                    learn_serve_assignments__time_slot__isnull=False,
+                    # Check that the time slot's date falls within our opportunity's duration
+                    learn_serve_assignments__time_slot__date__gte=opportunity.start_date,
+                    learn_serve_assignments__time_slot__date__lte=opportunity.end_date,
+                    # Time overlap check if our opportunity has specific times
+                    learn_serve_assignments__time_slot__start_time__lt=opportunity.end_time,
+                    learn_serve_assignments__time_slot__end_time__gt=opportunity.start_time,
+                ).values_list("user_id", flat=True)
+
+                # Combine all conflicting users and exclude them
+                all_conflicting_users = list(vol_conflicting_users) + list(
+                    ls_conflicting_users
+                )
+                queryset = queryset.exclude(user_id__in=all_conflicting_users)
+
+                # Apply search if provided
+                if search_query:
+                    search_terms = search_query.split()
+                    if len(search_terms) > 1:
+                        # If multiple words, try to match as full name
+                        first_name_term = search_terms[0]
+                        last_name_term = search_terms[-1]
+                        queryset = queryset.filter(
+                            Q(user__email__icontains=search_query)
+                            | Q(nickname__icontains=search_query)  # Full email match
+                            |  # Full nickname match
+                            # Full name match (first word as first name, last word as last name)
+                            (
+                                Q(user__first_name__icontains=first_name_term)
+                                & Q(user__last_name__icontains=last_name_term)
+                            )
+                        )
+                    else:
+                        # Single word search
+                        queryset = queryset.filter(
+                            Q(user__email__icontains=search_query)
+                            | Q(nickname__icontains=search_query)
+                            | Q(user__first_name__icontains=search_query)
+                            | Q(user__last_name__icontains=search_query)
+                        )
+
+                # Create temporary VolunteerOpportunityRegistration instances for the serializer
+                registrations = []
+                for volunteer_profile in queryset:
+                    registration = VolunteerOpportunityRegistration(
+                        user=volunteer_profile.user, opportunity=opportunity
+                    )
+                    registrations.append(registration)
+
+                return registrations
 
             # Handle learn & serve opportunities
             elif opportunity_type.lower() == "learnserve":
@@ -484,13 +545,118 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 ).values_list("user_id", flat=True)
                 queryset = queryset.exclude(user_id__in=registered_users)
 
-                # 2. Exclude volunteers with time conflicts
-                conflicting_users = LearnServeOpportunityRegistration.objects.filter(
-                    is_deleted=False,
-                    opportunity__start_date__lt=opportunity.end_date,
-                    opportunity__end_date__gt=opportunity.start_date,
-                ).values_list("user_id", flat=True)
-                queryset = queryset.exclude(user_id__in=conflicting_users)
+                # 2. Exclude volunteers with time conflicts from both types of opportunities
+                # First, get conflicts from learn & serve opportunities
+                # We only want to check against time slots, not the entire opportunity date range
+                ls_conflicting_users = set()
+
+                # Get all time slots for this LearnServe opportunity
+                opportunity_time_slots = list(
+                    opportunity.time_slots.filter(is_deleted=False).values_list(
+                        "id", "date", "start_time", "end_time"
+                    )
+                )
+
+                # If there are time slots, check conflicts against them
+                if opportunity_time_slots:
+                    for slot_id, slot_date, slot_start, slot_end in opportunity_time_slots:
+                        # Check conflicts with other LearnServe opportunity time slots
+                        # 1. Find users who have LearnServe assignments on the same date with overlapping times
+                        ls_conflicts = (
+                            LearnServeOpportunityRegistration.objects.filter(
+                                is_deleted=False,
+                                # Only include users with time slot assignments
+                                learn_serve_assignments__isnull=False,
+                                # Slot must be on the same date
+                                learn_serve_assignments__time_slot__date=slot_date,
+                                # Ensure times overlap
+                                learn_serve_assignments__time_slot__start_time__lt=slot_end,
+                                learn_serve_assignments__time_slot__end_time__gt=slot_start,
+                            )
+                            .exclude(opportunity=opportunity)
+                            .values_list("user_id", flat=True)
+                        )
+
+                        # 2. Check conflicts with volunteer opportunities for this time slot
+                        vol_conflicts = VolunteerOpportunityRegistration.objects.filter(
+                            is_deleted=False,
+                            # Volunteer opportunity happens on this date
+                            opportunity__start_date__lte=slot_date,
+                            opportunity__end_date__gte=slot_date,
+                            # With overlapping times
+                            opportunity__start_time__lt=slot_end,
+                            opportunity__end_time__gt=slot_start,
+                        ).values_list("user_id", flat=True)
+
+                        # Add all conflicts to our set
+                        ls_conflicting_users.update(ls_conflicts)
+                        ls_conflicting_users.update(vol_conflicts)
+                else:
+                    # If no time slots defined yet, check against the whole opportunity date range
+                    # Get conflicts from volunteer opportunities
+                    vol_conflicting_users = VolunteerOpportunityRegistration.objects.filter(
+                        is_deleted=False,
+                        opportunity__start_date__lt=opportunity.end_date,
+                        opportunity__end_date__gt=opportunity.start_date,
+                    ).values_list("user_id", flat=True)
+
+                    # Get conflicts from other LearnServe opportunities
+                    other_ls_conflicts = (
+                        LearnServeOpportunityRegistration.objects.filter(
+                            is_deleted=False,
+                            opportunity__start_date__lt=opportunity.end_date,
+                            opportunity__end_date__gt=opportunity.start_date,
+                        )
+                        .exclude(opportunity=opportunity)
+                        .values_list("user_id", flat=True)
+                    )
+
+                    ls_conflicting_users.update(vol_conflicting_users)
+                    ls_conflicting_users.update(other_ls_conflicts)
+
+                # Convert set back to list for the exclude query
+                queryset = queryset.exclude(user_id__in=list(ls_conflicting_users))
+
+                # Apply search if provided
+                if search_query:
+                    search_terms = search_query.split()
+                    if len(search_terms) > 1:
+                        # If multiple words, try to match as full name
+                        first_name_term = search_terms[0]
+                        last_name_term = search_terms[-1]
+                        queryset = queryset.filter(
+                            Q(user__email__icontains=search_query)
+                            | Q(nickname__icontains=search_query)  # Full email match
+                            |  # Full nickname match
+                            # Full name match (first word as first name, last word as last name)
+                            (
+                                Q(user__first_name__icontains=first_name_term)
+                                & Q(user__last_name__icontains=last_name_term)
+                            )
+                        )
+                    else:
+                        # Single word search
+                        queryset = queryset.filter(
+                            Q(user__email__icontains=search_query)
+                            | Q(nickname__icontains=search_query)
+                            | Q(user__first_name__icontains=search_query)
+                            | Q(user__last_name__icontains=search_query)
+                        )
+
+                # Since we're using VolunteerOpportunityRegistrationSerializer for both types,
+                # we need to handle the LearnServe case differently
+                # We'll create VolunteerOpportunityRegistration objects for LearnServe as well
+                # but without the opportunity field set to avoid DB constraints
+                registrations = []
+                for volunteer_profile in queryset:
+                    # Create a registration with user but null opportunity
+                    # This is only for serialization purposes and won't be saved
+                    registration = VolunteerOpportunityRegistration(
+                        user=volunteer_profile.user
+                    )
+                    registrations.append(registration)
+
+                return registrations
 
             else:
                 raise ValidationError(
@@ -501,34 +667,6 @@ class AvailableVolunteersListView(generics.ListAPIView):
                         }
                     }
                 )
-
-            # Apply search if provided
-            if search_query:
-                search_terms = search_query.split()
-                if len(search_terms) > 1:
-                    # If multiple words, try to match as full name
-                    first_name_term = search_terms[0]
-                    last_name_term = search_terms[-1]
-                    queryset = queryset.filter(
-                        Q(user__email__icontains=search_query)
-                        | Q(nickname__icontains=search_query)  # Full email match
-                        |  # Full nickname match
-                        # Full name match (first word as first name, last word as last name)
-                        (
-                            Q(user__first_name__icontains=first_name_term)
-                            & Q(user__last_name__icontains=last_name_term)
-                        )
-                    )
-                else:
-                    # Single word search
-                    queryset = queryset.filter(
-                        Q(user__email__icontains=search_query)
-                        | Q(nickname__icontains=search_query)
-                        | Q(user__first_name__icontains=search_query)
-                        | Q(user__last_name__icontains=search_query)
-                    )
-
-            return queryset.distinct()
 
         except (VolunteerOpportunity.DoesNotExist, LearnServeOpportunity.DoesNotExist):
             raise ValidationError(

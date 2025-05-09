@@ -68,7 +68,6 @@ from apps.authentication.tasks import send_email_task
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.utils import create_notification_for_users
-from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 
 # from rest_framework.response import Response
@@ -2622,25 +2621,25 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        # Validate registration
-        try:
-            registration = VolunteerOpportunityRegistration.objects.get(
-                opportunity=opportunity, user=volunteer.user, is_deleted=False
-            )
+        # # Validate registration
+        # try:
+        #     registration = VolunteerOpportunityRegistration.objects.get(
+        #         opportunity=opportunity, user=volunteer.user, is_deleted=False
+        #     )
 
-            if registration.status != OrganizationStatusChoices.APPROVED:
-                return CustomResponse(
-                    message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
-                    message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+        #     # if registration.status != OrganizationStatusChoices.APPROVED:
+        #     #     return CustomResponse(
+        #     #         message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
+        #     #         message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
+        #     #         status_code=status.HTTP_400_BAD_REQUEST,
+        #     #     )
 
-        except VolunteerOpportunityRegistration.DoesNotExist:
-            return CustomResponse(
-                message_en="This volunteer is not registered for this opportunity. Please register before checking in.",
-                message_ar="هذا المتطوع غير مسجل لهذه الفرصة. يرجى التسجيل قبل تسجيل الدخول.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
+        # except VolunteerOpportunityRegistration.DoesNotExist:
+        #     return CustomResponse(
+        #         message_en="This volunteer is not registered for this opportunity. Please register before checking in.",
+        #         message_ar="هذا المتطوع غير مسجل لهذه الفرصة. يرجى التسجيل قبل تسجيل الدخول.",
+        #         status_code=status.HTTP_400_BAD_REQUEST,
+        #     )
 
         data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
 

@@ -1679,6 +1679,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
+    qr_code_url = serializers.SerializerMethodField(read_only=True)
+    volunteer_uuid = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -1693,6 +1695,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "team",
             "role",
             "user_contact_number",
+            "qr_code_url",
+            "volunteer_uuid",
         ]
         read_only_fields = [
             "id",
@@ -1704,6 +1708,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user_contact_number",
             "team",
             "role",
+            "qr_code_url",
+            "volunteer_uuid",
         ]
 
     def get_user_contact_number(self, obj):
@@ -1731,6 +1737,22 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 "name_ar": assignment.role.role_name_ar,
             }
         return None
+
+    def get_qr_code_url(self, obj):
+        try:
+            if hasattr(obj.user, "volunteer_profile") and obj.user.volunteer_profile.qr_code:
+                return obj.user.volunteer_profile.qr_code.url
+            return None
+        except Exception:
+            return None
+
+    def get_volunteer_uuid(self, obj):
+        try:
+            if hasattr(obj.user, "volunteer_profile"):
+                return str(obj.user.volunteer_profile.uuid)
+            return None
+        except Exception:
+            return None
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
