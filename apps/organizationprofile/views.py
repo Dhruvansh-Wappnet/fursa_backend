@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timezone
+
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q  # Add this import
 from django.forms import ValidationError
@@ -176,17 +179,17 @@ class AllProfilesListView(generics.ListAPIView):
             nickname_filter = request.query_params.get("nickname", None)
             user_type_filter = request.query_params.get("user_type", None)
 
-            # Validate pagination parameters
+            # Get pagination parameters
             paginator = self.pagination_class()
-            page = request.query_params.get("page", None)
-            limit = request.query_params.get("limit", None)
+            page = request.query_params.get("page", "1")
+            limit = request.query_params.get("limit", str(paginator.page_size))
 
             try:
-                page = int(page) if page is not None else 1
-                limit = int(limit) if limit is not None else paginator.page_size
+                page = int(page)
+                limit = int(limit)
                 if page < 1:
                     raise ValidationError("Page number must be a positive integer.")
-                if limit is not None and (limit < 1 or limit > paginator.max_page_size):
+                if limit < 1 or limit > paginator.max_page_size:
                     raise ValidationError(
                         f"Limit must be between 1 and {paginator.max_page_size}."
                     )
@@ -283,50 +286,6 @@ class AllProfilesListView(generics.ListAPIView):
             if nickname_filter:
                 org_qs = OrganizationProfile.objects.none()
 
-            # Paginate each queryset
-            volunteer_paginator = self.pagination_class()
-            org_paginator = self.pagination_class()
-            team_paginator = self.pagination_class()
-
-            volunteer_page = (
-                volunteer_paginator.paginate_queryset(volunteer_qs, request)
-                if volunteer_qs.exists()
-                else []
-            )
-            org_page = (
-                org_paginator.paginate_queryset(org_qs, request) if org_qs.exists() else []
-            )
-
-            # Serialize volunteer profiles
-            volunteer_serializer = VolunteerProfileSerializer(
-                volunteer_page, many=True, context={"request": request}
-            )
-            volunteer_users = [vp.user for vp in volunteer_page] if volunteer_page else []
-            volunteer_user_serializer = UserSerializer(
-                volunteer_users, many=True, context={"request": request}
-            )
-            volunteer_data = []
-            for vp_data, user_data in zip(
-                volunteer_serializer.data, volunteer_user_serializer.data
-            ):
-                combined_data = dict(vp_data)
-                combined_data.update({"user_details": user_data})
-                volunteer_data.append(combined_data)
-
-            # Serialize organization profiles
-            org_serializer = OrganizerProfileSerializer(
-                org_page, many=True, context={"request": request}
-            )
-            org_users = [org.user for org in org_page] if org_page else []
-            org_user_serializer = UserSerializer(
-                org_users, many=True, context={"request": request}
-            )
-            org_data = []
-            for org_data_item, user_data in zip(org_serializer.data, org_user_serializer.data):
-                combined_data = dict(org_data_item)
-                combined_data.update({"user_details": user_data})
-                org_data.append(combined_data)
-
             # Get volunteer teams
             # Get full unfiltered queryset for volunteer teams
             full_org_qs = OrganizationProfile.objects.select_related(
@@ -375,54 +334,90 @@ class AllProfilesListView(generics.ListAPIView):
             if user_type_filter:
                 volunteer_team_qs = volunteer_team_qs.filter(user__user_type=user_type_filter)
 
-            team_page = (
-                team_paginator.paginate_queryset(volunteer_team_qs, request)
-                if volunteer_team_qs.exists()
-                else []
-            )
-            team_serializer = OrganizerProfileSerializer(
-                team_page, many=True, context={"request": request}
-            )
-            team_users = [team.user for team in team_page] if team_page else []
-            team_user_serializer = UserSerializer(
-                team_users, many=True, context={"request": request}
-            )
+            # Apply pagination to each category independently
+            # Calculate start and end indices for this page
+            start_idx = (page - 1) * limit
+            end_idx = start_idx + limit
+
+            # Process all filtered profiles with pagination applied to each category
+            volunteer_data = []
+            # Process volunteers
+            for volunteer in volunteer_qs[start_idx:end_idx]:
+                volunteer_serializer = VolunteerProfileSerializer(
+                    volunteer, context={"request": request}
+                )
+                user_serializer = UserSerializer(volunteer.user, context={"request": request})
+                combined_data = dict(volunteer_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
+                volunteer_data.append(combined_data)
+
+            # Process organization profiles - use the same pagination parameters independently
+            org_data = []
+            for org in org_qs[start_idx:end_idx]:
+                org_serializer = OrganizerProfileSerializer(org, context={"request": request})
+                user_serializer = UserSerializer(org.user, context={"request": request})
+                combined_data = dict(org_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
+                org_data.append(combined_data)
+
+            # Process volunteer team profiles - use the same pagination parameters independently
             team_data = []
-            for team_data_item, user_data in zip(
-                team_serializer.data, team_user_serializer.data
-            ):
-                combined_data = dict(team_data_item)
-                combined_data.update({"user_details": user_data})
+            for team in volunteer_team_qs[start_idx:end_idx]:
+                team_serializer = OrganizerProfileSerializer(
+                    team, context={"request": request}
+                )
+                user_serializer = UserSerializer(team.user, context={"request": request})
+                combined_data = dict(team_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
                 team_data.append(combined_data)
 
-            # Structure the response data
-            response_data = {
+            # Calculate total counts
+            volunteer_count = volunteer_qs.count()
+            org_count = org_qs.count()
+            team_count = volunteer_team_qs.count()
+            total_count = volunteer_count + org_count + team_count
+
+            # Calculate total pages needed
+            max_pages = max(
+                (volunteer_count + limit - 1) // limit if volunteer_count > 0 else 0,
+                (org_count + limit - 1) // limit if org_count > 0 else 0,
+                (team_count + limit - 1) // limit if team_count > 0 else 0,
+            )
+            if max_pages == 0 and total_count > 0:
+                max_pages = 1
+
+            # Structure the response data with paginated results for each category
+            paginated_data = {
                 "volunteer": volunteer_data,
                 "organization": org_data,
                 "volunteer_team": team_data,
             }
 
-            # Use the first paginator's response method with combined data
-            # Since we're paginating separately, we'll use volunteer_paginator as the primary one for metadata
-            # Check if pagination was successful before attempting to use the paginator
-            if hasattr(volunteer_paginator, "page") and volunteer_paginator.page is not None:
-                return volunteer_paginator.get_paginated_response(response_data)
-            else:
-                # If no results were found or pagination failed, create a custom response
-                # with empty data but valid structure
-                return CustomResponse(
-                    data=response_data,
-                    message_en="No profiles found matching the criteria.",
-                    message_ar="لم يتم العثور على ملفات تطابق المعايير.",
-                    status_code=status.HTTP_200_OK,
-                )
+            # Create pagination metadata
+            meta = {
+                "pagination": {
+                    "page": page,
+                    "limit": limit,
+                    "total": total_count,
+                    "total_pages": max_pages,
+                },
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+
+            return CustomResponse(
+                data=paginated_data,
+                message_en="Profiles retrieved successfully.",
+                message_ar="تم استرجاع الملفات بنجاح.",
+                status_code=status.HTTP_200_OK,
+                meta=meta,
+            )
 
         except Exception as e:
             return CustomResponse(
                 message_en="An error occurred while fetching profiles.",
                 message_ar="حدث خطأ أثناء جلب الملفات الشخصية.",
-                errors=str(e),
-                status_code=500,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
     def handle_exception(self, exc):
@@ -432,16 +427,20 @@ class AllProfilesListView(generics.ListAPIView):
                 message_en="Authentication required.",
                 message_ar="مطلوب تسجيل الدخول.",
                 errors={
-                    "error_en": "You must be logged in to access this resource.",
-                    "error_ar": "يجب أن تكون مسجلاً للدخول للوصول إلى هذا المورد.",
+                    "error": {
+                        "en": "You must be logged in to access this resource.",
+                        "ar": "يجب أن تكون مسجلاً للدخول للوصول إلى هذا المورد.",
+                    }
                 },
-                status_code=403,
+                status_code=status.HTTP_403_FORBIDDEN,
             )
         return CustomResponse(
             message_en="An error occurred.",
             message_ar="حدث خطأ.",
-            errors=str(exc),
-            status_code=response.status_code if response else 500,
+            errors={"error": {"en": str(exc), "ar": str(exc)}},
+            status_code=response.status_code
+            if response
+            else status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 
