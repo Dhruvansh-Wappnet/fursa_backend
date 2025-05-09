@@ -196,16 +196,49 @@ class AllProfilesListView(generics.ListAPIView):
             volunteer_qs = VolunteerProfile.objects.select_related(
                 "user", "organization", "_gender"
             ).prefetch_related("user__interests")
+
+            # Get volunteer team type
+            volunteer_team_type = MasterChoice.objects.filter(
+                choice_type__name="org_type", value_en="Volunteering Team"
+            ).first()
+
+            # Base organization query excluding volunteer teams
             org_qs = OrganizationProfile.objects.select_related(
                 "user", "_organizer_type", "sector"
             ).prefetch_related("user__interests", "documents")
 
+            if volunteer_team_type:
+                # Exclude volunteer teams from organizations list
+                org_qs = org_qs.exclude(_organizer_type=volunteer_team_type)
+
             # Apply filters to VolunteerProfile
             if name_filter:
-                volunteer_qs = volunteer_qs.filter(
-                    Q(user__first_name__icontains=name_filter)
-                    | Q(user__last_name__icontains=name_filter)
+                # Enhanced name search for volunteers
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
                 )
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=concatenated_name
+                    )
+
+                volunteer_qs = volunteer_qs.filter(name_query)
+
             if nickname_filter:
                 volunteer_qs = volunteer_qs.filter(nickname__icontains=nickname_filter)
             if user_type_filter:
@@ -213,10 +246,37 @@ class AllProfilesListView(generics.ListAPIView):
 
             # Apply filters to OrganizationProfile
             if name_filter:
-                org_qs = org_qs.filter(
-                    Q(user__first_name__icontains=name_filter)
-                    | Q(user__last_name__icontains=name_filter)
+                # Enhanced name search for organizations
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
                 )
+
+                # For organizations, also search in company_name
+                name_query |= Q(company_name__icontains=name_filter)
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+                            name_query |= Q(company_name__icontains=part)
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=concatenated_name
+                    )
+                    name_query |= Q(company_name__icontains=concatenated_name)
+
+                org_qs = org_qs.filter(name_query)
+
             if user_type_filter:
                 org_qs = org_qs.filter(user__user_type=user_type_filter)
             if nickname_filter:
@@ -267,14 +327,53 @@ class AllProfilesListView(generics.ListAPIView):
                 org_data.append(combined_data)
 
             # Get volunteer teams
-            volunteer_team_type = MasterChoice.objects.filter(
-                choice_type__name="org_type", value_en="volunteer_team"
-            ).first()
+            # Get full unfiltered queryset for volunteer teams
+            full_org_qs = OrganizationProfile.objects.select_related(
+                "user", "_organizer_type", "sector"
+            ).prefetch_related("user__interests", "documents")
+
             volunteer_team_qs = (
-                org_qs.filter(_organizer_type=volunteer_team_type)
+                full_org_qs.filter(_organizer_type=volunteer_team_type)
                 if volunteer_team_type
                 else OrganizationProfile.objects.none()
             )
+
+            # Apply the same filters as for organizations
+            if name_filter:
+                # Enhanced name search for volunteer teams
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
+                )
+
+                # For volunteer teams, also search in company_name
+                name_query |= Q(company_name__icontains=name_filter)
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+                            name_query |= Q(company_name__icontains=part)
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=name_filter
+                    )
+                    name_query |= Q(company_name__icontains=concatenated_name)
+
+                volunteer_team_qs = volunteer_team_qs.filter(name_query)
+
+            if user_type_filter:
+                volunteer_team_qs = volunteer_team_qs.filter(user__user_type=user_type_filter)
+
             team_page = (
                 team_paginator.paginate_queryset(volunteer_team_qs, request)
                 if volunteer_team_qs.exists()
