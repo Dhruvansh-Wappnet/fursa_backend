@@ -2,14 +2,8 @@
 
 {% block content %}
 <p>Dear {{ user.get_full_name }},</p>
-<p>The following Event has been updated: <strong>{{ Event.title_en }}</strong></p>
 
-<p>The following fields have been updated:</p>
-<ul>
-    {% for field in updated_fields %}
-    <li>{{ field }}</li>
-    {% endfor %}
-</ul>
+<p>Your registered event <span style="font-weight: bold;">{{ event.title_en }}</span> has been updated.</p>
 
 <p>Please log in to your account to view the complete details.</p>
 

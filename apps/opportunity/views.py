@@ -324,8 +324,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     # Create notification
                     notification_title_en = f"Update to {instance.title_en}"
                     notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = f"The learn & serve opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
-                    notification_message_ar = f"تم تحديث فرصة التعلم والخدمة. التغييرات التي تمت على: {', '.join(updated_fields)}"
+                    notification_message_en = (
+                        "Your registered learn & serve opportunity has been updated."
+                    )
+                    notification_message_ar = "تم تحديث فرصة التعلم والخدمة المسجلة لديك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -657,10 +659,8 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     # Create notification
                     notification_title_en = f"Update to {instance.title_en}"
                     notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = f"The opportunity has been updated. Changes made to: {', '.join(updated_fields)}"
-                    notification_message_ar = (
-                        f"تم تحديث الفرصة. التغييرات التي تمت على: {', '.join(updated_fields)}"
-                    )
+                    notification_message_en = "Your registered opportunity has been updated."
+                    notification_message_ar = "تم تحديث الفرصة المسجلة لديك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -1052,6 +1052,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             plain_message = strip_tags(html_message)
             send_email_task.delay(
                 subject, plain_message, [request.user.email], html_message=html_message
+            )
+
+            # Create notification for the user
+            create_notification_for_users(
+                title_en="Opportunity Registration Confirmation",
+                title_ar="تأكيد التسجيل في الفرصة",
+                message_en=f"You have successfully registered for the opportunity: {opportunity.title_en}",
+                message_ar=f"لقد سجلت بنجاح في الفرصة: {opportunity.title_ar}",
+                user_ids=[request.user.id],
             )
 
             # Create assignment if role_id or team_id is provided

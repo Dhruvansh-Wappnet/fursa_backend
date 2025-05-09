@@ -5,14 +5,13 @@
 
 <p>A volunteer has unregistered from your opportunity: <strong>{{ opportunity.title_en }}</strong></p>
 
-<p>Unregistration Details:</p>
-<ul>
-    <li><strong>Volunteer Name:</strong> {{ user.get_full_name }}</li>
-    <li><strong>Email:</strong> {{ user.email }}</li>
-    <li><strong>Unregistered on:</strong> {{ unregistered_at }}</li>
-</ul>
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Volunteer Name:</strong> {{ user.get_full_name }}</p>
+    <p><strong>Email:</strong> {{ user.email }}</p>
+    <p style="margin-bottom: 0;"><strong>Unregistered on:</strong> {{ unregistered_at }}</p>
+</div>
 
 <p>You can review this and other registrations in your dashboard.</p>
 
-<p>Best regards,<br>The Fursa Team</p>
+<p>Best regards,<br>The Forsa Team</p>
 {% endblock %}
