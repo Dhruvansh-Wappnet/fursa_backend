@@ -8,6 +8,7 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.views import exception_handler
@@ -119,7 +120,7 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
 
 
 class AllProfilesListView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
     pagination_class = CustomPagination
 
     @swagger_auto_schema(
@@ -403,7 +404,18 @@ class AllProfilesListView(generics.ListAPIView):
 
             # Use the first paginator's response method with combined data
             # Since we're paginating separately, we'll use volunteer_paginator as the primary one for metadata
-            return volunteer_paginator.get_paginated_response(response_data)
+            # Check if pagination was successful before attempting to use the paginator
+            if hasattr(volunteer_paginator, "page") and volunteer_paginator.page is not None:
+                return volunteer_paginator.get_paginated_response(response_data)
+            else:
+                # If no results were found or pagination failed, create a custom response
+                # with empty data but valid structure
+                return CustomResponse(
+                    data=response_data,
+                    message_en="No profiles found matching the criteria.",
+                    message_ar="لم يتم العثور على ملفات تطابق المعايير.",
+                    status_code=status.HTTP_200_OK,
+                )
 
         except Exception as e:
             return CustomResponse(
