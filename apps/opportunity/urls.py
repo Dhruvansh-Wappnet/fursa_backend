@@ -62,6 +62,11 @@ urlpatterns = [
         ),
         name="volunteer-opportunity-registrations-list",
     ),
+    path(
+        "volunteer-opportunity-registrations/direct-register/",
+        VolunteerOpportunityRegistrationViewSet.as_view({"post": "direct_register"}),
+        name="volunteer-opportunity-direct-register",
+    ),
     path("", include(router.urls)),
     path(
         "list-volunteer-opportunities/", ListOpportunities.as_view(), name="list_opportunities"
