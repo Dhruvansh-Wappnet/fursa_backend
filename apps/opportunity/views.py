@@ -1257,28 +1257,32 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
     def direct_register(self, request, *args, **kwargs):
         """
         API endpoint for opportunity owners to directly register volunteers
-        POST: Register a volunteer directly to an opportunity
+        POST: Register multiple volunteers directly to an opportunity
         """
         try:
             opportunity_id = request.data.get("opportunity_id")
-            user_id = request.data.get("user_id")
+            user_ids = request.data.get("user_ids", [])
+
+            # Convert single user_id to list if provided in old format
+            if request.data.get("user_id") and not user_ids:
+                user_ids = [request.data.get("user_id")]
 
             if not opportunity_id:
                 raise ValidationError(
                     {
                         "opportunity_id": {
-                            "en": "Opportunity ID is required to register a volunteer.",
-                            "ar": "مطلوب معرف الفرصة لتسجيل متطوع.",
+                            "en": "Opportunity ID is required to register volunteers.",
+                            "ar": "مطلوب معرف الفرصة لتسجيل المتطوعين.",
                         }
                     }
                 )
 
-            if not user_id:
+            if not user_ids or not isinstance(user_ids, list) or len(user_ids) == 0:
                 raise ValidationError(
                     {
-                        "user_id": {
-                            "en": "User ID is required for direct registration.",
-                            "ar": "معرف المستخدم مطلوب للتسجيل المباشر.",
+                        "user_ids": {
+                            "en": "At least one User ID is required for direct registration.",
+                            "ar": "مطلوب معرف مستخدم واحد على الأقل للتسجيل المباشر.",
                         }
                     }
                 )
@@ -1307,71 +1311,339 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     }
                 )
 
-            # Find the user by user_id
-            try:
-                volunteer_user = User.objects.get(id=user_id)
-            except User.DoesNotExist:
-                raise ValidationError(
-                    {
-                        "user_id": {
-                            "en": f"User with ID {user_id} does not exist. Please ask the volunteer to register on the platform first.",
-                            "ar": f"المستخدم بمعرف {user_id} غير موجود. يرجى مطالبة المتطوع بالتسجيل على المنصة أولاً.",
+            successful_registrations = []
+            failed_registrations = []
+            registered_users = []
+
+            # Process each user ID
+            for user_id in user_ids:
+                try:
+                    # Find the user by user_id
+                    volunteer_user = User.objects.get(id=user_id)
+
+                    # Check if already registered
+                    existing_registration = VolunteerOpportunityRegistration.objects.filter(
+                        opportunity=opportunity, user=volunteer_user, is_deleted=False
+                    ).exists()
+
+                    if existing_registration:
+                        failed_registrations.append(
+                            {
+                                "user_id": user_id,
+                                "error": {
+                                    "en": f"User {volunteer_user.get_full_name() or volunteer_user.email} is already registered for this opportunity.",
+                                    "ar": f"المستخدم {volunteer_user.get_full_name() or volunteer_user.email} مسجل بالفعل في هذه الفرصة.",
+                                },
+                            }
+                        )
+                        continue
+
+                    # Create registration
+                    registration = VolunteerOpportunityRegistration.objects.create(
+                        opportunity=opportunity,
+                        user=volunteer_user,
+                    )
+
+                    assignment = VolunteerOpportunityAssignment.objects.create(
+                        registration=registration
+                    )
+
+                    # Send email notification to the volunteer
+                    subject = "Registration Confirmation for Volunteer Opportunity"
+                    html_message = render_to_string(
+                        "emails/volunteer_registration_confirmation.html",
+                        {
+                            "user": volunteer_user,
+                            "opportunity": opportunity,
+                            "link": opportunity.link,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
+                    send_email_task.delay(
+                        subject,
+                        plain_message,
+                        [volunteer_user.email],
+                        html_message=html_message,
+                    )
+
+                    # Track successful registration
+                    registration_serializer = self.get_serializer(registration)
+                    successful_registrations.append(
+                        {
+                            "user_id": user_id,
+                            "user_name": volunteer_user.get_full_name()
+                            or volunteer_user.email,
+                            "registration": registration_serializer.data,
+                            "assignment_id": assignment.id,
                         }
-                    }
+                    )
+                    registered_users.append(volunteer_user)
+
+                except User.DoesNotExist:
+                    failed_registrations.append(
+                        {
+                            "user_id": user_id,
+                            "error": {
+                                "en": f"User with ID {user_id} does not exist. Please ask the volunteer to register on the platform first.",
+                                "ar": f"المستخدم بمعرف {user_id} غير موجود. يرجى مطالبة المتطوع بالتسجيل على المنصة أولاً.",
+                            },
+                        }
+                    )
+                except Exception as e:
+                    failed_registrations.append(
+                        {
+                            "user_id": user_id,
+                            "error": {
+                                "en": f"Error registering user with ID {user_id}: {str(e)}",
+                                "ar": f"خطأ في تسجيل المستخدم بمعرف {user_id}: {str(e)}",
+                            },
+                        }
+                    )
+
+            # Create notifications for all successfully registered users
+            if registered_users:
+                user_ids_for_notification = [user.id for user in registered_users]
+                create_notification_for_users(
+                    title_en="Registration Confirmation",
+                    title_ar="تأكيد التسجيل",
+                    message_en=f"You have been registered for {opportunity.title_en} by the opportunity owner",
+                    message_ar=f"تم تسجيلك في {opportunity.title_ar} من قبل مالك الفرصة",
+                    user_ids=user_ids_for_notification,
                 )
 
-            # All validations passed, create the registration
-            registration = VolunteerOpportunityRegistration.objects.create(
-                opportunity=opportunity,
-                user=volunteer_user,
-            )
-
-            assignment = VolunteerOpportunityAssignment.objects.create(
-                registration=registration
-            )
-
-            # Send email notification to the volunteer
-            subject = "Registration Confirmation for Volunteer Opportunity"
-            html_message = render_to_string(
-                "emails/volunteer_registration_confirmation.html",
-                {
-                    "user": volunteer_user,
-                    "opportunity": opportunity,
-                    "link": opportunity.link,
-                },
-            )
-            plain_message = strip_tags(html_message)
-            send_email_task.delay(
-                subject, plain_message, [volunteer_user.email], html_message=html_message
-            )
-
-            # Create notification for the volunteer
-            create_notification_for_users(
-                title_en="Registration Confirmation",
-                title_ar="تأكيد التسجيل",
-                message_en=f"You have been registered for {opportunity.title_en} by the opportunity owner",
-                message_ar=f"تم تسجيلك في {opportunity.title_ar} من قبل مالك الفرصة",
-                user_ids=[volunteer_user.id],
-            )
-
+            # Calculate remaining slots
             total_required = opportunity.participants_needed
             total_assigned = VolunteerOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_deleted=False
             ).count()
             remaining_slots = max(0, total_required - total_assigned)
 
-            registration_serializer = self.get_serializer(registration)
+            success_count = len(successful_registrations)
+            failed_count = len(failed_registrations)
+
+            # Prepare appropriate message based on results
+            if success_count > 0 and failed_count == 0:
+                message_en = f"Successfully registered {success_count} volunteer(s) for the opportunity."
+                message_ar = f"تم تسجيل {success_count} متطوع(ين) بنجاح في الفرصة."
+            elif success_count > 0 and failed_count > 0:
+                message_en = f"Successfully registered {success_count} volunteer(s), but failed to register {failed_count} volunteer(s)."
+                message_ar = f"تم تسجيل {success_count} متطوع(ين) بنجاح، ولكن فشل تسجيل {failed_count} متطوع(ين)."
+            else:
+                message_en = f"Failed to register any volunteers. {failed_count} registration(s) failed."
+                message_ar = f"فشل تسجيل أي متطوعين. فشل {failed_count} تسجيل(ات)."
 
             return CustomResponse(
                 data={
-                    "registration": registration_serializer.data,
-                    "assignment_id": assignment.id if assignment else None,
+                    "successful_registrations": successful_registrations,
+                    "failed_registrations": failed_registrations,
+                    "success_count": success_count,
+                    "failed_count": failed_count,
                     "remaining_slots": remaining_slots,
-                    "meets_age_requirement": True,
                 },
-                message_en=f"Successfully registered {volunteer_user.get_full_name() or volunteer_user.email} for the opportunity.",
-                message_ar=f"تم تسجيل {volunteer_user.get_full_name() or volunteer_user.email} بنجاح في الفرصة.",
-                status_code=status.HTTP_201_CREATED,
+                message_en=message_en,
+                message_ar=message_ar,
+                status_code=status.HTTP_201_CREATED
+                if success_count > 0
+                else status.HTTP_400_BAD_REQUEST,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    @action(detail=False, methods=["post"], url_path="direct-unregister")
+    def direct_unregister(self, request, *args, **kwargs):
+        """
+        API endpoint for opportunity owners to directly unregister volunteers
+        POST: Unregister multiple volunteers directly from an opportunity
+        """
+        try:
+            opportunity_id = request.data.get("opportunity_id")
+            user_ids = request.data.get("user_ids", [])
+
+            # Convert single user_id to list if provided in old format
+            if request.data.get("user_id") and not user_ids:
+                user_ids = [request.data.get("user_id")]
+
+            if not opportunity_id:
+                raise ValidationError(
+                    {
+                        "opportunity_id": {
+                            "en": "Opportunity ID is required to unregister volunteers.",
+                            "ar": "مطلوب معرف الفرصة لإلغاء تسجيل المتطوعين.",
+                        }
+                    }
+                )
+
+            if not user_ids or not isinstance(user_ids, list) or len(user_ids) == 0:
+                raise ValidationError(
+                    {
+                        "user_ids": {
+                            "en": "At least one User ID is required for direct unregistration.",
+                            "ar": "مطلوب معرف مستخدم واحد على الأقل لإلغاء التسجيل المباشر.",
+                        }
+                    }
+                )
+
+            # Get the opportunity
+            try:
+                opportunity = VolunteerOpportunity.objects.get(
+                    id=opportunity_id, is_deleted=False
+                )
+            except VolunteerOpportunity.DoesNotExist:
+                raise ValidationError(
+                    {
+                        "opportunity_id": {
+                            "en": f"Opportunity with ID {opportunity_id} does not exist.",
+                            "ar": f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                        }
+                    }
+                )
+
+            # Verify that the user is the owner of the opportunity
+            if opportunity.created_by != request.user:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "You do not have permission to directly unregister volunteers from this opportunity.",
+                            "ar": "ليس لديك إذن لإلغاء تسجيل المتطوعين مباشرة من هذه الفرصة.",
+                        }
+                    }
+                )
+
+            successful_unregistrations = []
+            failed_unregistrations = []
+            unregistered_users = []
+            unregistered_at = timezone.now()
+
+            # Process each user ID
+            for user_id in user_ids:
+                try:
+                    # Find the user
+                    volunteer_user = User.objects.get(id=user_id)
+
+                    # Find registration
+                    try:
+                        registration = VolunteerOpportunityRegistration.objects.get(
+                            opportunity=opportunity, user=volunteer_user, is_deleted=False
+                        )
+
+                        # Delete any assignments associated with this registration
+                        VolunteerOpportunityAssignment.objects.filter(
+                            registration=registration
+                        ).delete()
+
+                        # Delete the registration permanently
+                        registration.delete()
+
+                        # Track successful unregistration
+                        successful_unregistrations.append(
+                            {
+                                "user_id": user_id,
+                                "user_name": volunteer_user.get_full_name()
+                                or volunteer_user.email,
+                            }
+                        )
+                        unregistered_users.append(volunteer_user)
+
+                    except VolunteerOpportunityRegistration.DoesNotExist:
+                        failed_unregistrations.append(
+                            {
+                                "user_id": user_id,
+                                "error": {
+                                    "en": f"User {volunteer_user.get_full_name() or volunteer_user.email} is not registered for this opportunity.",
+                                    "ar": f"المستخدم {volunteer_user.get_full_name() or volunteer_user.email} غير مسجل في هذه الفرصة.",
+                                },
+                            }
+                        )
+
+                except User.DoesNotExist:
+                    failed_unregistrations.append(
+                        {
+                            "user_id": user_id,
+                            "error": {
+                                "en": f"User with ID {user_id} does not exist.",
+                                "ar": f"المستخدم بمعرف {user_id} غير موجود.",
+                            },
+                        }
+                    )
+                except Exception as e:
+                    failed_unregistrations.append(
+                        {
+                            "user_id": user_id,
+                            "error": {
+                                "en": f"Error unregistering user with ID {user_id}: {str(e)}",
+                                "ar": f"خطأ في إلغاء تسجيل المستخدم بمعرف {user_id}: {str(e)}",
+                            },
+                        }
+                    )
+
+            # Send email notifications to all successfully unregistered users
+            for user in unregistered_users:
+                subject = "Volunteer Opportunity Unregistration Notification"
+                html_message = render_to_string(
+                    "emails/volunteer_unregistration_notification.html",
+                    {
+                        "opportunity": opportunity,
+                        "user": user,
+                        "unregistered_at": unregistered_at,
+                        "unregistered_by_owner": True,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    subject, plain_message, [user.email], html_message=html_message
+                )
+
+            # Create notifications for all successfully unregistered users
+            if unregistered_users:
+                user_ids_for_notification = [user.id for user in unregistered_users]
+                create_notification_for_users(
+                    title_en=f"Unregistration from {opportunity.title_en}",
+                    title_ar=f"إلغاء التسجيل من {opportunity.title_ar}",
+                    message_en="You have been unregistered from the volunteer opportunity by the opportunity owner",
+                    message_ar="تم إلغاء تسجيلك من فرصة التطوع من قبل مالك الفرصة",
+                    user_ids=user_ids_for_notification,
+                )
+
+            success_count = len(successful_unregistrations)
+            failed_count = len(failed_unregistrations)
+
+            # Prepare appropriate message based on results
+            if success_count > 0 and failed_count == 0:
+                message_en = f"Successfully unregistered {success_count} volunteer(s) from the opportunity."
+                message_ar = f"تم إلغاء تسجيل {success_count} متطوع(ين) بنجاح من الفرصة."
+            elif success_count > 0 and failed_count > 0:
+                message_en = f"Successfully unregistered {success_count} volunteer(s), but failed to unregister {failed_count} volunteer(s)."
+                message_ar = f"تم إلغاء تسجيل {success_count} متطوع(ين) بنجاح، ولكن فشل إلغاء تسجيل {failed_count} متطوع(ين)."
+            else:
+                message_en = f"Failed to unregister any volunteers. {failed_count} unregistration(s) failed."
+                message_ar = f"فشل إلغاء تسجيل أي متطوعين. فشل {failed_count} إلغاء تسجيل."
+
+            return CustomResponse(
+                data={
+                    "successful_unregistrations": successful_unregistrations,
+                    "failed_unregistrations": failed_unregistrations,
+                    "success_count": success_count,
+                    "failed_count": failed_count,
+                },
+                message_en=message_en,
+                message_ar=message_ar,
+                status_code=status.HTTP_200_OK
+                if success_count > 0
+                else status.HTTP_400_BAD_REQUEST,
             )
         except ValidationError as e:
             return CustomResponse(

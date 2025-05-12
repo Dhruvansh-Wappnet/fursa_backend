@@ -155,23 +155,30 @@ class AllProfilesListView(generics.ListAPIView):
                 required=False,
             ),
             openapi.Parameter(
+                "page",
+                openapi.IN_QUERY,
+                description="Generic page number to apply to all profile types (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
                 "volunteer_page",
                 openapi.IN_QUERY,
-                description="Page number for volunteer pagination (optional, defaults to 1)",
+                description="Page number for volunteer pagination (optional, defaults to 1 or value of 'page' parameter)",
                 type=openapi.TYPE_INTEGER,
                 required=False,
             ),
             openapi.Parameter(
                 "organization_page",
                 openapi.IN_QUERY,
-                description="Page number for organization pagination (optional, defaults to 1)",
+                description="Page number for organization pagination (optional, defaults to 1 or value of 'page' parameter)",
                 type=openapi.TYPE_INTEGER,
                 required=False,
             ),
             openapi.Parameter(
                 "volunteer_team_page",
                 openapi.IN_QUERY,
-                description="Page number for volunteer team pagination (optional, defaults to 1)",
+                description="Page number for volunteer team pagination (optional, defaults to 1 or value of 'page' parameter)",
                 type=openapi.TYPE_INTEGER,
                 required=False,
             ),
@@ -199,9 +206,18 @@ class AllProfilesListView(generics.ListAPIView):
 
             # Get pagination parameters
             paginator = self.pagination_class()
-            volunteer_page = request.query_params.get("volunteer_page", "1")
-            organization_page = request.query_params.get("organization_page", "1")
-            volunteer_team_page = request.query_params.get("volunteer_team_page", "1")
+
+            # Check if a generic page parameter was provided
+            generic_page = request.query_params.get("page", None)
+
+            # Use specific page parameters if provided, otherwise fallback to generic page parameter if available
+            volunteer_page = request.query_params.get("volunteer_page", generic_page or "1")
+            organization_page = request.query_params.get(
+                "organization_page", generic_page or "1"
+            )
+            volunteer_team_page = request.query_params.get(
+                "volunteer_team_page", generic_page or "1"
+            )
             limit = request.query_params.get("limit", str(paginator.page_size))
 
             try:
