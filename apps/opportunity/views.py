@@ -44,6 +44,7 @@ from .models import LearnServeOpportunityAssignment
 from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
+from .models import OpportunityImage
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityAttendance
@@ -3364,6 +3365,143 @@ class DeleteAllRolesView(APIView):
                 message_en="Opportunity not found.",
                 message_ar="لم يتم العثور على الفرصة.",
                 status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+
+class DeleteOpportunityImageView(APIView):
+    """
+    API View to delete specific opportunity images.
+    Accepts a list of image IDs to delete and the opportunity type.
+    type parameter options: "volunteer" or "learnserve"
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request):
+        try:
+            image_ids = request.data.get("image_ids", [])
+            opportunity_type = request.data.get("type", "volunteer").lower()
+
+            if not image_ids or not isinstance(image_ids, list):
+                return CustomResponse(
+                    message_en="A list of image IDs is required.",
+                    message_ar="مطلوب قائمة بمعرفات الصور.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if opportunity_type not in ["volunteer", "learnserve"]:
+                return CustomResponse(
+                    message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
+                    message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            deleted_count = 0
+            errors = []
+
+            for img_id in image_ids:
+                try:
+                    # Find the image
+                    image = OpportunityImage.objects.get(id=img_id)
+
+                    # Check if the opportunity exists
+                    if opportunity_type == "volunteer":
+                        if not image.volunteer_opportunity:
+                            errors.append(
+                                {
+                                    "image_id": img_id,
+                                    "error": {
+                                        "en": "This image is not associated with any volunteer opportunity.",
+                                        "ar": "هذه الصورة غير مرتبطة بأي فرصة تطوع.",
+                                    },
+                                }
+                            )
+                            continue
+
+                        # Check if the user is the creator of the opportunity
+                        if image.volunteer_opportunity.created_by != request.user:
+                            errors.append(
+                                {
+                                    "image_id": img_id,
+                                    "error": {
+                                        "en": "You don't have permission to delete this image.",
+                                        "ar": "ليس لديك إذن لحذف هذه الصورة.",
+                                    },
+                                }
+                            )
+                            continue
+                    elif opportunity_type == "learnserve":
+                        if not image.learn_serve_opportunity:
+                            errors.append(
+                                {
+                                    "image_id": img_id,
+                                    "error": {
+                                        "en": "This image is not associated with any learn & serve opportunity.",
+                                        "ar": "هذه الصورة غير مرتبطة بأي فرصة تعلم وخدمة.",
+                                    },
+                                }
+                            )
+                            continue
+
+                        # Check if the user is the creator of the opportunity
+                        if image.learn_serve_opportunity.created_by != request.user:
+                            errors.append(
+                                {
+                                    "image_id": img_id,
+                                    "error": {
+                                        "en": "You don't have permission to delete this image.",
+                                        "ar": "ليس لديك إذن لحذف هذه الصورة.",
+                                    },
+                                }
+                            )
+                            continue
+
+                    # Delete the image
+                    image.delete()
+                    deleted_count += 1
+
+                except OpportunityImage.DoesNotExist:
+                    errors.append(
+                        {
+                            "image_id": img_id,
+                            "error": {
+                                "en": "Image not found.",
+                                "ar": "لم يتم العثور على الصورة.",
+                            },
+                        }
+                    )
+
+            if deleted_count > 0:
+                if errors:
+                    # Some images were deleted, but some failed
+                    return CustomResponse(
+                        message_en=f"Successfully deleted {deleted_count} image(s), but failed to delete {len(errors)} image(s).",
+                        message_ar=f"تم حذف {deleted_count} صورة (صور) بنجاح، ولكن فشل حذف {len(errors)} صورة (صور).",
+                        data={"errors": errors, "type": opportunity_type},
+                        status_code=status.HTTP_207_MULTI_STATUS,
+                    )
+                else:
+                    # All images were deleted successfully
+                    return CustomResponse(
+                        message_en=f"Successfully deleted {deleted_count} image(s).",
+                        message_ar=f"تم حذف {deleted_count} صورة (صور) بنجاح.",
+                        data={"type": opportunity_type},
+                        status_code=status.HTTP_200_OK,
+                    )
+            else:
+                # No images were deleted
+                return CustomResponse(
+                    message_en="Failed to delete any images.",
+                    message_ar="فشل في حذف أي صور.",
+                    data={"errors": errors, "type": opportunity_type},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
 

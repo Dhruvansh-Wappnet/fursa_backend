@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import DeleteAllRolesView
 from .views import DeleteAllTimeSlotsView
+from .views import DeleteOpportunityImageView
 from .views import FeedbackLikeView
 from .views import GetOpportunityDetails
 from .views import LearnServeOpportunityRegistrationListView
@@ -125,6 +126,11 @@ urlpatterns = [
         "delete-roles/<int:opportunity_id>/",
         DeleteAllRolesView.as_view(),
         name="delete-roles",
+    ),
+    path(
+        "delete-opportunity-image/",
+        DeleteOpportunityImageView.as_view(),
+        name="delete-opportunity-image",
     ),
     path(
         "volunteer-opportunities/<int:opportunity_id>/unregister/",
