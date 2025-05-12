@@ -1002,10 +1002,20 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
 
 class PublicProfileSerializer(serializers.ModelSerializer):
     profile_data = serializers.SerializerMethodField()
+    user_type = serializers.CharField(read_only=True)
+    is_volunteer_team = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = User
-        fields = ["id", "profile_data"]
+        fields = ["id", "profile_data", "user_type", "is_volunteer_team"]
+
+    def get_is_volunteer_team(self, obj):
+        if (
+            hasattr(obj, "organizer_profile")
+            and obj.organizer_profile._organizer_type.value_en == "Volunteering Team"
+        ):
+            return True
+        return False
 
     def get_profile_data(self, obj):
         if obj.user_type == UserType.VOLUNTEERS:

@@ -235,6 +235,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
+    total_roles = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunity
@@ -286,6 +287,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "interest_display",
             "_interests",
             "is_kuwaitis",
+            "total_roles",
         ]
         read_only_fields = [
             "id",
@@ -300,7 +302,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "location_en",
             "location_ar",
+            "total_roles",
         ]
+
+    def get_total_roles(self, obj):
+        """Count the number of roles for this opportunity."""
+        return obj.roles.count()
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""
@@ -1890,7 +1897,11 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # Ensure the user's gender is set
-                user_gender = user.volunteer_profile._gender
+                user_gender = (
+                    user.volunteer_profile._gender.value_en.lower()
+                    if user.volunteer_profile._gender
+                    else None
+                )
                 if not user_gender:
                     raise ValidationError(
                         {
@@ -1902,11 +1913,13 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # Validate opportunity gender
-                opportunity_gender = opportunity._gender if opportunity else None
+                opportunity_gender = (
+                    opportunity._gender.value_en.lower() if opportunity._gender else None
+                )
                 if (
                     opportunity_gender
                     and user_gender
-                    and opportunity_gender.value_en.lower() != "both"
+                    and opportunity_gender != "both"
                     and opportunity_gender != user_gender
                 ):
                     raise ValidationError(
@@ -1985,6 +1998,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                         }
                                     )
                             # If no time conflict (or times not provided), no conflict
+
+                print("3333333333333333333333333333333333333333")
 
             return data
 
