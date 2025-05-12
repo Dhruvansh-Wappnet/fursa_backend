@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
 from django.template.loader import render_to_string
@@ -8,6 +9,7 @@ from django.utils.html import format_html
 from django.utils.html import strip_tags
 
 from .models import FursaFriend
+from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
 from apps.notification.utils import create_notification_for_users
 
@@ -30,6 +32,20 @@ class VolunteerFilter(SimpleListFilter):
         return queryset
 
 
+class FursaFriendAdminForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only show volunteers not already in FursaFriend
+        already_added = FursaFriend.objects.values_list("user_id", flat=True)
+        self.fields["user"].queryset = User.objects.filter(user_type="volunteer").exclude(
+            id__in=already_added
+        )
+
+    class Meta:
+        model = FursaFriend
+        fields = ["user"]
+
+
 @admin.register(FursaFriend)
 class FursaFriendAdmin(admin.ModelAdmin):
     list_display = ("user", "added_by_display", "created_at", "actions_column")
@@ -37,6 +53,7 @@ class FursaFriendAdmin(admin.ModelAdmin):
     search_fields = ("user__email", "user__first_name", "user__last_name")
     readonly_fields = ("added_by_display", "created_at")
     actions = ["remove_from_fursa_friends"]
+    form = FursaFriendAdminForm
 
     def actions_column(self, obj):
         return format_html(
