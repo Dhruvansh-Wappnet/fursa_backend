@@ -762,8 +762,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {
                         "non_field_errors": {
-                            "en": "You cannot change your user type after registration.",
-                            "ar": "لا يمكنك تغيير نوع المستخدم الخاص بك بعد التسجيل.",
+                            "en": "This Email is already registered with another account. Please log in to continue.",
+                            "ar": "هذا البريد الإلكتروني مسجل بالفعل بحساب آخر. يرجى تسجيل الدخول باستخدام بيانات الاعتماد الخاصة بك.",
                         }
                     }
                 )
