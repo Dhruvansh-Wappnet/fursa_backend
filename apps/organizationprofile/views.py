@@ -126,6 +126,10 @@ class AllProfilesListView(generics.ListAPIView):
     permission_classes = [AllowAny]
     pagination_class = CustomPagination
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pagination_class.page_size = 10  # Set default page size
+
     @swagger_auto_schema(
         operation_description="List all profiles (volunteers, organizations, and volunteer teams) with optional filtering and pagination",
         manual_parameters=[
@@ -151,9 +155,23 @@ class AllProfilesListView(generics.ListAPIView):
                 required=False,
             ),
             openapi.Parameter(
-                "page",
+                "volunteer_page",
                 openapi.IN_QUERY,
-                description="Page number for pagination (optional, defaults to 1)",
+                description="Page number for volunteer pagination (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "organization_page",
+                openapi.IN_QUERY,
+                description="Page number for organization pagination (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "volunteer_team_page",
+                openapi.IN_QUERY,
+                description="Page number for volunteer team pagination (optional, defaults to 1)",
                 type=openapi.TYPE_INTEGER,
                 required=False,
             ),
@@ -181,20 +199,35 @@ class AllProfilesListView(generics.ListAPIView):
 
             # Get pagination parameters
             paginator = self.pagination_class()
-            page = request.query_params.get("page", "1")
+            volunteer_page = request.query_params.get("volunteer_page", "1")
+            organization_page = request.query_params.get("organization_page", "1")
+            volunteer_team_page = request.query_params.get("volunteer_team_page", "1")
             limit = request.query_params.get("limit", str(paginator.page_size))
 
             try:
-                page = int(page)
+                volunteer_page = int(volunteer_page)
+                organization_page = int(organization_page)
+                volunteer_team_page = int(volunteer_team_page)
                 limit = int(limit)
-                if page < 1:
-                    raise ValidationError("Page number must be a positive integer.")
-                if limit < 1 or limit > paginator.max_page_size:
-                    raise ValidationError(
-                        f"Limit must be between 1 and {paginator.max_page_size}."
-                    )
-            except ValueError:
-                raise ValidationError("Page and limit must be valid integers.")
+
+                # Validate page numbers
+                if volunteer_page < 1:
+                    volunteer_page = 1
+                if organization_page < 1:
+                    organization_page = 1
+                if volunteer_team_page < 1:
+                    volunteer_team_page = 1
+
+                # Validate limit
+                if limit < 1:
+                    limit = paginator.page_size
+                if limit > paginator.max_page_size:
+                    limit = paginator.max_page_size
+            except (TypeError, ValueError):
+                volunteer_page = 1
+                organization_page = 1
+                volunteer_team_page = 1
+                limit = paginator.page_size
 
             # Base querysets with related data
             volunteer_qs = VolunteerProfile.objects.select_related(
@@ -325,7 +358,7 @@ class AllProfilesListView(generics.ListAPIView):
                 if " " in name_filter:
                     concatenated_name = name_filter.replace(" ", "")
                     name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
-                        user__last_name__icontains=name_filter
+                        user__last_name__icontains=concatenated_name
                     )
                     name_query |= Q(company_name__icontains=concatenated_name)
 
@@ -334,15 +367,19 @@ class AllProfilesListView(generics.ListAPIView):
             if user_type_filter:
                 volunteer_team_qs = volunteer_team_qs.filter(user__user_type=user_type_filter)
 
-            # Apply pagination to each category independently
-            # Calculate start and end indices for this page
-            start_idx = (page - 1) * limit
-            end_idx = start_idx + limit
+            # Calculate start and end indices for each category
+            volunteer_start_idx = (volunteer_page - 1) * limit
+            volunteer_end_idx = volunteer_start_idx + limit
 
-            # Process all filtered profiles with pagination applied to each category
+            org_start_idx = (organization_page - 1) * limit
+            org_end_idx = org_start_idx + limit
+
+            team_start_idx = (volunteer_team_page - 1) * limit
+            team_end_idx = team_start_idx + limit
+
+            # Process volunteers with pagination
             volunteer_data = []
-            # Process volunteers
-            for volunteer in volunteer_qs[start_idx:end_idx]:
+            for volunteer in volunteer_qs[volunteer_start_idx:volunteer_end_idx]:
                 volunteer_serializer = VolunteerProfileSerializer(
                     volunteer, context={"request": request}
                 )
@@ -351,18 +388,18 @@ class AllProfilesListView(generics.ListAPIView):
                 combined_data.update({"user_details": user_serializer.data})
                 volunteer_data.append(combined_data)
 
-            # Process organization profiles - use the same pagination parameters independently
+            # Process organizations with pagination
             org_data = []
-            for org in org_qs[start_idx:end_idx]:
+            for org in org_qs[org_start_idx:org_end_idx]:
                 org_serializer = OrganizerProfileSerializer(org, context={"request": request})
                 user_serializer = UserSerializer(org.user, context={"request": request})
                 combined_data = dict(org_serializer.data)
                 combined_data.update({"user_details": user_serializer.data})
                 org_data.append(combined_data)
 
-            # Process volunteer team profiles - use the same pagination parameters independently
+            # Process volunteer teams with pagination
             team_data = []
-            for team in volunteer_team_qs[start_idx:end_idx]:
+            for team in volunteer_team_qs[team_start_idx:team_end_idx]:
                 team_serializer = OrganizerProfileSerializer(
                     team, context={"request": request}
                 )
@@ -371,23 +408,20 @@ class AllProfilesListView(generics.ListAPIView):
                 combined_data.update({"user_details": user_serializer.data})
                 team_data.append(combined_data)
 
-            # Calculate total counts
+            # Calculate total counts for each category
             volunteer_count = volunteer_qs.count()
             org_count = org_qs.count()
             team_count = volunteer_team_qs.count()
-            total_count = volunteer_count + org_count + team_count
 
-            # Calculate total pages needed
-            max_pages = max(
-                (volunteer_count + limit - 1) // limit if volunteer_count > 0 else 0,
-                (org_count + limit - 1) // limit if org_count > 0 else 0,
-                (team_count + limit - 1) // limit if team_count > 0 else 0,
+            # Calculate total pages needed for each category
+            volunteer_pages = (
+                (volunteer_count + limit - 1) // limit if volunteer_count > 0 else 0
             )
-            if max_pages == 0 and total_count > 0:
-                max_pages = 1
+            org_pages = (org_count + limit - 1) // limit if org_count > 0 else 0
+            team_pages = (team_count + limit - 1) // limit if team_count > 0 else 0
 
-            # Structure the response data with paginated results for each category
-            paginated_data = {
+            # Structure the response data
+            response_data = {
                 "volunteer": volunteer_data,
                 "organization": org_data,
                 "volunteer_team": team_data,
@@ -396,16 +430,30 @@ class AllProfilesListView(generics.ListAPIView):
             # Create pagination metadata
             meta = {
                 "pagination": {
-                    "page": page,
-                    "limit": limit,
-                    "total": total_count,
-                    "total_pages": max_pages,
+                    "volunteer": {
+                        "page": volunteer_page,
+                        "limit": limit,
+                        "total": volunteer_count,
+                        "total_pages": volunteer_pages,
+                    },
+                    "organization": {
+                        "page": organization_page,
+                        "limit": limit,
+                        "total": org_count,
+                        "total_pages": org_pages,
+                    },
+                    "volunteer_team": {
+                        "page": volunteer_team_page,
+                        "limit": limit,
+                        "total": team_count,
+                        "total_pages": team_pages,
+                    },
                 },
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
 
             return CustomResponse(
-                data=paginated_data,
+                data=response_data,
                 message_en="Profiles retrieved successfully.",
                 message_ar="تم استرجاع الملفات بنجاح.",
                 status_code=status.HTTP_200_OK,
