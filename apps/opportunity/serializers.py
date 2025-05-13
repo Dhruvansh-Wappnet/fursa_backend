@@ -595,6 +595,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return opportunity
 
     def update(self, instance, validated_data):
+        print("validated_data: ", validated_data)
         _interests = validated_data.pop("_interests", None)
         interest_names = validated_data.pop("interest_names", None)
 
@@ -638,6 +639,25 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             # Remove from validated_data if it exists to prevent overwriting with None
             if "license_image" in validated_data:
                 del validated_data["license_image"]
+
+        is_public = validated_data.get("is_public")
+
+        # need to create the registration link if the opportunity is not public, need to check in the validated data
+        if instance.created_by.user_type == "organization" and not is_public:
+            org_profile = getattr(instance.created_by, "organizer_profile", None)
+            if not org_profile:
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "User must have an associated OrganizationProfile for private opportunities.",
+                            "ar": "يجب أن يكون لدى المستخدم ملف تعريف المنظمة المرتبط للفرص الخاصة.",
+                        }
+                    }
+                )
+
+            registration_link = f"{settings.FRONTEND_HOST}/volunteer-event-detail/{instance.id}/{org_profile.id}"
+            instance.generated_link = registration_link
+            instance.save()
 
         # Update instance fields, including opportunity_status if provided
         for attr, value in validated_data.items():
