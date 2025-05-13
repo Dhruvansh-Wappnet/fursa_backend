@@ -18,7 +18,8 @@ class SimpleItemSerializer(serializers.Serializer):
     end_date = serializers.DateField(format="%Y-%m-%d", read_only=True)
     start_time = serializers.TimeField(format="%H:%M:%S", read_only=True)
     end_time = serializers.TimeField(format="%H:%M:%S", read_only=True)
-    type = serializers.CharField(read_only=True)
+    type_en = serializers.CharField(read_only=True)
+    type_ar = serializers.CharField(read_only=True)
     status = serializers.CharField(read_only=True)
     item_id = serializers.IntegerField(read_only=True)
     opportunity_status = serializers.CharField(read_only=True)
@@ -51,6 +52,26 @@ class CalendarItemBaseSerializer(serializers.Serializer):
         item_type = self.context.get("type", "")
         item_status = self.context.get("status", "")
 
+        # Set the specific type values based on the item type
+        type_en = item_type
+        type_ar = item_type
+
+        if item_type == "Volunteer":
+            type_en = "Opportunity"
+            type_ar = "فرصة"
+        elif (
+            item_type == "Learn"
+            and hasattr(instance, "_learning_type")
+            and instance._learning_type
+        ):
+            # For Learn & Serve opportunities, use the specific learning type
+            type_en = getattr(instance._learning_type, "value_en", "Learn & Serve Opportunity")
+            type_ar = getattr(instance._learning_type, "value_ar", "فرصة تعلم وخدمة")
+        elif item_type == "Event" and hasattr(instance, "event_type") and instance.event_type:
+            # For Events, use the specific event type
+            type_en = getattr(instance.event_type, "value_en", "Event")
+            type_ar = getattr(instance.event_type, "value_ar", "فعالية")
+
         # Basic calendar item data
         result = {
             "id": getattr(instance, "id", None),
@@ -60,7 +81,8 @@ class CalendarItemBaseSerializer(serializers.Serializer):
             "end_date": getattr(instance, "end_date", None),
             "start_time": getattr(instance, "start_time", None),
             "end_time": getattr(instance, "end_time", None),
-            "type": item_type,
+            "type_en": type_en,
+            "type_ar": type_ar,
             "status": item_status,
             "item_id": getattr(instance, "id", None),
         }
