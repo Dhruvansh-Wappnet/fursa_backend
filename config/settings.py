@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.community",
     "apps.event",
     "apps.my_calendar",
+    "apps.fursa_friend",
     "drf_yasg",
     "django_extensions",
     "corsheaders",
@@ -242,15 +243,19 @@ CELERY_BEAT_SCHEDULE = {
     },
     "update-volunteer-statistics": {
         "task": "apps.volunteerprofile.tasks.update_volunteer_statistics",
-        "schedule": crontab(minute="*/1"),  # Run daily at midnight
+        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
-        "schedule": crontab(minute="*/1"),  # Run monthly
+        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
     },
     "recalculate-badges": {
         "task": "apps.volunteerprofile.tasks.recalculate_badges",
-        "schedule": crontab(minute="*/1"),  # Run daily at midnight
+        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+    },
+    "check-volunteer-backup-needs": {
+        "task": "apps.fursa_friend.tasks.notify_friends_for_volunteer_backup",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
 }
 

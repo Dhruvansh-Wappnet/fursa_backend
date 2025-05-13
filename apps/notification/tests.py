@@ -114,7 +114,10 @@ class NotificationUtilsTests(APITestCase):
         """Test creating a notification for multiple users."""
         # Create a mock notification
         mock_notification = Notification(
-            title_en="Test Notification", message_en="This is a test notification"
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
         )
         mock_create.return_value = mock_notification
 
@@ -122,8 +125,10 @@ class NotificationUtilsTests(APITestCase):
         mock_bulk_create.return_value = None
 
         result = create_notification_for_users(
-            title="Test Notification",
-            message="This is a test notification",
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
             user_ids=[self.user1.id, self.user2.id],
         )
 
@@ -133,13 +138,20 @@ class NotificationUtilsTests(APITestCase):
 
         # Verify the notification was created with the correct parameters
         mock_create.assert_called_once_with(
-            title="Test Notification", message="This is a test notification"
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
         )
 
     def test_create_notification_empty_user_list(self):
         """Test creating a notification with an empty user list."""
         result = create_notification_for_users(
-            title="Test Notification", message="This is a test notification", user_ids=[]
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+            user_ids=[],
         )
 
         self.assertEqual(result["status"], "error")
@@ -151,7 +163,10 @@ class NotificationUtilsTests(APITestCase):
         """Test creating a notification with invalid user IDs."""
         # Set up the mocks
         mock_notification = Notification(
-            title_en="Test Notification", message_en="This is a test notification"
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
         )
         mock_create.return_value = mock_notification
 
@@ -160,8 +175,10 @@ class NotificationUtilsTests(APITestCase):
         mock_queryset.exists.return_value = False
 
         result = create_notification_for_users(
-            title="Test Notification",
-            message="This is a test notification",
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
             user_ids=[999, 1000],  # Non-existent user IDs
         )
 
@@ -175,8 +192,10 @@ class NotificationUtilsTests(APITestCase):
         mock_create.side_effect = Exception("Test exception")
 
         result = create_notification_for_users(
-            title="Test Notification",
-            message="This is a test notification",
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
             user_ids=[self.user1.id],
         )
 

@@ -88,6 +88,8 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         source="user.nationality", required=False
     )  # Add nationality
 
+    is_volunteer_team = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = OrganizationProfile
         fields = [
@@ -114,7 +116,14 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "nationality",
             "interest_display",
             "_interests",
+            "is_volunteer_team",
         ]
+
+    def get_is_volunteer_team(self, obj):
+        """Return True if the organization is a volunteer team."""
+        if obj._organizer_type.value_en == "Volunteering Team":
+            return True
+        return False
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""

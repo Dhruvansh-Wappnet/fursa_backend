@@ -4,7 +4,9 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import DeleteAllRolesView
 from .views import DeleteAllTimeSlotsView
+from .views import DeleteOpportunityImageView
 from .views import FeedbackLikeView
 from .views import GetOpportunityDetails
 from .views import LearnServeOpportunityRegistrationListView
@@ -15,6 +17,8 @@ from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
+from .views import UnregisterLearnServeOpportunityView
+from .views import UnregisterVolunteerOpportunityView
 from .views import UpdateAttendanceView
 from .views import VolunteerAttendanceHistoryView
 from .views import VolunteerAttendanceView
@@ -58,6 +62,16 @@ urlpatterns = [
             {"get": "list", "post": "create", "patch": "update_assignment"}
         ),
         name="volunteer-opportunity-registrations-list",
+    ),
+    path(
+        "volunteer-opportunity-registrations/direct-register/",
+        VolunteerOpportunityRegistrationViewSet.as_view({"post": "direct_register"}),
+        name="volunteer-opportunity-direct-register",
+    ),
+    path(
+        "volunteer-opportunity-registrations/direct-unregister/",
+        VolunteerOpportunityRegistrationViewSet.as_view({"post": "direct_unregister"}),
+        name="volunteer-opportunity-direct-unregister",
     ),
     path("", include(router.urls)),
     path(
@@ -107,5 +121,25 @@ urlpatterns = [
         "delete-time-slots/<int:opportunity_id>/",
         DeleteAllTimeSlotsView.as_view(),
         name="delete-time-slot",
+    ),
+    path(
+        "delete-roles/<int:opportunity_id>/",
+        DeleteAllRolesView.as_view(),
+        name="delete-roles",
+    ),
+    path(
+        "delete-opportunity-image/",
+        DeleteOpportunityImageView.as_view(),
+        name="delete-opportunity-image",
+    ),
+    path(
+        "volunteer-opportunities/<int:opportunity_id>/unregister/",
+        UnregisterVolunteerOpportunityView.as_view(),
+        name="unregister-volunteer-opportunity",
+    ),
+    path(
+        "learn-serve-opportunities/<int:opportunity_id>/unregister/",
+        UnregisterLearnServeOpportunityView.as_view(),
+        name="unregister-learn-serve-opportunity",
     ),
 ]

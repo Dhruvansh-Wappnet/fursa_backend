@@ -30,7 +30,7 @@ class Command(BaseCommand):
             ],
             "learn_serve_certificate_type": [
                 {"value_en": "Forsa Certificate", "value_ar": "شهادة فورسا"},
-                {"value_en": "Other", "value_ar": "آخر"},
+                {"value_en": "Organization Certificate", "value_ar": "شهادة المنظمة"},
             ],
             "org_type": [
                 {"value_en": "Volunteering Team", "value_ar": "فريق التطوع"},

@@ -3,10 +3,31 @@
 {% block content %}
 <p>Dear {{ user.get_full_name }},</p>
 <p>Thank you for registering for the volunteer opportunity: <strong>{{ opportunity.title_en }}</strong>.</p>
+
+<div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+    <h3 style="margin-top: 0;">Opportunity Details:</h3>
+
+    <p><strong>Date:</strong> {{ opportunity.start_date|date:"F j, Y" }}
+        {% if opportunity.end_date and opportunity.end_date != opportunity.start_date %}
+        to {{ opportunity.end_date|date:"F j, Y" }}
+        {% endif %}
+    </p>
+
+    {% if opportunity.start_time and opportunity.end_time %}
+    <p><strong>Time:</strong> {{ opportunity.start_time|time:"g:i A" }} - {{ opportunity.end_time|time:"g:i A" }}</p>
+    {% endif %}
+
+    {% if opportunity.location_en %}
+    <p><strong>Location:</strong> {{ opportunity.location_en }}</p>
+    {% endif %}
+
+</div>
+
 {% if link %}
 <p>You can join via WhatsApp using the link below:</p>
 <p><a href="{{ link }}">{{ link }}</a></p>
 {% endif %}
+
 <p>We are excited to have you on board. Please feel free to reach out if you have any questions.</p>
 <p>Best regards,<br>The Forsa Team</p>
 {% endblock %}

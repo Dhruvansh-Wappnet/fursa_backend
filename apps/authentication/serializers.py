@@ -762,8 +762,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {
                         "non_field_errors": {
-                            "en": "You cannot change your user type after registration.",
-                            "ar": "لا يمكنك تغيير نوع المستخدم الخاص بك بعد التسجيل.",
+                            "en": "This Email is already registered with another account. Please log in to continue.",
+                            "ar": "هذا البريد الإلكتروني مسجل بالفعل بحساب آخر. يرجى تسجيل الدخول باستخدام بيانات الاعتماد الخاصة بك.",
                         }
                     }
                 )
@@ -833,3 +833,193 @@ class InterestSerializer(serializers.ModelSerializer):
     class Meta:
         model = Interest
         fields = ["id", "name_en", "name_ar", "interest_type"]
+
+
+class VolunteerPublicSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    nickname = serializers.SerializerMethodField()
+    gender_display = serializers.SerializerMethodField()
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_interest"),
+        source="user._interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+    interest_display = serializers.SerializerMethodField()
+    profile_pic = serializers.SerializerMethodField()
+    occupation = serializers.SerializerMethodField()
+    experience_field = serializers.SerializerMethodField()
+    social_media = serializers.SerializerMethodField()
+    current_badge = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "full_name",
+            "nickname",
+            "profile_pic",
+            "gender_display",
+            "_interests",
+            "interest_display",
+            "occupation",
+            "experience_field",
+            "social_media",
+            "current_badge",
+        ]
+
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}".strip()
+
+    def get_nickname(self, obj):
+        if hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.nickname
+        return None
+
+    def get_gender_display(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile._gender:
+            return MasterChoiceSerializer(obj.volunteer_profile._gender).data
+        return None
+
+    def get_interest_display(self, obj):
+        if obj._interests.exists():
+            return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
+
+    def get_profile_pic(self, obj):
+        if obj.profile_pic:
+            request = self.context.get("request")
+            if request:
+                return request.build_absolute_uri(obj.profile_pic.url)
+            return obj.profile_pic.url
+        elif obj.social_profile_pic_url:
+            return obj.social_profile_pic_url
+        return None
+
+    def get_occupation(self, obj):
+        return "Teacher"  # Hardcoded as per requirement
+
+    def get_experience_field(self, obj):
+        return "Education and youth development"  # Hardcoded as per requirement
+
+    def get_social_media(self, obj):
+        return {"facebook": "", "twitter": "", "instagram": "", "linkedin": ""}
+
+    def get_current_badge(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.current_badge:
+            badge = obj.volunteer_profile.current_badge
+            return {
+                "name": badge.name,
+                "description": badge.description,
+                "color": {"GOLD": "#FFD700", "SILVER": "#C0C0C0", "BRONZE": "#CD7F32"}.get(
+                    badge.name
+                ),
+            }
+        return None
+
+
+class OrganizationPublicSerializer(serializers.ModelSerializer):
+    company_name = serializers.SerializerMethodField()
+    registration_number = serializers.SerializerMethodField()
+    field = serializers.SerializerMethodField()
+    documents = serializers.SerializerMethodField()
+    social_media = serializers.SerializerMethodField()
+    _interests = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="user_interest"),
+        source="user._interests",
+        many=True,
+        write_only=True,
+        required=False,
+    )
+    interest_display = serializers.SerializerMethodField()
+    profile_pic = serializers.SerializerMethodField()
+    organization_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "profile_pic",
+            "company_name",
+            "registration_number",
+            "field",
+            "documents",
+            "social_media",
+            "_interests",
+            "interest_display",
+            "organization_status",
+        ]
+
+    def get_company_name(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            return obj.organizer_profile.company_name
+        return None
+
+    def get_registration_number(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            return obj.organizer_profile.registration_number
+        return None
+
+    def get_field(self, obj):
+        if hasattr(obj, "organizer_profile") and obj.organizer_profile.sector:
+            return obj.organizer_profile.sector.value_en
+        return None
+
+    def get_documents(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            request = self.context.get("request")
+            documents = obj.organizer_profile.documents.all()
+            return [
+                request.build_absolute_uri(doc.document.url) if request else doc.document.url
+                for doc in documents
+            ]
+        return []
+
+    def get_social_media(self, obj):
+        return {"facebook": "", "twitter": "", "instagram": "", "linkedin": ""}
+
+    def get_interest_display(self, obj):
+        if obj._interests.exists():
+            return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
+
+    def get_profile_pic(self, obj):
+        if obj.profile_pic:
+            request = self.context.get("request")
+            if request:
+                return request.build_absolute_uri(obj.profile_pic.url)
+            return obj.profile_pic.url
+        elif obj.social_profile_pic_url:
+            return obj.social_profile_pic_url
+        return None
+
+    def get_organization_status(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            return obj.organizer_profile.organization_status
+        return None
+
+
+class PublicProfileSerializer(serializers.ModelSerializer):
+    profile_data = serializers.SerializerMethodField()
+    user_type = serializers.CharField(read_only=True)
+    is_volunteer_team = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "profile_data", "user_type", "is_volunteer_team"]
+
+    def get_is_volunteer_team(self, obj):
+        if (
+            hasattr(obj, "organizer_profile")
+            and obj.organizer_profile._organizer_type.value_en == "Volunteering Team"
+        ):
+            return True
+        return False
+
+    def get_profile_data(self, obj):
+        if obj.user_type == UserType.VOLUNTEERS:
+            return VolunteerPublicSerializer(obj, context=self.context).data
+        elif obj.user_type == UserType.ORGANIZATIONS:
+            return OrganizationPublicSerializer(obj, context=self.context).data
+        return None

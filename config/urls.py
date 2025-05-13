@@ -61,5 +61,6 @@ urlpatterns = [
     path("api/", include("apps.community.urls")),
     path("api/", include("apps.event.urls")),
     path("api/", include("apps.my_calendar.urls")),
+    path("api/", include("apps.fursa_friend.urls")),
     path("admin/", admin.site.urls),
 ]

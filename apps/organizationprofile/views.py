@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timezone
+
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q  # Add this import
 from django.forms import ValidationError
@@ -8,6 +11,7 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.views import exception_handler
@@ -119,8 +123,12 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
 
 
 class AllProfilesListView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
     pagination_class = CustomPagination
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pagination_class.page_size = 10  # Set default page size
 
     @swagger_auto_schema(
         operation_description="List all profiles (volunteers, organizations, and volunteer teams) with optional filtering and pagination",
@@ -149,7 +157,28 @@ class AllProfilesListView(generics.ListAPIView):
             openapi.Parameter(
                 "page",
                 openapi.IN_QUERY,
-                description="Page number for pagination (optional, defaults to 1)",
+                description="Generic page number to apply to all profile types (optional, defaults to 1)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "volunteer_page",
+                openapi.IN_QUERY,
+                description="Page number for volunteer pagination (optional, defaults to 1 or value of 'page' parameter)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "organization_page",
+                openapi.IN_QUERY,
+                description="Page number for organization pagination (optional, defaults to 1 or value of 'page' parameter)",
+                type=openapi.TYPE_INTEGER,
+                required=False,
+            ),
+            openapi.Parameter(
+                "volunteer_team_page",
+                openapi.IN_QUERY,
+                description="Page number for volunteer team pagination (optional, defaults to 1 or value of 'page' parameter)",
                 type=openapi.TYPE_INTEGER,
                 required=False,
             ),
@@ -175,37 +204,94 @@ class AllProfilesListView(generics.ListAPIView):
             nickname_filter = request.query_params.get("nickname", None)
             user_type_filter = request.query_params.get("user_type", None)
 
-            # Validate pagination parameters
+            # Get pagination parameters
             paginator = self.pagination_class()
-            page = request.query_params.get("page", None)
-            limit = request.query_params.get("limit", None)
+
+            # Check if a generic page parameter was provided
+            generic_page = request.query_params.get("page", None)
+
+            # Use specific page parameters if provided, otherwise fallback to generic page parameter if available
+            volunteer_page = request.query_params.get("volunteer_page", generic_page or "1")
+            organization_page = request.query_params.get(
+                "organization_page", generic_page or "1"
+            )
+            volunteer_team_page = request.query_params.get(
+                "volunteer_team_page", generic_page or "1"
+            )
+            limit = request.query_params.get("limit", str(paginator.page_size))
 
             try:
-                page = int(page) if page is not None else 1
-                limit = int(limit) if limit is not None else paginator.page_size
-                if page < 1:
-                    raise ValidationError("Page number must be a positive integer.")
-                if limit is not None and (limit < 1 or limit > paginator.max_page_size):
-                    raise ValidationError(
-                        f"Limit must be between 1 and {paginator.max_page_size}."
-                    )
-            except ValueError:
-                raise ValidationError("Page and limit must be valid integers.")
+                volunteer_page = int(volunteer_page)
+                organization_page = int(organization_page)
+                volunteer_team_page = int(volunteer_team_page)
+                limit = int(limit)
+
+                # Validate page numbers
+                if volunteer_page < 1:
+                    volunteer_page = 1
+                if organization_page < 1:
+                    organization_page = 1
+                if volunteer_team_page < 1:
+                    volunteer_team_page = 1
+
+                # Validate limit
+                if limit < 1:
+                    limit = paginator.page_size
+                if limit > paginator.max_page_size:
+                    limit = paginator.max_page_size
+            except (TypeError, ValueError):
+                volunteer_page = 1
+                organization_page = 1
+                volunteer_team_page = 1
+                limit = paginator.page_size
 
             # Base querysets with related data
             volunteer_qs = VolunteerProfile.objects.select_related(
                 "user", "organization", "_gender"
             ).prefetch_related("user__interests")
+
+            # Get volunteer team type
+            volunteer_team_type = MasterChoice.objects.filter(
+                choice_type__name="org_type", value_en="Volunteering Team"
+            ).first()
+
+            # Base organization query excluding volunteer teams
             org_qs = OrganizationProfile.objects.select_related(
                 "user", "_organizer_type", "sector"
             ).prefetch_related("user__interests", "documents")
 
+            if volunteer_team_type:
+                # Exclude volunteer teams from organizations list
+                org_qs = org_qs.exclude(_organizer_type=volunteer_team_type)
+
             # Apply filters to VolunteerProfile
             if name_filter:
-                volunteer_qs = volunteer_qs.filter(
-                    Q(user__first_name__icontains=name_filter)
-                    | Q(user__last_name__icontains=name_filter)
+                # Enhanced name search for volunteers
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
                 )
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=concatenated_name
+                    )
+
+                volunteer_qs = volunteer_qs.filter(name_query)
+
             if nickname_filter:
                 volunteer_qs = volunteer_qs.filter(nickname__icontains=nickname_filter)
             if user_type_filter:
@@ -213,87 +299,142 @@ class AllProfilesListView(generics.ListAPIView):
 
             # Apply filters to OrganizationProfile
             if name_filter:
-                org_qs = org_qs.filter(
-                    Q(user__first_name__icontains=name_filter)
-                    | Q(user__last_name__icontains=name_filter)
+                # Enhanced name search for organizations
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
                 )
+
+                # For organizations, also search in company_name
+                name_query |= Q(company_name__icontains=name_filter)
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+                            name_query |= Q(company_name__icontains=part)
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=concatenated_name
+                    )
+                    name_query |= Q(company_name__icontains=concatenated_name)
+
+                org_qs = org_qs.filter(name_query)
+
             if user_type_filter:
                 org_qs = org_qs.filter(user__user_type=user_type_filter)
             if nickname_filter:
                 org_qs = OrganizationProfile.objects.none()
 
-            # Paginate each queryset
-            volunteer_paginator = self.pagination_class()
-            org_paginator = self.pagination_class()
-            team_paginator = self.pagination_class()
-
-            volunteer_page = (
-                volunteer_paginator.paginate_queryset(volunteer_qs, request)
-                if volunteer_qs.exists()
-                else []
-            )
-            org_page = (
-                org_paginator.paginate_queryset(org_qs, request) if org_qs.exists() else []
-            )
-
-            # Serialize volunteer profiles
-            volunteer_serializer = VolunteerProfileSerializer(
-                volunteer_page, many=True, context={"request": request}
-            )
-            volunteer_users = [vp.user for vp in volunteer_page] if volunteer_page else []
-            volunteer_user_serializer = UserSerializer(
-                volunteer_users, many=True, context={"request": request}
-            )
-            volunteer_data = []
-            for vp_data, user_data in zip(
-                volunteer_serializer.data, volunteer_user_serializer.data
-            ):
-                combined_data = dict(vp_data)
-                combined_data.update({"user_details": user_data})
-                volunteer_data.append(combined_data)
-
-            # Serialize organization profiles
-            org_serializer = OrganizerProfileSerializer(
-                org_page, many=True, context={"request": request}
-            )
-            org_users = [org.user for org in org_page] if org_page else []
-            org_user_serializer = UserSerializer(
-                org_users, many=True, context={"request": request}
-            )
-            org_data = []
-            for org_data_item, user_data in zip(org_serializer.data, org_user_serializer.data):
-                combined_data = dict(org_data_item)
-                combined_data.update({"user_details": user_data})
-                org_data.append(combined_data)
-
             # Get volunteer teams
-            volunteer_team_type = MasterChoice.objects.filter(
-                choice_type__name="org_type", value_en="volunteer_team"
-            ).first()
+            # Get full unfiltered queryset for volunteer teams
+            full_org_qs = OrganizationProfile.objects.select_related(
+                "user", "_organizer_type", "sector"
+            ).prefetch_related("user__interests", "documents")
+
             volunteer_team_qs = (
-                org_qs.filter(_organizer_type=volunteer_team_type)
+                full_org_qs.filter(_organizer_type=volunteer_team_type)
                 if volunteer_team_type
                 else OrganizationProfile.objects.none()
             )
-            team_page = (
-                team_paginator.paginate_queryset(volunteer_team_qs, request)
-                if volunteer_team_qs.exists()
-                else []
-            )
-            team_serializer = OrganizerProfileSerializer(
-                team_page, many=True, context={"request": request}
-            )
-            team_users = [team.user for team in team_page] if team_page else []
-            team_user_serializer = UserSerializer(
-                team_users, many=True, context={"request": request}
-            )
+
+            # Apply the same filters as for organizations
+            if name_filter:
+                # Enhanced name search for volunteer teams
+                name_parts = name_filter.split()
+                name_query = Q()
+
+                # Search for the full name as is
+                name_query |= Q(user__first_name__icontains=name_filter) | Q(
+                    user__last_name__icontains=name_filter
+                )
+
+                # For volunteer teams, also search in company_name
+                name_query |= Q(company_name__icontains=name_filter)
+
+                # If the name has spaces, also try searching for individual parts
+                if len(name_parts) > 1:
+                    for part in name_parts:
+                        if part:  # Skip empty parts
+                            name_query |= Q(user__first_name__icontains=part) | Q(
+                                user__last_name__icontains=part
+                            )
+                            name_query |= Q(company_name__icontains=part)
+
+                # Also search for concatenated name (without spaces)
+                if " " in name_filter:
+                    concatenated_name = name_filter.replace(" ", "")
+                    name_query |= Q(user__first_name__icontains=concatenated_name) | Q(
+                        user__last_name__icontains=concatenated_name
+                    )
+                    name_query |= Q(company_name__icontains=concatenated_name)
+
+                volunteer_team_qs = volunteer_team_qs.filter(name_query)
+
+            if user_type_filter:
+                volunteer_team_qs = volunteer_team_qs.filter(user__user_type=user_type_filter)
+
+            # Calculate start and end indices for each category
+            volunteer_start_idx = (volunteer_page - 1) * limit
+            volunteer_end_idx = volunteer_start_idx + limit
+
+            org_start_idx = (organization_page - 1) * limit
+            org_end_idx = org_start_idx + limit
+
+            team_start_idx = (volunteer_team_page - 1) * limit
+            team_end_idx = team_start_idx + limit
+
+            # Process volunteers with pagination
+            volunteer_data = []
+            for volunteer in volunteer_qs[volunteer_start_idx:volunteer_end_idx]:
+                volunteer_serializer = VolunteerProfileSerializer(
+                    volunteer, context={"request": request}
+                )
+                user_serializer = UserSerializer(volunteer.user, context={"request": request})
+                combined_data = dict(volunteer_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
+                volunteer_data.append(combined_data)
+
+            # Process organizations with pagination
+            org_data = []
+            for org in org_qs[org_start_idx:org_end_idx]:
+                org_serializer = OrganizerProfileSerializer(org, context={"request": request})
+                user_serializer = UserSerializer(org.user, context={"request": request})
+                combined_data = dict(org_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
+                org_data.append(combined_data)
+
+            # Process volunteer teams with pagination
             team_data = []
-            for team_data_item, user_data in zip(
-                team_serializer.data, team_user_serializer.data
-            ):
-                combined_data = dict(team_data_item)
-                combined_data.update({"user_details": user_data})
+            for team in volunteer_team_qs[team_start_idx:team_end_idx]:
+                team_serializer = OrganizerProfileSerializer(
+                    team, context={"request": request}
+                )
+                user_serializer = UserSerializer(team.user, context={"request": request})
+                combined_data = dict(team_serializer.data)
+                combined_data.update({"user_details": user_serializer.data})
                 team_data.append(combined_data)
+
+            # Calculate total counts for each category
+            volunteer_count = volunteer_qs.count()
+            org_count = org_qs.count()
+            team_count = volunteer_team_qs.count()
+
+            # Calculate total pages needed for each category
+            volunteer_pages = (
+                (volunteer_count + limit - 1) // limit if volunteer_count > 0 else 0
+            )
+            org_pages = (org_count + limit - 1) // limit if org_count > 0 else 0
+            team_pages = (team_count + limit - 1) // limit if team_count > 0 else 0
 
             # Structure the response data
             response_data = {
@@ -302,16 +443,45 @@ class AllProfilesListView(generics.ListAPIView):
                 "volunteer_team": team_data,
             }
 
-            # Use the first paginator's response method with combined data
-            # Since we're paginating separately, we'll use volunteer_paginator as the primary one for metadata
-            return volunteer_paginator.get_paginated_response(response_data)
+            # Create pagination metadata
+            meta = {
+                "pagination": {
+                    "volunteer": {
+                        "page": volunteer_page,
+                        "limit": limit,
+                        "total": volunteer_count,
+                        "total_pages": volunteer_pages,
+                    },
+                    "organization": {
+                        "page": organization_page,
+                        "limit": limit,
+                        "total": org_count,
+                        "total_pages": org_pages,
+                    },
+                    "volunteer_team": {
+                        "page": volunteer_team_page,
+                        "limit": limit,
+                        "total": team_count,
+                        "total_pages": team_pages,
+                    },
+                },
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+
+            return CustomResponse(
+                data=response_data,
+                message_en="Profiles retrieved successfully.",
+                message_ar="تم استرجاع الملفات بنجاح.",
+                status_code=status.HTTP_200_OK,
+                meta=meta,
+            )
 
         except Exception as e:
             return CustomResponse(
                 message_en="An error occurred while fetching profiles.",
                 message_ar="حدث خطأ أثناء جلب الملفات الشخصية.",
-                errors=str(e),
-                status_code=500,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
     def handle_exception(self, exc):
@@ -321,16 +491,20 @@ class AllProfilesListView(generics.ListAPIView):
                 message_en="Authentication required.",
                 message_ar="مطلوب تسجيل الدخول.",
                 errors={
-                    "error_en": "You must be logged in to access this resource.",
-                    "error_ar": "يجب أن تكون مسجلاً للدخول للوصول إلى هذا المورد.",
+                    "error": {
+                        "en": "You must be logged in to access this resource.",
+                        "ar": "يجب أن تكون مسجلاً للدخول للوصول إلى هذا المورد.",
+                    }
                 },
-                status_code=403,
+                status_code=status.HTTP_403_FORBIDDEN,
             )
         return CustomResponse(
             message_en="An error occurred.",
             message_ar="حدث خطأ.",
-            errors=str(exc),
-            status_code=response.status_code if response else 500,
+            errors={"error": {"en": str(exc), "ar": str(exc)}},
+            status_code=response.status_code
+            if response
+            else status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 

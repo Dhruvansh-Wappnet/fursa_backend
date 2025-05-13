@@ -23,6 +23,7 @@ from apps.authentication.serializers import ChangePasswordSerializer
 from apps.authentication.serializers import CheckUserSerializer
 from apps.authentication.serializers import ForgotPasswordSerializer
 from apps.authentication.serializers import LoginSerializer
+from apps.authentication.serializers import PublicProfileSerializer
 from apps.authentication.serializers import ResendOtpSerializer
 from apps.authentication.serializers import SocialAuthSerializer
 from apps.authentication.serializers import UserSerializer
@@ -541,6 +542,27 @@ class LinkedInCallbackView(APIView):
                 "locale": userinfo_json.get("locale", ""),
                 "access_token": access_token,
             },
+        )
+
+
+class PublicProfileView(generics.RetrieveAPIView):
+    serializer_class = PublicProfileSerializer
+    permission_classes = [AllowAny]
+    lookup_url_kwarg = "user_id"
+
+    def get_queryset(self):
+        return User.objects.select_related(
+            "volunteer_profile", "organizer_profile"
+        ).prefetch_related("interests", "volunteer_profile__current_badge")
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, context={"request": request})
+        return CustomResponse(
+            message_en="Profile retrieved successfully",
+            message_ar="تم استرجاع الملف الشخصي بنجاح",
+            status_code=200,
+            data=serializer.data,
         )
 
 

@@ -235,6 +235,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
+    total_roles = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunity
@@ -286,6 +287,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "interest_display",
             "_interests",
             "is_kuwaitis",
+            "total_roles",
         ]
         read_only_fields = [
             "id",
@@ -300,7 +302,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "location_en",
             "location_ar",
+            "total_roles",
         ]
+
+    def get_total_roles(self, obj):
+        """Count the number of roles for this opportunity."""
+        return obj.roles.count()
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""
@@ -1679,6 +1686,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
+    qr_code_url = serializers.SerializerMethodField(read_only=True)
+    volunteer_uuid = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -1693,6 +1702,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "team",
             "role",
             "user_contact_number",
+            "qr_code_url",
+            "volunteer_uuid",
         ]
         read_only_fields = [
             "id",
@@ -1704,6 +1715,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user_contact_number",
             "team",
             "role",
+            "qr_code_url",
+            "volunteer_uuid",
         ]
 
     def get_user_contact_number(self, obj):
@@ -1731,6 +1744,22 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 "name_ar": assignment.role.role_name_ar,
             }
         return None
+
+    def get_qr_code_url(self, obj):
+        try:
+            if hasattr(obj.user, "volunteer_profile") and obj.user.volunteer_profile.qr_code:
+                return obj.user.volunteer_profile.qr_code.url
+            return None
+        except Exception:
+            return None
+
+    def get_volunteer_uuid(self, obj):
+        try:
+            if hasattr(obj.user, "volunteer_profile"):
+                return str(obj.user.volunteer_profile.uuid)
+            return None
+        except Exception:
+            return None
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
@@ -1868,7 +1897,11 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # Ensure the user's gender is set
-                user_gender = user.volunteer_profile._gender
+                user_gender = (
+                    user.volunteer_profile._gender.value_en.lower()
+                    if user.volunteer_profile._gender
+                    else None
+                )
                 if not user_gender:
                     raise ValidationError(
                         {
@@ -1880,11 +1913,13 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # Validate opportunity gender
-                opportunity_gender = opportunity._gender if opportunity else None
+                opportunity_gender = (
+                    opportunity._gender.value_en.lower() if opportunity._gender else None
+                )
                 if (
                     opportunity_gender
                     and user_gender
-                    and opportunity_gender.value_en.lower() != "both"
+                    and opportunity_gender != "both"
                     and opportunity_gender != user_gender
                 ):
                     raise ValidationError(
@@ -1963,6 +1998,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                         }
                                     )
                             # If no time conflict (or times not provided), no conflict
+
+                print("3333333333333333333333333333333333333333")
 
             return data
 
