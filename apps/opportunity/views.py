@@ -1039,6 +1039,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Age requirement met, proceed with registration
             registration = serializer.save()
+            registration_time = timezone.now()
 
             # Send email to the registered user using Celery
             subject = "Registration Confirmation for Volunteer Opportunity"
@@ -1062,6 +1063,33 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 message_en=f"You have successfully registered for the opportunity: {opportunity.title_en}",
                 message_ar=f"لقد سجلت بنجاح في الفرصة: {opportunity.title_ar}",
                 user_ids=[request.user.id],
+            )
+
+            # Send email notification to the opportunity creator
+            creator_subject = f"New Registration: {opportunity.title_en}"
+            creator_html_message = render_to_string(
+                "emails/volunteer_registration_creator_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "volunteer": request.user,
+                    "registration_time": registration_time,
+                },
+            )
+            creator_plain_message = strip_tags(creator_html_message)
+            send_email_task.delay(
+                creator_subject,
+                creator_plain_message,
+                [opportunity.created_by.email],
+                html_message=creator_html_message,
+            )
+
+            # Create notification for the opportunity creator
+            create_notification_for_users(
+                title_en=f"New Registration: {opportunity.title_en}",
+                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك",
+                user_ids=[opportunity.created_by.id],
             )
 
             # Create assignment if role_id or team_id is provided
@@ -1264,10 +1292,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             opportunity_id = request.data.get("opportunity_id")
             user_ids = request.data.get("user_ids", [])
 
-            # Convert single user_id to list if provided in old format
-            if request.data.get("user_id") and not user_ids:
-                user_ids = [request.data.get("user_id")]
-
             if not opportunity_id:
                 raise ValidationError(
                     {
@@ -1315,7 +1339,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             successful_registrations = []
             failed_registrations = []
             registered_users = []
-
+            user_ids_for_notification = []
             # Process each user ID
             for user_id in user_ids:
                 try:
@@ -1352,11 +1376,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     # Send email notification to the volunteer
                     subject = "Registration Confirmation for Volunteer Opportunity"
                     html_message = render_to_string(
-                        "emails/volunteer_registration_confirmation.html",
+                        "emails/volunteer_bulk_registration_notification.html",
                         {
                             "user": volunteer_user,
                             "opportunity": opportunity,
                             "link": opportunity.link,
+                            "registered_at": timezone.now(),
                         },
                     )
                     plain_message = strip_tags(html_message)
@@ -1379,6 +1404,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         }
                     )
                     registered_users.append(volunteer_user)
+                    user_ids_for_notification.append(user_id)
 
                 except User.DoesNotExist:
                     failed_registrations.append(
@@ -1402,8 +1428,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     )
 
             # Create notifications for all successfully registered users
-            if registered_users:
-                user_ids_for_notification = [user.id for user in registered_users]
+            if user_ids_for_notification:
                 create_notification_for_users(
                     title_en="Registration Confirmation",
                     title_ar="تأكيد التسجيل",
@@ -1549,6 +1574,24 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         # Delete the registration permanently
                         registration.delete()
 
+                        # Send email notification to the volunteer
+                        subject = "Volunteer Opportunity Unregistration Notification"
+                        html_message = render_to_string(
+                            "emails/volunteer_bulk_unregistration_notification.html",
+                            {
+                                "opportunity": opportunity,
+                                "user": volunteer_user,
+                                "unregistered_at": unregistered_at,
+                            },
+                        )
+                        plain_message = strip_tags(html_message)
+                        send_email_task.delay(
+                            subject,
+                            plain_message,
+                            [volunteer_user.email],
+                            html_message=html_message,
+                        )
+
                         # Track successful unregistration
                         successful_unregistrations.append(
                             {
@@ -1591,22 +1634,21 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         }
                     )
 
-            # Send email notifications to all successfully unregistered users
-            for user in unregistered_users:
-                subject = "Volunteer Opportunity Unregistration Notification"
-                html_message = render_to_string(
-                    "emails/volunteer_unregistration_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "user": user,
-                        "unregistered_at": unregistered_at,
-                        "unregistered_by_owner": True,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-                send_email_task.delay(
-                    subject, plain_message, [user.email], html_message=html_message
-                )
+            # # Send email notifications to all successfully unregistered users
+            # for user in unregistered_users:
+            #     subject = "Volunteer Opportunity Unregistration Notification"
+            #     html_message = render_to_string(
+            #         "emails/volunteer_bulk_unregistration_notification.html",
+            #         {
+            #             "opportunity": opportunity,
+            #             "user": user,
+            #             "unregistered_at": unregistered_at,
+            #         },
+            #     )
+            #     plain_message = strip_tags(html_message)
+            #     send_email_task.delay(
+            #         subject, plain_message, [user.email], html_message=html_message
+            #     )
 
             # Create notifications for all successfully unregistered users
             if unregistered_users:
@@ -2660,6 +2702,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             serializer = self.get_serializer(data=request.data, context={"request": request})
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
+            registration_time = timezone.now()
 
             opportunity = serializer.validated_data["opportunity"]
 
@@ -2676,6 +2719,42 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             plain_message = strip_tags(html_message)
             send_email_task.delay(
                 subject, plain_message, [request.user.email], html_message=html_message
+            )
+
+            # Create notification for the user
+            create_notification_for_users(
+                title_en="Learn & Serve Registration Confirmation",
+                title_ar="تأكيد التسجيل في فرصة التعلم والخدمة",
+                message_en=f"You have successfully registered for the Learn & Serve opportunity: {opportunity.title_en}",
+                message_ar=f"لقد سجلت بنجاح في فرصة التعلم والخدمة: {opportunity.title_ar}",
+                user_ids=[request.user.id],
+            )
+
+            # Send email notification to the opportunity creator
+            creator_subject = f"New Registration: {opportunity.title_en}"
+            creator_html_message = render_to_string(
+                "emails/learn_serve_registration_creator_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "attendee": request.user,
+                    "registration_time": registration_time,
+                },
+            )
+            creator_plain_message = strip_tags(creator_html_message)
+            send_email_task.delay(
+                creator_subject,
+                creator_plain_message,
+                [opportunity.created_by.email],
+                html_message=creator_html_message,
+            )
+
+            # Create notification for the opportunity creator
+            create_notification_for_users(
+                title_en=f"New Registration: {opportunity.title_en}",
+                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
+                message_en=f"{request.user.get_full_name()} has registered for your Learn & Serve opportunity",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التعلم والخدمة الخاصة بك",
+                user_ids=[opportunity.created_by.id],
             )
 
             remaining_slots = self._get_remaining_slots(opportunity)

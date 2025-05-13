@@ -17,6 +17,7 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
     list_display = ("id", "title_en", "approval_status", "action_buttons")
+    exclude = ("interests",)
 
     def action_buttons(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
@@ -138,6 +139,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
 class LearnServeOpportunityAdmin(admin.ModelAdmin):
     list_display = ("id", "title_en", "approval_status", "action_buttons")
+    exclude = ("interests",)
 
     def action_buttons(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:

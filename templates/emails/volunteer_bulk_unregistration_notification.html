@@ -1,0 +1,17 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>You have been unregistered from the following volunteer opportunity by the opportunity owner:</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Opportunity:</strong> {{ opportunity.title_en }}</p>
+    <p><strong>Organizer:</strong> {{ opportunity.created_by.get_full_name }}</p>
+    <p style="margin-bottom: 0;"><strong>Unregistered on:</strong> {{ unregistered_at }}</p>
+</div>
+
+<p>If you have any questions, please contact the opportunity organizer.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

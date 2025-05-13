@@ -372,6 +372,7 @@ class EventViewSet(viewsets.ModelViewSet):
 
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
+            registration_time = timezone.now()
 
             # Send email notification to the registered user
             subject = "Registration Confirmation for Event"
@@ -394,6 +395,48 @@ class EventViewSet(viewsets.ModelViewSet):
                 message_en=f"You have successfully registered for the event: {event.title_en}",
                 message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
                 user_ids=[request.user.id],
+            )
+
+            # Send email notification to the event creator
+            creator_subject = f"New Registration: {event.title_en}"
+            creator_html_message = render_to_string(
+                "emails/event_registration_creator_notification.html",
+                {
+                    "event": event,
+                    "user": request.user,
+                    "registration_time": registration_time,
+                },
+            )
+            creator_plain_message = strip_tags(creator_html_message)
+
+            # Get the creator's email - for organization events
+            creator_email = (
+                event.created_by.user.email
+                if hasattr(event.created_by, "user")
+                else event.created_by.email
+            )
+
+            send_email_task.delay(
+                creator_subject,
+                creator_plain_message,
+                [creator_email],
+                html_message=creator_html_message,
+            )
+
+            # Create notification for the event creator
+            # Get the creator's user ID - for organization events
+            creator_user_id = (
+                event.created_by.user.id
+                if hasattr(event.created_by, "user")
+                else event.created_by.id
+            )
+
+            create_notification_for_users(
+                title_en=f"New Registration: {event.title_en}",
+                title_ar=f"تسجيل جديد: {event.title_ar}",
+                message_en=f"{request.user.get_full_name()} has registered for your event",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك",
+                user_ids=[creator_user_id],
             )
 
             # Calculate remaining slots
@@ -752,6 +795,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
+            registration_time = timezone.now()
 
             # Send email notification to the registered user
             subject = "Registration Confirmation for Event"
@@ -774,6 +818,48 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 message_en=f"You have successfully registered for the event: {event.title_en}",
                 message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
                 user_ids=[request.user.id],
+            )
+
+            # Send email notification to the event creator
+            creator_subject = f"New Registration: {event.title_en}"
+            creator_html_message = render_to_string(
+                "emails/event_registration_creator_notification.html",
+                {
+                    "event": event,
+                    "user": request.user,
+                    "registration_time": registration_time,
+                },
+            )
+            creator_plain_message = strip_tags(creator_html_message)
+
+            # Get the creator's email - for organization events
+            creator_email = (
+                event.created_by.user.email
+                if hasattr(event.created_by, "user")
+                else event.created_by.email
+            )
+
+            send_email_task.delay(
+                creator_subject,
+                creator_plain_message,
+                [creator_email],
+                html_message=creator_html_message,
+            )
+
+            # Create notification for the event creator
+            # Get the creator's user ID - for organization events
+            creator_user_id = (
+                event.created_by.user.id
+                if hasattr(event.created_by, "user")
+                else event.created_by.id
+            )
+
+            create_notification_for_users(
+                title_en=f"New Registration: {event.title_en}",
+                title_ar=f"تسجيل جديد: {event.title_ar}",
+                message_en=f"{request.user.get_full_name()} has registered for your event",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك",
+                user_ids=[creator_user_id],
             )
 
             # Calculate remaining slots
@@ -1307,6 +1393,33 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         }
                     )
 
+                # Validate ownership
+                first_registration = queryset.first()
+                if not hasattr(first_registration.event, "created_by"):
+                    raise ValidationError(
+                        {
+                            "event": {
+                                "en": "Unable to verify event ownership due to an internal error.",
+                                "ar": "تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
+                            }
+                        }
+                    )
+
+                user = request.user
+                if not (
+                    hasattr(user, "organizer_profile")
+                    and user.organizer_profile
+                    and first_registration.event.created_by == user.organizer_profile
+                ):
+                    raise ValidationError(
+                        {
+                            "permission": {
+                                "en": "You do not have permission to download registrations for this event.",
+                                "ar": "ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
+                            }
+                        }
+                    )
+
                 # Generate Excel file
                 workbook = openpyxl.Workbook()
                 worksheet = workbook.active
@@ -1480,6 +1593,33 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                             "registrations": {
                                 "en": "No registrations found to generate an Excel file.",
                                 "ar": "لم يتم العثور على تسجيلات لإنشاء ملف Excel.",
+                            }
+                        }
+                    )
+
+                # Validate ownership
+                first_registration = queryset.first()
+                if not hasattr(first_registration.event, "created_by"):
+                    raise ValidationError(
+                        {
+                            "event": {
+                                "en": "Unable to verify event ownership due to an internal error.",
+                                "ar": "تعذر التحقق من ملكية الحدث بسبب خطأ داخلي.",
+                            }
+                        }
+                    )
+
+                user = request.user
+                if not (
+                    hasattr(user, "organizer_profile")
+                    and user.organizer_profile
+                    and first_registration.event.created_by == user.organizer_profile
+                ):
+                    raise ValidationError(
+                        {
+                            "permission": {
+                                "en": "You do not have permission to download registrations for this event.",
+                                "ar": "ليس لديك إذن لتنزيل التسجيلات لهذا الحدث.",
                             }
                         }
                     )
