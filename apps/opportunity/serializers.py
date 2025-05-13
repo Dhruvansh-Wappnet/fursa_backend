@@ -1424,6 +1424,8 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
             "remaining_slots",
             "opportunity_remaining_slots",
         ]
+        # Remove unique_together validator to handle it manually with better error messages
+        validators = []
 
     def get_total_participants_needed(self, obj):
         return obj.participants_needed
@@ -1567,41 +1569,41 @@ class VolunteerOpportunityRoleSerializer(serializers.ModelSerializer):
                         }
                     )
 
+        # Check for duplicate role names with clear error messages
         instance = self.instance
         role_name_en = data.get("role_name_en")
         role_name_ar = data.get("role_name_ar")
-        if (
-            role_name_en
-            and VolunteerOpportunityRole.objects.filter(
-                opportunity=opportunity, role_name_en=role_name_en
-            )
-            .exclude(id=instance.id if instance else None)
-            .exists()
-        ):
+
+        # Set up duplicate query
+        duplicate_query = VolunteerOpportunityRole.objects.filter(
+            opportunity=opportunity, is_deleted=False
+        )
+
+        if instance:
+            duplicate_query = duplicate_query.exclude(id=instance.id)
+
+        # Check if role with same English name exists
+        if role_name_en and duplicate_query.filter(role_name_en=role_name_en).exists():
             raise ValidationError(
                 {
                     "role_name_en": {
-                        "en": "This English role name already exists for this opportunity.",
-                        "ar": "اسم الدور الإنجليزي هذا موجود بالفعل لهذه الفرصة.",
+                        "en": f"A role with the name '{role_name_en}' already exists for this opportunity.",
+                        "ar": f"يوجد بالفعل دور باسم '{role_name_en}' لهذه الفرصة.",
                     }
                 }
             )
-        if (
-            role_name_ar
-            and VolunteerOpportunityRole.objects.filter(
-                opportunity=opportunity, role_name_ar=role_name_ar
-            )
-            .exclude(id=instance.id if instance else None)
-            .exists()
-        ):
+
+        # Check if role with same Arabic name exists
+        if role_name_ar and duplicate_query.filter(role_name_ar=role_name_ar).exists():
             raise ValidationError(
                 {
                     "role_name_ar": {
-                        "en": "This Arabic role name already exists for this opportunity.",
-                        "ar": "اسم الدور العربي هذا موجود بالفعل لهذه الفرصة.",
+                        "en": f"A role with the name '{role_name_ar}' already exists for this opportunity.",
+                        "ar": f"يوجد بالفعل دور باسم '{role_name_ar}' لهذه الفرصة.",
                     }
                 }
             )
+
         return data
 
     def create(self, validated_data):
@@ -2020,6 +2022,8 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+        # Remove unique_together validator to handle it manually with better error messages
+        validators = []
 
     def validate(self, data):
         request = self.context.get("request")
@@ -2077,38 +2081,35 @@ class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):
                 }
             )
 
-        # Check uniqueness of team names within the opportunity
+        # Check for duplicate team names with clear error messages
         instance = self.instance
-        if (
-            team_name_en
-            and VolunteerOpportunityTeam.objects.filter(
-                opportunity=opportunity, team_name_en=team_name_en, is_deleted=False
-            )
-            .exclude(id=instance.id if instance else None)
-            .exists()
-        ):
+
+        # Set up duplicate query
+        duplicate_query = VolunteerOpportunityTeam.objects.filter(
+            opportunity=opportunity, is_deleted=False
+        )
+
+        if instance:
+            duplicate_query = duplicate_query.exclude(id=instance.id)
+
+        # Check if team with same English name exists
+        if team_name_en and duplicate_query.filter(team_name_en=team_name_en).exists():
             raise ValidationError(
                 {
                     "team_name_en": {
-                        "en": "This English team name already exists for this opportunity.",
-                        "ar": "اسم الفريق الإنجليزي هذا موجود بالفعل لهذه الفرصة.",
+                        "en": f"A team with the name '{team_name_en}' already exists for this opportunity.",
+                        "ar": f"يوجد بالفعل فريق باسم '{team_name_en}' لهذه الفرصة.",
                     }
                 }
             )
 
-        if (
-            team_name_ar
-            and VolunteerOpportunityTeam.objects.filter(
-                opportunity=opportunity, team_name_ar=team_name_ar, is_deleted=False
-            )
-            .exclude(id=instance.id if instance else None)
-            .exists()
-        ):
+        # Check if team with same Arabic name exists
+        if team_name_ar and duplicate_query.filter(team_name_ar=team_name_ar).exists():
             raise ValidationError(
                 {
                     "team_name_ar": {
-                        "en": "This Arabic team name already exists for this opportunity.",
-                        "ar": "اسم الفريق العربي هذا موجود بالفعل لهذه الفرصة.",
+                        "en": f"A team with the name '{team_name_ar}' already exists for this opportunity.",
+                        "ar": f"يوجد بالفعل فريق باسم '{team_name_ar}' لهذه الفرصة.",
                     }
                 }
             )
@@ -2330,6 +2331,8 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
             "opportunity_end_time",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+        # Remove unique_together validator to handle it manually with better error messages
+        validators = []
 
     def validate(self, data):
         try:
@@ -2417,6 +2420,33 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                             }
                         }
                     )
+
+            # Check for duplicate time slots
+            date = data.get("date")
+            instance = self.instance
+
+            # Set up duplicate query
+            duplicate_query = LearnServeOpportuntiyTimeSlot.objects.filter(
+                opportunity=opportunity,
+                date=date,
+                start_time=start_time,
+                end_time=end_time,
+                is_deleted=False,
+            )
+
+            if instance:
+                duplicate_query = duplicate_query.exclude(id=instance.id)
+
+            # Check if time slot with the same date, start_time, and end_time exists
+            if duplicate_query.exists():
+                raise ValidationError(
+                    {
+                        "time_slot": {
+                            "en": f"A time slot with date '{date}' and time '{start_time} - {end_time}' already exists for this opportunity.",
+                            "ar": f"يوجد بالفعل فترة زمنية بتاريخ '{date}' ووقت '{start_time} - {end_time}' لهذه الفرصة.",
+                        }
+                    }
+                )
 
             # Validate participants_needed
             participants = data.get("participants_needed")
