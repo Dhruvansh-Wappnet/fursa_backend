@@ -54,6 +54,14 @@ class OrganizationProfile(BaseModel):
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
 
+    def __str__(self):
+        if self.user:
+            full_name = self.user.get_full_name()
+            if full_name:
+                return f"{full_name}"
+            return f"{self.user.username}"
+        return f"{self.id}"
+
     class Meta:
         verbose_name = "Organization Profile"
         verbose_name_plural = "Organization Profiles"
