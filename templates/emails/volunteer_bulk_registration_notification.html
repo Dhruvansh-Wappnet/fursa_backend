@@ -1,0 +1,21 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>You have been registered for the following volunteer opportunity by the opportunity owner:</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Opportunity:</strong> {{ opportunity.title_en }}</p>
+    <p><strong>Organizer:</strong> {{ opportunity.created_by.get_full_name }}</p>
+    <p><strong>Registered on:</strong> {{ registered_at }}</p>
+    {% if opportunity.link %}
+    <p><strong>Event Link:</strong> <a href="{{ opportunity.link }}">{{ opportunity.link }}</a></p>
+    {% endif %}
+</div>
+
+<p>You can find more details about this opportunity in your dashboard. If you have any questions, please contact the
+    opportunity organizer.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

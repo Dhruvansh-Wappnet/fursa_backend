@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from django.utils.translation import gettext_lazy as _
 from django.contrib.auth.forms import UserCreationForm
-from .models import CustomUser, generate_manual_id
+from django.utils.translation import gettext_lazy as _
+
+from .models import CustomUser
+from .models import generate_manual_id
 from .models import UserTypeApproval
 
 # from .models import Interest
 
+
 class CustomUserCreationForm(UserCreationForm):
     class Meta:
         model = CustomUser
-        fields = ('email', 'username', 'password1', 'password2')
+        fields = ("email", "username", "password1", "password2")
 
     def save(self, commit=True):
         user = super().save(commit=False)
@@ -47,7 +50,16 @@ class CustomUserAdmin(UserAdmin):
     fieldsets = (
         (
             _("Personal Info"),
-            {"fields": ("email", "username", "dob", "phone_number", "profile_pic")},
+            {
+                "fields": (
+                    "email",
+                    "username",
+                    "dob",
+                    "birth_year",
+                    "phone_number",
+                    "profile_pic",
+                )
+            },
         ),
         (
             _("Social Media"),
@@ -77,7 +89,7 @@ class CustomUserAdmin(UserAdmin):
                 )
             },
         ),
-        (_("User Type & Interests"), {"fields": ("user_type", "interests")}),
+        (_("User Type & _Interests"), {"fields": ("user_type", "_interests")}),
         (_("Authentication"), {"fields": ("password",)}),
     )
     add_form = CustomUserCreationForm
