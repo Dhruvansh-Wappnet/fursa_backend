@@ -194,10 +194,10 @@ class EventViewSet(viewsets.ModelViewSet):
                     )
 
                     # Create notification
-                    notification_title_en = f"Update to {instance.title_en}"
-                    notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = "Your registered event has been updated."
-                    notification_message_ar = "تم تحديث الحدث المسجل لديك."
+                    notification_title_en = f"Important update for '{instance.title_en}'"
+                    notification_title_ar = f"تحديث مهم لحدث '{instance.title_ar}'"
+                    notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the event details to see the latest information that may affect your participation."
+                    notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الحدث للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -390,10 +390,10 @@ class EventViewSet(viewsets.ModelViewSet):
 
             # Create notification for the registered user
             create_notification_for_users(
-                title_en="Event Registration Confirmation",
-                title_ar="تأكيد التسجيل في الحدث",
-                message_en=f"You have successfully registered for the event: {event.title_en}",
-                message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
+                title_en=f"You've successfully registered for '{event.title_en}' on {event.start_date.strftime('%B %d, %Y') if event.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration is confirmed. The event is scheduled to begin at {event.start_time if hasattr(event, 'start_time') and event.start_time else 'the designated time'} on {event.start_date.strftime('%A, %B %d, %Y') if event.start_date else 'the scheduled date'}. Please arrive 15 minutes early. We look forward to your participation!",
+                message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {event.start_time if hasattr(event, 'start_time') and event.start_time else 'الوقت المحدد'} في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ المحدد'}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
@@ -432,10 +432,10 @@ class EventViewSet(viewsets.ModelViewSet):
             )
 
             create_notification_for_users(
-                title_en=f"New Registration: {event.title_en}",
-                title_ar=f"تسجيل جديد: {event.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your event",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك",
+                title_en=f"New registration for your '{event.title_en}' event",
+                title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
+                message_en=f"{request.user.get_full_name()} has registered for your event on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
                 user_ids=[creator_user_id],
             )
 
@@ -473,10 +473,7 @@ class EventViewSet(viewsets.ModelViewSet):
 
                 return CustomResponse(
                     data={
-                        "event": {
-                            "id": event.id,
-                            "title": event.title_en or event.title_ar,
-                        },
+                        "event": {"id": event.id, "title": event.title_en or event.title_ar},
                         "remaining_slots": remaining_slots,
                         "total_slots": event.participants_needed,
                     },
@@ -677,10 +674,10 @@ def update(self, request, *args, **kwargs):
                 )
 
                 # Create notification
-                notification_title_en = f"Update to {instance.title_en}"
-                notification_title_ar = f"تحديث {instance.title_ar}"
-                notification_message_en = "Your registered event has been updated."
-                notification_message_ar = "تم تحديث الحدث المسجل لديك."
+                notification_title_en = f"Important update for '{instance.title_en}'"
+                notification_title_ar = f"تحديث مهم لحدث '{instance.title_ar}'"
+                notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the event details to see the latest information that may affect your participation."
+                notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الحدث للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                 # Create notification for the user
                 create_notification_for_users(
@@ -813,10 +810,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the registered user
             create_notification_for_users(
-                title_en="Event Registration Confirmation",
-                title_ar="تأكيد التسجيل في الحدث",
-                message_en=f"You have successfully registered for the event: {event.title_en}",
-                message_ar=f"لقد سجلت بنجاح في الحدث: {event.title_ar}",
+                title_en=f"You've successfully registered for '{event.title_en}' on {event.start_date.strftime('%B %d, %Y') if event.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration is confirmed. The event is scheduled to begin at {event.start_time if hasattr(event, 'start_time') and event.start_time else 'the designated time'} on {event.start_date.strftime('%A, %B %d, %Y') if event.start_date else 'the scheduled date'}. Please arrive 15 minutes early. We look forward to your participation!",
+                message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {event.start_time if hasattr(event, 'start_time') and event.start_time else 'الوقت المحدد'} في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ المحدد'}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
@@ -855,10 +852,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             create_notification_for_users(
-                title_en=f"New Registration: {event.title_en}",
-                title_ar=f"تسجيل جديد: {event.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your event",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك",
+                title_en=f"New registration for your '{event.title_en}' event",
+                title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
+                message_en=f"{request.user.get_full_name()} has registered for your event on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
                 user_ids=[creator_user_id],
             )
 
@@ -1944,11 +1941,20 @@ class UnregisterEventView(APIView):
 
             # Create notification for event creator
             create_notification_for_users(
-                title_en="Event Unregistration",
-                title_ar="إلغاء التسجيل في الحدث",
-                message_en=f"{user.get_full_name()} has unregistered from your event '{event.title_en}'",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل في الحدث الخاص بك '{event.title_ar}'",
+                title_en=f"Registration cancelled for '{event.title_en}'",
+                title_ar=f"تم إلغاء التسجيل في '{event.title_ar}'",
+                message_en=f"{user.get_full_name()} has cancelled their registration for the event on {unregistration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل في الحدث في {unregistration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
                 user_ids=[event.created_by.user.id],
+            )
+
+            # Create notification for the user who unregistered
+            create_notification_for_users(
+                title_en=f"You've cancelled your registration for '{event.title_en}'",
+                title_ar=f"لقد ألغيت تسجيلك في '{event.title_ar}'",
+                message_en=f"You have successfully cancelled your registration for the event on {unregistration_time.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في الحدث في {unregistration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                user_ids=[user.id],
             )
 
             # Permanently delete the registration

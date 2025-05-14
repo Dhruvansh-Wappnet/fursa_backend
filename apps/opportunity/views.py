@@ -95,19 +95,91 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         start_date = self.request.query_params.get("start_date")
         end_date = self.request.query_params.get("end_date")
         opportunity_type = self.request.query_params.get("type")
+        learning_type = self.request.query_params.get("learning_type")
         tags = self.request.query_params.getlist("tags")
+        match_my_interests = self.request.query_params.get("match_my_interests")
+        search = self.request.query_params.get("search")
+        location = self.request.query_params.get("location")
+        gender = self.request.query_params.get("gender")
+        min_age = self.request.query_params.get("min_age")
+        max_age = self.request.query_params.get("max_age")
+        nationality = self.request.query_params.get("opportunity_nationality")
+        format = self.request.query_params.get("format_type")
 
+        # Apply search filter
+        if search:
+            queryset = queryset.filter(
+                Q(title_en__icontains=search) | Q(title_ar__icontains=search)
+            )
+
+        # Date filters
         if start_date:
             queryset = queryset.filter(start_date__gte=start_date)
         if end_date:
             queryset = queryset.filter(end_date__lte=end_date)
-        if opportunity_type:
-            queryset = queryset.filter(_learning_type__name__icontains=opportunity_type)
+
+        # Learning type filter - filter based on _learning_type field
+        if learning_type:
+            queryset = queryset.filter(_learning_type=learning_type)
+        # For backward compatibility, also support 'type' parameter
+        elif opportunity_type:
+            queryset = queryset.filter(_learning_type=opportunity_type)
+
+        # Format filter for in-person or online
+        if format:
+            queryset = queryset.filter(models.Q(_format__value_en=format))
+
+        # Tags/Interests filter
         if tags:
             queryset = queryset.filter(
-                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
             ).distinct()
 
+        # Location filter - search both English and Arabic locations
+        if location:
+            queryset = queryset.filter(
+                Q(location_en__icontains=location) | Q(location_ar__icontains=location)
+            )
+
+        # Gender filter
+        if gender and gender != "all":
+            try:
+                # Try to convert to integer as it's likely a foreign key ID
+                gender_id = int(gender)
+                queryset = queryset.filter(_gender_id=gender_id)
+            except (ValueError, TypeError):
+                # If not a valid integer, don't apply the filter
+                pass
+
+        # Age range filter
+        if min_age:
+            queryset = queryset.filter(from_age__gte=int(min_age))
+        if max_age:
+            queryset = queryset.filter(to_age__lte=int(max_age))
+
+        # Nationality filter
+        if nationality:
+            queryset = queryset.filter(opportunity_nationality=nationality)
+
+        # Match my interests filter - Apply when user is authenticated
+        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+            if self.request.user.is_authenticated:
+                try:
+                    user_interest_ids = list(
+                        self.request.user._interests.all().values_list("id", flat=True)
+                    )
+
+                    if user_interest_ids:
+                        # If interests exist, filter opportunities using _interests field
+                        queryset = queryset.filter(
+                            _interests__id__in=user_interest_ids
+                        ).distinct()
+                except Exception as e:  # noqa
+                    import traceback
+
+                    traceback.print_exc()
+
+        # Annotate opportunities with a flag for future/past due_date
         today = now().date()
         queryset = queryset.annotate(
             is_future=Case(
@@ -119,7 +191,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             "is_future", "due_date"
         )  # Order by future first, then by due_date
 
-        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
         if self.request.user.is_authenticated:
             if self.request.user.nationality != NationalityChoices.KUWAITIS:
                 queryset = queryset.filter(is_kuwaitis=False).distinct()
@@ -323,12 +395,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     )
 
                     # Create notification
-                    notification_title_en = f"Update to {instance.title_en}"
-                    notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = (
-                        "Your registered learn & serve opportunity has been updated."
-                    )
-                    notification_message_ar = "تم تحديث فرصة التعلم والخدمة المسجلة لديك."
+                    notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
+                    notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
+                    notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the opportunity details to see the latest information that may affect your participation."
+                    notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الفرصة للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -435,16 +505,13 @@ class ListOpportunities(APIView):
     pagination_class = CustomPagination
 
     def get(self, request):
-        if request.user.is_authenticated:
-            opportunities = VolunteerOpportunity.objects.filter(
-                created_by=request.user
-            ).order_by("due_date")
-        else:
-            opportunities = VolunteerOpportunity.objects.filter(
-                is_public=True, approval_status="approved"
-            ).order_by("due_date")
+        opportunities = VolunteerOpportunity.objects.filter(
+            is_public=True, approval_status="approved"
+        ).order_by("due_date")
 
-        # Apply filters (unchanged)
+        # Debug original queryset size
+
+        # Apply filters
         search = request.query_params.get("search")
         start_date = request.query_params.get("start_date")
         end_date = request.query_params.get("end_date")
@@ -467,14 +534,84 @@ class ListOpportunities(APIView):
         tags = request.query_params.getlist("tags")
         if tags:
             opportunities = opportunities.filter(
-                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
             ).distinct()
 
-        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
-        if request.user.is_authenticated:
-            if request.user.nationality != NationalityChoices.KUWAITIS:
-                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+        # Location filter - search both English and Arabic locations
+        location = request.query_params.get("location")
+        if location:
+            opportunities = opportunities.filter(
+                Q(location_en__icontains=location) | Q(location_ar__icontains=location)
+            )
 
+        # Gender filter (corrected to handle foreign key properly)
+        gender = request.query_params.get("gender")
+        if gender and gender != "all":
+            try:
+                # Try to convert to integer as it's likely a foreign key ID
+                gender_id = int(gender)
+                print("gender_id", gender_id)
+                opportunities = opportunities.filter(_gender_id=gender_id)
+            except (ValueError, TypeError):
+                # If not a valid integer, don't apply the filter
+                pass
+
+        # Age range filter
+        min_age = request.query_params.get("min_age")
+        max_age = request.query_params.get("max_age")
+        if min_age:
+            opportunities = opportunities.filter(from_age__gte=int(min_age))
+        if max_age:
+            opportunities = opportunities.filter(to_age__lte=int(max_age))
+
+        # Nationality filter (corrected field name)
+        nationality = request.query_params.get("opportunity_nationality")
+        if nationality:
+            opportunities = opportunities.filter(opportunity_nationality=nationality)
+
+        # Relief filter
+        is_relief = request.query_params.get("is_relief")
+        if is_relief is not None:
+            is_relief_bool = is_relief.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_relief=is_relief_bool)
+
+        # Urgent filter (corrected field name)
+        urgent = request.query_params.get("is_urgent")
+        if urgent is not None:
+            urgent_bool = urgent.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_urgent=urgent_bool)
+
+        # Special needs filter (corrected field name)
+        special_needs = request.query_params.get("is_supports_disabled")
+        if special_needs is not None:
+            special_needs_bool = special_needs.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_supports_disabled=special_needs_bool)
+
+        # Match my interests filter - Fixed with correct field names
+        match_my_interests = request.query_params.get("match_my_interests")
+
+        # First check if the parameter exists and is true
+        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+            # Then check if user is authenticated
+            if request.user.is_authenticated:
+                # Get user's interests from the _interests field directly
+                try:
+                    user_interest_ids = list(
+                        request.user._interests.all().values_list("id", flat=True)
+                    )
+
+                    if user_interest_ids:
+                        # If interests exist, filter opportunities using _interests field
+                        opportunities = opportunities.filter(
+                            _interests__id__in=user_interest_ids
+                        ).distinct()
+
+                except Exception as e:  # noqa
+                    import traceback
+
+                    traceback.print_exc()
+
+        # Status filter (existing but moved here for better organization)
         opportunity_status = request.query_params.get("status")
         if opportunity_status:
             if opportunity_status in [
@@ -487,6 +624,12 @@ class ListOpportunities(APIView):
                     message_ar=f"قيمة الحالة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+
+        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
+        if request.user.is_authenticated:
+            if request.user.nationality != NationalityChoices.KUWAITIS:
+                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+
         # Annotate opportunities with a flag for future/past due_date
         today = now().date()
         opportunities = opportunities.annotate(
@@ -658,10 +801,10 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     )
 
                     # Create notification
-                    notification_title_en = f"Update to {instance.title_en}"
-                    notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = "Your registered opportunity has been updated."
-                    notification_message_ar = "تم تحديث الفرصة المسجلة لديك."
+                    notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
+                    notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
+                    notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the opportunity details to see the latest information that may affect your participation."
+                    notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الفرصة للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -1058,11 +1201,20 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en="Opportunity Registration Confirmation",
-                title_ar="تأكيد التسجيل في الفرصة",
-                message_en=f"You have successfully registered for the opportunity: {opportunity.title_en}",
-                message_ar=f"لقد سجلت بنجاح في الفرصة: {opportunity.title_ar}",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration is confirmed. The event is scheduled to begin at {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'the designated time'} on {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}.",
+                message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'الوقت المحدد'} في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}.",
                 user_ids=[request.user.id],
+            )
+
+            # Create notification for the opportunity creator
+            create_notification_for_users(
+                title_en=f"New registration for your '{opportunity.title_en}' opportunity",
+                title_ar=f"تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                user_ids=[opportunity.created_by.id],
             )
 
             # Send email notification to the opportunity creator
@@ -1081,15 +1233,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 creator_plain_message,
                 [opportunity.created_by.email],
                 html_message=creator_html_message,
-            )
-
-            # Create notification for the opportunity creator
-            create_notification_for_users(
-                title_en=f"New Registration: {opportunity.title_en}",
-                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك",
-                user_ids=[opportunity.created_by.id],
             )
 
             # Create assignment if role_id or team_id is provided
@@ -1430,10 +1573,10 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             # Create notifications for all successfully registered users
             if user_ids_for_notification:
                 create_notification_for_users(
-                    title_en="Registration Confirmation",
-                    title_ar="تأكيد التسجيل",
-                    message_en=f"You have been registered for {opportunity.title_en} by the opportunity owner",
-                    message_ar=f"تم تسجيلك في {opportunity.title_ar} من قبل مالك الفرصة",
+                    title_en=f"You've been registered for '{opportunity.title_en}' by the organizer",
+                    title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم",
+                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
+                    message_ar=f"قام المنظم بتسجيلك في '{opportunity.title_ar}'. تم جدولة الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. يرجى التحقق من بريدك الإلكتروني لمزيد من التفاصيل.",
                     user_ids=user_ids_for_notification,
                 )
 
@@ -1654,10 +1797,10 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             if unregistered_users:
                 user_ids_for_notification = [user.id for user in unregistered_users]
                 create_notification_for_users(
-                    title_en=f"Unregistration from {opportunity.title_en}",
-                    title_ar=f"إلغاء التسجيل من {opportunity.title_ar}",
-                    message_en="You have been unregistered from the volunteer opportunity by the opportunity owner",
-                    message_ar="تم إلغاء تسجيلك من فرصة التطوع من قبل مالك الفرصة",
+                    title_en=f"You've been unregistered from '{opportunity.title_en}' by the organizer",
+                    title_ar=f"تم إلغاء تسجيلك من '{opportunity.title_ar}' من قبل المنظم",
+                    message_en=f"The organizer has unregistered you from the volunteer opportunity '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y at %I:%M %p')}.",
+                    message_ar=f"قام المنظم بإلغاء تسجيلك من فرصة التطوع '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y الساعة %I:%M %p')}.",
                     user_ids=user_ids_for_notification,
                 )
 
@@ -1800,7 +1943,9 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     row = [
                         registration.user.get_full_name() or registration.user.username,
                         registration.user.email,
-                        registration.user.country_code + " " + registration.user.phone_number,
+                        registration.user.country_code + " " + registration.user.phone_number
+                        if registration.user.country_code
+                        else "" + registration.user.phone_number,
                         team_name,
                         role_name,
                     ]
@@ -2320,7 +2465,7 @@ class ListAllOpportunities(APIView):
                         and request.user.volunteer_profile
                     ):
                         user_interests = list(
-                            request.user.volunteer_profile.interests.all().values_list(
+                            request.user.volunteer_profile._interests.all().values_list(
                                 "id", flat=True
                             )
                         )
@@ -2723,10 +2868,10 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en="Learn & Serve Registration Confirmation",
-                title_ar="تأكيد التسجيل في فرصة التعلم والخدمة",
-                message_en=f"You have successfully registered for the Learn & Serve opportunity: {opportunity.title_en}",
-                message_ar=f"لقد سجلت بنجاح في فرصة التعلم والخدمة: {opportunity.title_ar}",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
@@ -2750,10 +2895,10 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Create notification for the opportunity creator
             create_notification_for_users(
-                title_en=f"New Registration: {opportunity.title_en}",
-                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your Learn & Serve opportunity",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التعلم والخدمة الخاصة بك",
+                title_en=f"New registration for your '{opportunity.title_en}' opportunity",
+                title_ar=f"تسجيل جديد لفرصة '{opportunity.title_ar}'",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -3632,11 +3777,20 @@ class UnregisterVolunteerOpportunityView(APIView):
 
             # Create notification for opportunity creator
             create_notification_for_users(
-                title_en=f"Volunteer Unregistration: {opportunity.title_en}",
-                title_ar=f"إلغاء تسجيل المتطوع: {opportunity.title_ar}",
-                message_en=f"{user.get_full_name()} has unregistered from your volunteer opportunity.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التطوع الخاصة بك.",
+                title_en=f"Registration cancelled for '{opportunity.title_en}'",
+                title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
+            )
+
+            # Create notification for the user who unregistered
+            create_notification_for_users(
+                title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
+                title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
+                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                user_ids=[user.id],
             )
 
             return CustomResponse(
@@ -3709,11 +3863,20 @@ class UnregisterLearnServeOpportunityView(APIView):
 
             # Create notification for opportunity creator
             create_notification_for_users(
-                title_en=f"Learn & Serve Unregistration: {opportunity.title_en}",
-                title_ar=f"إلغاء تسجيل التعلم والخدمة: {opportunity.title_ar}",
-                message_en=f"{user.get_full_name()} has unregistered from your learn & serve opportunity.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التعلم والخدمة الخاصة بك.",
+                title_en=f"Registration cancelled for '{opportunity.title_en}'",
+                title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & serve opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
+            )
+
+            # Create notification for the user who unregistered
+            create_notification_for_users(
+                title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
+                title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
+                message_en=f"You have successfully cancelled your registration for the Learn & Serve opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                user_ids=[user.id],
             )
 
             return CustomResponse(

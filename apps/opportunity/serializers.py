@@ -236,6 +236,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
     total_roles = serializers.SerializerMethodField(read_only=True)
+    all_registered_user = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunity
@@ -288,6 +289,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "_interests",
             "is_kuwaitis",
             "total_roles",
+            "all_registered_user",
         ]
         read_only_fields = [
             "id",
@@ -303,6 +305,17 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "location_en",
             "location_ar",
             "total_roles",
+            "all_registered_user",
+        ]
+
+    def get_all_registered_user(self, obj):
+        """Return a list of all registered users for this opportunity."""
+        return [
+            {
+                "id": user.user.id,
+                "email": user.user.email,
+            }
+            for user in obj.registrations.all()
         ]
 
     def get_total_roles(self, obj):
@@ -1742,6 +1755,8 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
         ]
 
     def get_user_contact_number(self, obj):
+        if not obj.user.country_code:
+            return obj.user.phone_number
         return f"{obj.user.country_code} {obj.user.phone_number}"
 
     def get_full_name(self, obj):
