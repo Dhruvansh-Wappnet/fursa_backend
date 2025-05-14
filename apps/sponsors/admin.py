@@ -15,6 +15,10 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 
 class SponsorAdmin(admin.ModelAdmin):
     list_display = ("id", "org_name", "approval_status", "action_buttons")
+    exclude = (
+        "why_interested",
+        "resources_expected",
+    )
 
     def action_buttons(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:

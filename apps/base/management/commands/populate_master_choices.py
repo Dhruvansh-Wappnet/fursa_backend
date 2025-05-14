@@ -39,7 +39,8 @@ class Command(BaseCommand):
             ],
             "sponsor_type": [
                 {"value_en": "Financial Support", "value_ar": "الدعم المالي"},
-                {"value_en": "Non-Financial Support", "value_ar": "الدعم غير المالي"},
+                {"value_en": "In-Kind Support", "value_ar": "الدعم العيني"},
+                {"value_en": "Media Support", "value_ar": "الدعم الإعلامي"},
             ],
             "type_of_support": [
                 {"value_en": "Technical  Media Support", "value_ar": "الدعم الفني للوسائط"},
@@ -49,6 +50,7 @@ class Command(BaseCommand):
                 {"value_en": "Gold", "value_ar": "ذهب"},
                 {"value_en": "Silver", "value_ar": "فضي"},
                 {"value_en": "Bronze", "value_ar": "برونزية"},
+                {"value_en": "Media", "value_ar": "إعلامي"},
             ],
             "sector": [
                 {"value_en": "Education", "value_ar": "تعليم"},
