@@ -95,19 +95,91 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         start_date = self.request.query_params.get("start_date")
         end_date = self.request.query_params.get("end_date")
         opportunity_type = self.request.query_params.get("type")
+        learning_type = self.request.query_params.get("learning_type")
         tags = self.request.query_params.getlist("tags")
+        match_my_interests = self.request.query_params.get("match_my_interests")
+        search = self.request.query_params.get("search")
+        location = self.request.query_params.get("location")
+        gender = self.request.query_params.get("gender")
+        min_age = self.request.query_params.get("min_age")
+        max_age = self.request.query_params.get("max_age")
+        nationality = self.request.query_params.get("opportunity_nationality")
+        format = self.request.query_params.get("format_type")
 
+        # Apply search filter
+        if search:
+            queryset = queryset.filter(
+                Q(title_en__icontains=search) | Q(title_ar__icontains=search)
+            )
+
+        # Date filters
         if start_date:
             queryset = queryset.filter(start_date__gte=start_date)
         if end_date:
             queryset = queryset.filter(end_date__lte=end_date)
-        if opportunity_type:
-            queryset = queryset.filter(_learning_type__name__icontains=opportunity_type)
+
+        # Learning type filter - filter based on _learning_type field
+        if learning_type:
+            queryset = queryset.filter(_learning_type=learning_type)
+        # For backward compatibility, also support 'type' parameter
+        elif opportunity_type:
+            queryset = queryset.filter(_learning_type=opportunity_type)
+
+        # Format filter for in-person or online
+        if format:
+            queryset = queryset.filter(models.Q(_format__value_en=format))
+
+        # Tags/Interests filter
         if tags:
             queryset = queryset.filter(
-                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
             ).distinct()
 
+        # Location filter - search both English and Arabic locations
+        if location:
+            queryset = queryset.filter(
+                Q(location_en__icontains=location) | Q(location_ar__icontains=location)
+            )
+
+        # Gender filter
+        if gender and gender != "all":
+            try:
+                # Try to convert to integer as it's likely a foreign key ID
+                gender_id = int(gender)
+                queryset = queryset.filter(_gender_id=gender_id)
+            except (ValueError, TypeError):
+                # If not a valid integer, don't apply the filter
+                pass
+
+        # Age range filter
+        if min_age:
+            queryset = queryset.filter(from_age__gte=int(min_age))
+        if max_age:
+            queryset = queryset.filter(to_age__lte=int(max_age))
+
+        # Nationality filter
+        if nationality:
+            queryset = queryset.filter(opportunity_nationality=nationality)
+
+        # Match my interests filter - Apply when user is authenticated
+        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+            if self.request.user.is_authenticated:
+                try:
+                    user_interest_ids = list(
+                        self.request.user._interests.all().values_list("id", flat=True)
+                    )
+
+                    if user_interest_ids:
+                        # If interests exist, filter opportunities using _interests field
+                        queryset = queryset.filter(
+                            _interests__id__in=user_interest_ids
+                        ).distinct()
+                except Exception as e:  # noqa
+                    import traceback
+
+                    traceback.print_exc()
+
+        # Annotate opportunities with a flag for future/past due_date
         today = now().date()
         queryset = queryset.annotate(
             is_future=Case(
@@ -119,7 +191,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             "is_future", "due_date"
         )  # Order by future first, then by due_date
 
-        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
+        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
         if self.request.user.is_authenticated:
             if self.request.user.nationality != NationalityChoices.KUWAITIS:
                 queryset = queryset.filter(is_kuwaitis=False).distinct()
@@ -435,16 +507,13 @@ class ListOpportunities(APIView):
     pagination_class = CustomPagination
 
     def get(self, request):
-        if request.user.is_authenticated:
-            opportunities = VolunteerOpportunity.objects.filter(
-                created_by=request.user
-            ).order_by("due_date")
-        else:
-            opportunities = VolunteerOpportunity.objects.filter(
-                is_public=True, approval_status="approved"
-            ).order_by("due_date")
+        opportunities = VolunteerOpportunity.objects.filter(
+            is_public=True, approval_status="approved"
+        ).order_by("due_date")
 
-        # Apply filters (unchanged)
+        # Debug original queryset size
+
+        # Apply filters
         search = request.query_params.get("search")
         start_date = request.query_params.get("start_date")
         end_date = request.query_params.get("end_date")
@@ -467,14 +536,84 @@ class ListOpportunities(APIView):
         tags = request.query_params.getlist("tags")
         if tags:
             opportunities = opportunities.filter(
-                Q(interests__name_en__in=tags) | Q(interests__name_ar__in=tags)
+                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
             ).distinct()
 
-        # check user nationality if it is not  kuwaitis then dont show  kuwaiti opportunities
-        if request.user.is_authenticated:
-            if request.user.nationality != NationalityChoices.KUWAITIS:
-                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+        # Location filter - search both English and Arabic locations
+        location = request.query_params.get("location")
+        if location:
+            opportunities = opportunities.filter(
+                Q(location_en__icontains=location) | Q(location_ar__icontains=location)
+            )
 
+        # Gender filter (corrected to handle foreign key properly)
+        gender = request.query_params.get("gender")
+        if gender and gender != "all":
+            try:
+                # Try to convert to integer as it's likely a foreign key ID
+                gender_id = int(gender)
+                print("gender_id", gender_id)
+                opportunities = opportunities.filter(_gender_id=gender_id)
+            except (ValueError, TypeError):
+                # If not a valid integer, don't apply the filter
+                pass
+
+        # Age range filter
+        min_age = request.query_params.get("min_age")
+        max_age = request.query_params.get("max_age")
+        if min_age:
+            opportunities = opportunities.filter(from_age__gte=int(min_age))
+        if max_age:
+            opportunities = opportunities.filter(to_age__lte=int(max_age))
+
+        # Nationality filter (corrected field name)
+        nationality = request.query_params.get("opportunity_nationality")
+        if nationality:
+            opportunities = opportunities.filter(opportunity_nationality=nationality)
+
+        # Relief filter
+        is_relief = request.query_params.get("is_relief")
+        if is_relief is not None:
+            is_relief_bool = is_relief.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_relief=is_relief_bool)
+
+        # Urgent filter (corrected field name)
+        urgent = request.query_params.get("is_urgent")
+        if urgent is not None:
+            urgent_bool = urgent.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_urgent=urgent_bool)
+
+        # Special needs filter (corrected field name)
+        special_needs = request.query_params.get("is_supports_disabled")
+        if special_needs is not None:
+            special_needs_bool = special_needs.lower() in ["true", "1", "yes"]
+            opportunities = opportunities.filter(is_supports_disabled=special_needs_bool)
+
+        # Match my interests filter - Fixed with correct field names
+        match_my_interests = request.query_params.get("match_my_interests")
+
+        # First check if the parameter exists and is true
+        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+            # Then check if user is authenticated
+            if request.user.is_authenticated:
+                # Get user's interests from the _interests field directly
+                try:
+                    user_interest_ids = list(
+                        request.user._interests.all().values_list("id", flat=True)
+                    )
+
+                    if user_interest_ids:
+                        # If interests exist, filter opportunities using _interests field
+                        opportunities = opportunities.filter(
+                            _interests__id__in=user_interest_ids
+                        ).distinct()
+
+                except Exception as e:  # noqa
+                    import traceback
+
+                    traceback.print_exc()
+
+        # Status filter (existing but moved here for better organization)
         opportunity_status = request.query_params.get("status")
         if opportunity_status:
             if opportunity_status in [
@@ -487,6 +626,12 @@ class ListOpportunities(APIView):
                     message_ar=f"قيمة الحالة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+
+        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
+        if request.user.is_authenticated:
+            if request.user.nationality != NationalityChoices.KUWAITIS:
+                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+
         # Annotate opportunities with a flag for future/past due_date
         today = now().date()
         opportunities = opportunities.annotate(
@@ -2320,7 +2465,7 @@ class ListAllOpportunities(APIView):
                         and request.user.volunteer_profile
                     ):
                         user_interests = list(
-                            request.user.volunteer_profile.interests.all().values_list(
+                            request.user.volunteer_profile._interests.all().values_list(
                                 "id", flat=True
                             )
                         )
