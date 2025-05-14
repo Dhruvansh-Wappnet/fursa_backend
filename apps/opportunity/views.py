@@ -395,12 +395,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     )
 
                     # Create notification
-                    notification_title_en = f"Update to {instance.title_en}"
-                    notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = (
-                        "Your registered learn & serve opportunity has been updated."
-                    )
-                    notification_message_ar = "تم تحديث فرصة التعلم والخدمة المسجلة لديك."
+                    notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
+                    notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
+                    notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the opportunity details to see the latest information that may affect your participation."
+                    notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الفرصة للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -803,10 +801,10 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     )
 
                     # Create notification
-                    notification_title_en = f"Update to {instance.title_en}"
-                    notification_title_ar = f"تحديث {instance.title_ar}"
-                    notification_message_en = "Your registered opportunity has been updated."
-                    notification_message_ar = "تم تحديث الفرصة المسجلة لديك."
+                    notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
+                    notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
+                    notification_message_en = f"The organizer has made important updates to '{instance.title_en}'. Please check the opportunity details to see the latest information that may affect your participation."
+                    notification_message_ar = f"قام المنظم بإجراء تحديثات مهمة على '{instance.title_ar}'. يرجى التحقق من تفاصيل الفرصة للاطلاع على أحدث المعلومات التي قد تؤثر على مشاركتك."
 
                     # Create notification for the user
                     create_notification_for_users(
@@ -1203,11 +1201,20 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en="Opportunity Registration Confirmation",
-                title_ar="تأكيد التسجيل في الفرصة",
-                message_en=f"You have successfully registered for the opportunity: {opportunity.title_en}",
-                message_ar=f"لقد سجلت بنجاح في الفرصة: {opportunity.title_ar}",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration is confirmed. The event is scheduled to begin at {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'the designated time'} on {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}.",
+                message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'الوقت المحدد'} في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}.",
                 user_ids=[request.user.id],
+            )
+
+            # Create notification for the opportunity creator
+            create_notification_for_users(
+                title_en=f"New registration for your '{opportunity.title_en}' opportunity",
+                title_ar=f"تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                user_ids=[opportunity.created_by.id],
             )
 
             # Send email notification to the opportunity creator
@@ -1226,15 +1233,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 creator_plain_message,
                 [opportunity.created_by.email],
                 html_message=creator_html_message,
-            )
-
-            # Create notification for the opportunity creator
-            create_notification_for_users(
-                title_en=f"New Registration: {opportunity.title_en}",
-                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك",
-                user_ids=[opportunity.created_by.id],
             )
 
             # Create assignment if role_id or team_id is provided
@@ -1575,10 +1573,10 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             # Create notifications for all successfully registered users
             if user_ids_for_notification:
                 create_notification_for_users(
-                    title_en="Registration Confirmation",
-                    title_ar="تأكيد التسجيل",
-                    message_en=f"You have been registered for {opportunity.title_en} by the opportunity owner",
-                    message_ar=f"تم تسجيلك في {opportunity.title_ar} من قبل مالك الفرصة",
+                    title_en=f"You've been registered for '{opportunity.title_en}' by the organizer",
+                    title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم",
+                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
+                    message_ar=f"قام المنظم بتسجيلك في '{opportunity.title_ar}'. تم جدولة الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. يرجى التحقق من بريدك الإلكتروني لمزيد من التفاصيل.",
                     user_ids=user_ids_for_notification,
                 )
 
@@ -1799,10 +1797,10 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             if unregistered_users:
                 user_ids_for_notification = [user.id for user in unregistered_users]
                 create_notification_for_users(
-                    title_en=f"Unregistration from {opportunity.title_en}",
-                    title_ar=f"إلغاء التسجيل من {opportunity.title_ar}",
-                    message_en="You have been unregistered from the volunteer opportunity by the opportunity owner",
-                    message_ar="تم إلغاء تسجيلك من فرصة التطوع من قبل مالك الفرصة",
+                    title_en=f"You've been unregistered from '{opportunity.title_en}' by the organizer",
+                    title_ar=f"تم إلغاء تسجيلك من '{opportunity.title_ar}' من قبل المنظم",
+                    message_en=f"The organizer has unregistered you from the volunteer opportunity '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y at %I:%M %p')}.",
+                    message_ar=f"قام المنظم بإلغاء تسجيلك من فرصة التطوع '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y الساعة %I:%M %p')}.",
                     user_ids=user_ids_for_notification,
                 )
 
@@ -2870,10 +2868,10 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en="Learn & Serve Registration Confirmation",
-                title_ar="تأكيد التسجيل في فرصة التعلم والخدمة",
-                message_en=f"You have successfully registered for the Learn & Serve opportunity: {opportunity.title_en}",
-                message_ar=f"لقد سجلت بنجاح في فرصة التعلم والخدمة: {opportunity.title_ar}",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
+                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
@@ -2897,10 +2895,10 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Create notification for the opportunity creator
             create_notification_for_users(
-                title_en=f"New Registration: {opportunity.title_en}",
-                title_ar=f"تسجيل جديد: {opportunity.title_ar}",
-                message_en=f"{request.user.get_full_name()} has registered for your Learn & Serve opportunity",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التعلم والخدمة الخاصة بك",
+                title_en=f"New registration for your '{opportunity.title_en}' opportunity",
+                title_ar=f"تسجيل جديد لفرصة '{opportunity.title_ar}'",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -3779,11 +3777,20 @@ class UnregisterVolunteerOpportunityView(APIView):
 
             # Create notification for opportunity creator
             create_notification_for_users(
-                title_en=f"Volunteer Unregistration: {opportunity.title_en}",
-                title_ar=f"إلغاء تسجيل المتطوع: {opportunity.title_ar}",
-                message_en=f"{user.get_full_name()} has unregistered from your volunteer opportunity.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التطوع الخاصة بك.",
+                title_en=f"Registration cancelled for '{opportunity.title_en}'",
+                title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
+            )
+
+            # Create notification for the user who unregistered
+            create_notification_for_users(
+                title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
+                title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
+                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                user_ids=[user.id],
             )
 
             return CustomResponse(
@@ -3856,11 +3863,20 @@ class UnregisterLearnServeOpportunityView(APIView):
 
             # Create notification for opportunity creator
             create_notification_for_users(
-                title_en=f"Learn & Serve Unregistration: {opportunity.title_en}",
-                title_ar=f"إلغاء تسجيل التعلم والخدمة: {opportunity.title_ar}",
-                message_en=f"{user.get_full_name()} has unregistered from your learn & serve opportunity.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل من فرصة التعلم والخدمة الخاصة بك.",
+                title_en=f"Registration cancelled for '{opportunity.title_en}'",
+                title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & serve opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
+            )
+
+            # Create notification for the user who unregistered
+            create_notification_for_users(
+                title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
+                title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
+                message_en=f"You have successfully cancelled your registration for the Learn & Serve opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                user_ids=[user.id],
             )
 
             return CustomResponse(
