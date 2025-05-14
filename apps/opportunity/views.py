@@ -1945,7 +1945,9 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     row = [
                         registration.user.get_full_name() or registration.user.username,
                         registration.user.email,
-                        registration.user.country_code + " " + registration.user.phone_number,
+                        registration.user.country_code + " " + registration.user.phone_number
+                        if registration.user.country_code
+                        else "" + registration.user.phone_number,
                         team_name,
                         role_name,
                     ]
