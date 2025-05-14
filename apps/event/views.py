@@ -390,8 +390,8 @@ class EventViewSet(viewsets.ModelViewSet):
 
             # Create notification for the registered user
             create_notification_for_users(
-                title_en=f"You've successfully registered for '{event.title_en}' on {event.start_date.strftime('%B %d, %Y') if event.start_date else 'the upcoming date'}",
-                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ القادم'}",
+                title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
+                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
                 message_en=f"Your registration is confirmed. The event is scheduled to begin at {event.start_time if hasattr(event, 'start_time') and event.start_time else 'the designated time'} on {event.start_date.strftime('%A, %B %d, %Y') if event.start_date else 'the scheduled date'}. Please arrive 15 minutes early. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {event.start_time if hasattr(event, 'start_time') and event.start_time else 'الوقت المحدد'} في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ المحدد'}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
@@ -810,8 +810,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the registered user
             create_notification_for_users(
-                title_en=f"You've successfully registered for '{event.title_en}' on {event.start_date.strftime('%B %d, %Y') if event.start_date else 'the upcoming date'}",
-                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ القادم'}",
+                title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
+                title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
                 message_en=f"Your registration is confirmed. The event is scheduled to begin at {event.start_time if hasattr(event, 'start_time') and event.start_time else 'the designated time'} on {event.start_date.strftime('%A, %B %d, %Y') if event.start_date else 'the scheduled date'}. Please arrive 15 minutes early. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {event.start_time if hasattr(event, 'start_time') and event.start_time else 'الوقت المحدد'} في {event.start_date.strftime('%d/%m/%Y') if event.start_date else 'التاريخ المحدد'}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
