@@ -1,0 +1,27 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear Admin,</p>
+<p>A new sponsor has been added to the Fursa platform.</p>
+
+<div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+    <h3 style="margin-top: 0;">Sponsor Details:</h3>
+
+    <p><strong>Organization Name:</strong> {{ sponsor.name_en }}</p>
+
+    {% if sponsor.email %}
+    <p><strong>Email:</strong> {{ sponsor.email }}</p>
+    {% endif %}
+
+    {% if sponsor.phone_number %}
+    <p><strong>Phone:</strong> {{ sponsor.phone_number }}</p>
+    {% endif %}
+
+    {% if sponsor.sponsor_type_name %}
+    <p><strong>Sponsor Type:</strong> {{ sponsor.sponsor_type_name }}</p>
+    {% endif %}
+</div>
+
+<p>Please review the new sponsor information in the admin panel.</p>
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

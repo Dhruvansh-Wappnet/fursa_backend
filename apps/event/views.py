@@ -1804,7 +1804,8 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
         serializer.save(user=request.user)
         return CustomResponse(
             data=serializer.data,
-            message="Feedback submitted successfully.",
+            message_en="Feedback submitted successfully.",
+            message_ar="تم إرسال التغذية الرجعية بنجاح.",
             status_code=status.HTTP_201_CREATED,
         )
 
@@ -1825,7 +1826,8 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Feedback retrieved successfully.",
+            message_en="Feedback retrieved successfully.",
+            message_ar="تم استرداد التغذية الرجعية بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 
@@ -1864,7 +1866,8 @@ class EventFeedbackLikeViewSet(viewsets.ModelViewSet):
                     "like": self.get_serializer(existing_like).data,
                     "total_likes": total_likes,
                 },
-                message="Feedback like status toggled successfully.",
+                message_en="Feedback like status toggled successfully.",
+                message_ar="تم تعديل حالة الإعجاب بالتغذية بنجاح.",
                 status_code=status.HTTP_200_OK,
             )
 
@@ -1880,7 +1883,8 @@ class EventFeedbackLikeViewSet(viewsets.ModelViewSet):
                 "like": serializer.data,
                 "total_likes": total_likes,
             },
-            message="Feedback liked successfully.",
+            message_en="Feedback liked successfully.",
+            message_ar="تم إعجاب التغذية بنجاح.",
             status_code=status.HTTP_201_CREATED,
         )
 
@@ -1894,7 +1898,8 @@ class EventFeedbackLikeViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(
             data=serializer.data,
-            message="Feedback likes retrieved successfully.",
+            message_en="Feedback likes retrieved successfully.",
+            message_ar="تم استرداد الإعجابات بالتغذية بنجاح.",
             status_code=status.HTTP_200_OK,
         )
 

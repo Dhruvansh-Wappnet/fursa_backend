@@ -19,6 +19,13 @@ class SponsorAdmin(admin.ModelAdmin):
         "why_interested",
         "resources_expected",
     )
+    readonly_fields = ("created_at", "updated_at")
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        form.base_fields["_sponsor_type"].required = True
+        form.base_fields["_type_of_support"].required = True
+        return form
 
     def action_buttons(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
@@ -102,7 +109,10 @@ class SponsorAdmin(admin.ModelAdmin):
         return JsonResponse({"error": "Invalid request method."}, status=405)
 
     class Media:
-        js = ("admin/js/approve_reject_opportunity.js",)
+        js = (
+            "admin/js/approve_reject_opportunity.js",
+            "admin/js/sponsor_filter.js",
+        )
 
 
 admin.site.register(Sponsor, SponsorAdmin)
