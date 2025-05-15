@@ -44,14 +44,16 @@ class UserNotificationListView(generics.ListAPIView):
             openapi.Parameter(
                 name="page",
                 in_=openapi.IN_QUERY,
-                description="Page number for pagination",
+                description="Page number for pagination (optional)",
                 type=openapi.TYPE_INTEGER,
+                required=False,
             ),
             openapi.Parameter(
                 name="limit",
                 in_=openapi.IN_QUERY,
-                description="Number of notifications per page",
+                description="Number of notifications per page (optional)",
                 type=openapi.TYPE_INTEGER,
+                required=False,
             ),
         ],
     )
@@ -65,12 +67,26 @@ class UserNotificationListView(generics.ListAPIView):
             user=request.user, is_read=False, is_deleted=False
         ).count()
 
-        page = self.paginate_queryset(queryset)
+        # Check if pagination parameters are provided
+        page_param = self.request.query_params.get("page", None)
+        limit_param = self.request.query_params.get("limit", None)
 
-        if page is not None:
-            data = self.get_serializer(page, many=True).data
-            response = self.get_paginated_response(data)
+        if page_param is not None or limit_param is not None:
+            # Apply pagination if either page or limit is provided
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                data = self.get_serializer(page, many=True).data
+                response = self.get_paginated_response(data)
+            else:
+                data = self.get_serializer(queryset, many=True).data
+                response = CustomResponse(
+                    data=data,
+                    message_en="Data retrieved successfully",
+                    message_ar="تم استرجاع البيانات بنجاح",
+                    status_code=200,
+                )
         else:
+            # Return all results without pagination
             data = self.get_serializer(queryset, many=True).data
             response = CustomResponse(
                 data=data,

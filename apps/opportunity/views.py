@@ -1201,10 +1201,10 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
-                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
-                message_en=f"Your registration is confirmed. The event is scheduled to begin at {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'the designated time'} on {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}.",
-                message_ar=f"تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {opportunity.start_time if hasattr(opportunity, 'start_time') and opportunity.start_time else 'الوقت المحدد'} في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}.",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
+                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
@@ -1573,8 +1573,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             # Create notifications for all successfully registered users
             if user_ids_for_notification:
                 create_notification_for_users(
-                    title_en=f"You've been registered for '{opportunity.title_en}' by the organizer",
-                    title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم",
+                    title_en=f"You've been registered for '{opportunity.title_en}' by the organizer on {timezone.now().strftime('%B %d, %Y')}",
+                    title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم في {timezone.now().strftime('%d/%m/%Y')}",
                     message_en=f"The organizer has registered you for '{opportunity.title_en}'. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
                     message_ar=f"قام المنظم بتسجيلك في '{opportunity.title_ar}'. تم جدولة الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. يرجى التحقق من بريدك الإلكتروني لمزيد من التفاصيل.",
                     user_ids=user_ids_for_notification,
@@ -2868,8 +2868,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
 
             # Create notification for the user
             create_notification_for_users(
-                title_en=f"You've successfully registered for '{opportunity.title_en}' on {opportunity.start_date.strftime('%B %d, %Y') if opportunity.start_date else 'the upcoming date'}",
-                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ القادم'}",
+                title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
+                title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
                 message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
