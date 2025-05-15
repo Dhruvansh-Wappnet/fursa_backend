@@ -294,6 +294,10 @@ class EventSerializer(serializers.ModelSerializer):
                 }
             )
 
+    def get_is_registered(self, obj):
+        # Check if the user is registered for the event
+        return obj.event_registrations.filter(user=obj.user.id).exists()
+
     def get_event_status(self, obj):
         from django.utils import timezone
 
@@ -883,6 +887,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
 class EventFeedbackSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
     total_likes = serializers.SerializerMethodField(read_only=True)  # Add total likes field
+    user_liked = serializers.SerializerMethodField(
+        read_only=True
+    )  # Check if user liked the feedback
 
     class Meta:
         model = EventFeedback
@@ -897,12 +904,18 @@ class EventFeedbackSerializer(serializers.ModelSerializer):
             "total_likes",  # Include total likes in the response
             "created_at",
             "updated_at",
+            "user_liked",  # Check if user liked the feedback
         ]
         read_only_fields = ["id", "user", "created_at", "updated_at"]
 
     def get_total_likes(self, obj):
         # Calculate total likes for the feedback
         return obj.event_likes.filter(is_liked=True).count()
+
+    def get_user_liked(self, obj):
+        # Check if the user liked the feedback
+        request = self.context["request"]
+        return obj.event_likes.filter(user=request.user, is_liked=True).exists()
 
     def validate(self, data):
         return data

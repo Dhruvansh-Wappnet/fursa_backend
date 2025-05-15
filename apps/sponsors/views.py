@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from django.template.loader import render_to_string
+from django.utils import timezone
+from django.utils.html import strip_tags
 from django.utils.timezone import now
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -9,9 +12,12 @@ from rest_framework.permissions import AllowAny
 from .models import Sponsor
 from .models import SponsorDocument
 from .serializers import SponsorSerializer
+from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
@@ -84,7 +90,10 @@ class SponsorViewSet(viewsets.ModelViewSet):
         """Create a new sponsor."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
+        sponsor = self.perform_create(serializer)
+
+        # Send notification to admin users
+        self.notify_admins_about_new_sponsor(sponsor)
 
         return CustomResponse(
             data=serializer.data,
@@ -92,6 +101,64 @@ class SponsorViewSet(viewsets.ModelViewSet):
             message_ar="تم إنشاء الراعي بنجاح",
             status_code=201,
         )
+
+    def perform_create(self, serializer):
+        """Save the sponsor and return the instance."""
+        return serializer.save()
+
+    def notify_admins_about_new_sponsor(self, sponsor):
+        """Send notification and email to all admin users about new sponsor."""
+        try:
+            # Prepare sponsor type name for the email template
+            sponsor_type_name = ""
+            if sponsor._sponsor_type:
+                sponsor_type_name = sponsor._sponsor_type.value_en
+
+            # Get all admin users
+            admin_users = User.objects.filter(is_staff=True, is_active=True)
+            admin_user_ids = list(admin_users.values_list("id", flat=True))
+
+            if not admin_user_ids:
+                return
+
+            # Prepare context for email template
+            context = {
+                "sponsor": {
+                    "name_en": sponsor.org_name,
+                    "email": sponsor.email,
+                    "phone_number": sponsor.phone_number,
+                    "sponsor_type_name": sponsor_type_name,
+                }
+            }
+
+            # Send email to admin users
+            subject = f"New Sponsor Added: {sponsor.org_name}"
+            html_message = render_to_string("sponsors/new_sponsor_notification.html", context)
+            plain_message = strip_tags(html_message)
+
+            # Get admin email addresses
+            admin_emails = [user.email for user in admin_users]
+            print("admin_emails", admin_emails)
+            # Send email using task
+            send_email_task.delay(
+                subject, plain_message, admin_emails, html_message=html_message
+            )
+
+            # Create notification for admin users
+            create_notification_for_users(
+                title_en=f"New Sponsor Added: {sponsor.org_name} on {timezone.now().strftime('%B %d, %Y')}",
+                title_ar=f"تمت إضافة راعي جديد: {sponsor.org_name} في {timezone.now().strftime('%d/%m/%Y')}",
+                message_en=f"A new sponsor '{sponsor.org_name}' has been added to the platform. The sponsor type is {sponsor_type_name if sponsor_type_name else 'not specified'}. Please review the sponsor information in the admin panel.",
+                message_ar=f"تمت إضافة راعي جديد '{sponsor.org_name}' إلى المنصة. نوع الراعي هو {sponsor_type_name if sponsor_type_name else 'غير محدد'}. يرجى مراجعة معلومات الراعي في لوحة الإدارة.",
+                user_ids=admin_user_ids,
+            )
+
+        except Exception as e:
+            # Log error but don't affect the response
+            import logging
+
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error sending admin notification for new sponsor: {str(e)}")
 
     def update(self, request, *args, **kwargs):
         """Update an existing sponsor."""

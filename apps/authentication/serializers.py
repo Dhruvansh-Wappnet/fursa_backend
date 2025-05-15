@@ -500,6 +500,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
     country_code = serializers.CharField(required=False)
     birth_year = serializers.IntegerField(required=False)
     nationality = serializers.CharField(required=False)
+    gender_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -518,6 +519,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "user_type",
             "password_length",
             "nationality",
+            "gender_display",
         ]
         extra_kwargs = {
             "password": {"read_only": True},
@@ -527,6 +529,20 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "country_code": {"required": False},
             "nationality": {"required": False},
         }
+
+    def get_gender_display(self, obj):
+        try:
+            volunteer_profile = obj.volunteer_profile
+            if volunteer_profile._gender:
+                return {
+                    "id": volunteer_profile._gender.id,
+                    "choice_type": volunteer_profile._gender.choice_type.name,
+                    "value_en": volunteer_profile._gender.value_en,
+                    "value_ar": volunteer_profile._gender.value_ar,
+                }
+            return None
+        except VolunteerProfile.DoesNotExist:
+            return None
 
     def get_full_name(self, obj):
         return obj.get_full_name()
