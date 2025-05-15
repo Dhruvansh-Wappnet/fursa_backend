@@ -121,7 +121,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
     def get_is_volunteer_team(self, obj):
         """Return True if the organization is a volunteer team."""
-        if obj._organizer_type.value_en == "Volunteering Team":
+        if obj._organizer_type and obj._organizer_type.value_en == "Volunteering Team":
             return True
         return False
 

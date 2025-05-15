@@ -14,6 +14,7 @@ from .models import PostImage
 from .models import Reply
 from .models import ReplyImage
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.serializers import CustomUserSerializer
 
 
 def normalize_arabic_text(text):
@@ -257,6 +258,7 @@ class PostSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
+    user = CustomUserSerializer(read_only=True)
     post_images = PostImageSerializer(many=True, read_only=True)
     replies = ReplySerializer(many=True, read_only=True)
     mentioned_users = serializers.ListField(

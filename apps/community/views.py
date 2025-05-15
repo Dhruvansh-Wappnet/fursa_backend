@@ -11,6 +11,8 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 
 from .models import Like
 from .models import Post
@@ -147,16 +149,32 @@ class PostViewSet(viewsets.ModelViewSet):
     pagination_class = CustomPagination
     queryset = Post.objects.filter(is_deleted=False)
 
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
     def get_queryset(self):
         queryset = self.queryset.prefetch_related(
             models.Prefetch(
                 "replies", queryset=Reply.objects.filter(is_deleted=False, parent__isnull=True)
             )
         )
+
+        # Basic filters from before
         title_en = self.request.query_params.get("title_en")
         title_ar = self.request.query_params.get("title_ar")
         start_date = self.request.query_params.get("start_date")
         end_date = self.request.query_params.get("end_date")
+
+        # New filters
+        user_filter = self.request.query_params.get("user")
+        proposing_idea = self.request.query_params.get("proposing_idea")
+        needs_support = self.request.query_params.get("needs_support")
+        is_funding_required = self.request.query_params.get("is_funding_required")
+        search = self.request.query_params.get("search")
+
+        # Apply existing filters
         if title_en:
             queryset = queryset.filter(title_en__icontains=title_en)
         if title_ar:
@@ -169,6 +187,42 @@ class PostViewSet(viewsets.ModelViewSet):
             end_date = parse_date(end_date)
             if end_date:
                 queryset = queryset.filter(created_at__date__lte=end_date)
+
+        # Apply user filter across multiple fields
+        if user_filter:
+            queryset = queryset.filter(
+                Q(user__username__icontains=user_filter)
+                | Q(user__first_name__icontains=user_filter)
+                | Q(user__last_name__icontains=user_filter)
+                |
+                # Also search for full name (first + last)
+                Q(user__first_name__icontains=user_filter.split()[0])
+                if " " in user_filter
+                else Q()
+            )
+
+        # Boolean filters - convert string to boolean
+        if proposing_idea:
+            proposing_idea_bool = proposing_idea.lower() == "true"
+            queryset = queryset.filter(proposing_idea=proposing_idea_bool)
+
+        if needs_support:
+            needs_support_bool = needs_support.lower() == "true"
+            queryset = queryset.filter(needs_support=needs_support_bool)
+
+        if is_funding_required:
+            is_funding_required_bool = is_funding_required.lower() == "true"
+            queryset = queryset.filter(is_funding_required=is_funding_required_bool)
+
+        # Text search - search in title and idea text
+        if search:
+            queryset = queryset.filter(
+                Q(title_en__icontains=search)
+                | Q(title_ar__icontains=search)
+                | Q(idea_text_en__icontains=search)
+                | Q(idea_text_ar__icontains=search)
+            )
+
         return queryset
 
     def perform_create(self, serializer):
@@ -281,6 +335,11 @@ class ReplyViewSet(viewsets.ModelViewSet):
     serializer_class = ReplySerializer
     pagination_class = CustomPagination
     queryset = Reply.objects.filter(parent__isnull=True, is_deleted=False)
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [AllowAny()]
+        return [IsAuthenticated()]
 
     def get_queryset(self):
         queryset = self.queryset
