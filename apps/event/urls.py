@@ -4,10 +4,12 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import AdminEventDeletionActionView
 from .views import EventFeedbackLikeViewSet
 from .views import EventFeedbackViewSet
 from .views import EventRegistrationViewSet
 from .views import EventViewSet
+from .views import RequestEventDeletionView
 from .views import UnregisterEventView
 
 router = DefaultRouter()
@@ -31,5 +33,15 @@ urlpatterns = [
         "events/<int:event_id>/unregister/",
         UnregisterEventView.as_view(),
         name="unregister-event",
+    ),
+    path(
+        "events/<int:event_id>/request-deletion/",
+        RequestEventDeletionView.as_view(),
+        name="request-event-deletion",
+    ),
+    path(
+        "admin/event-deletion-action/",
+        AdminEventDeletionActionView.as_view(),
+        name="admin-event-deletion-action",
     ),
 ]

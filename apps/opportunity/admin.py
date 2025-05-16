@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib import admin
 from django.http import JsonResponse
+from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import path
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.html import strip_tags
 from django.views.decorators.csrf import csrf_exempt
 
+from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
 from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_email_task  # Import the email task
@@ -16,21 +22,89 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
-    list_display = ("id", "title_en", "approval_status", "action_buttons")
+    list_display = (
+        "id",
+        "title_en",
+        "approval_status_display",
+        "approval_button",
+        "deletion_status_display",
+        "deletion_button",
+    )
     exclude = ("interests",)
+    list_filter = (
+        "opportunity_status",
+        "approval_status",
+        "deletion_status",
+        "is_deleted",
+        "created_at",
+        "created_by",
+    )
 
-    def action_buttons(self, obj):
+    actions = ["approve_deletion_requests", "reject_deletion_requests"]
+
+    def approval_actions(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
             approve_url = reverse("admin:approve_volunteer_opportunity", args=[obj.id])
             reject_url = reverse("admin:reject_volunteer_opportunity", args=[obj.id])
             return format_html(
-                '<button type="button" class="verify" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                '{}&nbsp;&nbsp;&nbsp;<button type="button" class="verify button" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                obj.approval_status.capitalize(),
                 approve_url,
                 reject_url,
             )
-        return format_html("<strong>{}</strong>", obj.approval_status.capitalize())
+        return format_html("{}", obj.approval_status.capitalize())
 
-    action_buttons.short_description = "Actions"
+    approval_actions.short_description = "Approval Status"
+
+    def deletion_actions(self, obj):
+        if obj.deletion_status == DeletionStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_volunteer_deletion", args=[obj.id])
+            reject_url = reverse("admin:reject_volunteer_deletion", args=[obj.id])
+            return format_html(
+                '{}&nbsp;&nbsp;&nbsp;<button type="button" class="review-deletion button" data-approve-url="{}" data-reject-url="{}">Review Deletion</button>',
+                obj.deletion_status.capitalize(),
+                approve_url,
+                reject_url,
+            )
+        return format_html("{}", obj.deletion_status.capitalize())
+
+    deletion_actions.short_description = "Deletion Status"
+
+    def approval_status_display(self, obj):
+        return obj.approval_status.capitalize()
+
+    approval_status_display.short_description = "Approval Status"
+
+    def deletion_status_display(self, obj):
+        return obj.deletion_status.capitalize()
+
+    deletion_status_display.short_description = "Deletion Status"
+
+    def approval_button(self, obj):
+        if obj.approval_status == OrganizationStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_volunteer_opportunity", args=[obj.id])
+            reject_url = reverse("admin:reject_volunteer_opportunity", args=[obj.id])
+            return format_html(
+                '<button type="button" class="verify button" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
+
+    approval_button.short_description = "Approval Action"
+
+    def deletion_button(self, obj):
+        if obj.deletion_status == DeletionStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_volunteer_deletion", args=[obj.id])
+            reject_url = reverse("admin:reject_volunteer_deletion", args=[obj.id])
+            return format_html(
+                '<button type="button" class="review-deletion button" data-approve-url="{}" data-reject-url="{}">Review Deletion</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
+
+    deletion_button.short_description = "Deletion Action"
 
     def get_urls(self):
         urls = super().get_urls()
@@ -44,6 +118,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 "reject/<int:opportunity_id>/",
                 self.admin_site.admin_view(self.reject_opportunity),
                 name="reject_volunteer_opportunity",
+            ),
+            path(
+                "approve-deletion/<int:opportunity_id>/",
+                self.admin_site.admin_view(self.approve_deletion),
+                name="approve_volunteer_deletion",
+            ),
+            path(
+                "reject-deletion/<int:opportunity_id>/",
+                self.admin_site.admin_view(self.reject_deletion),
+                name="reject_volunteer_deletion",
             ),
         ]
         return custom_urls + urls
@@ -133,26 +217,414 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
         return JsonResponse({"error": "Invalid request method."}, status=405)
 
+    def approve_deletion(self, request, opportunity_id):
+        """Approve opportunity deletion request"""
+        opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+        opportunity.deletion_status = DeletionStatusChoices.APPROVED
+        opportunity.is_deleted = True
+        opportunity.save()
+
+        # Send notification to the creator
+        title_en = "Opportunity Deletion Request Approved"
+        title_ar = "تمت الموافقة على طلب حذف الفرصة"
+        message_en = (
+            f"Your request to delete opportunity '{opportunity.title_en}' has been approved."
+        )
+        message_ar = f"تمت الموافقة على طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+        create_notification_for_users(
+            title_en=title_en,
+            title_ar=title_ar,
+            message_en=message_en,
+            message_ar=message_ar,
+            user_ids=[opportunity.created_by.id],
+        )
+
+        # Send email notification to the creator
+        now = timezone.now()
+        # Get deletion request date (approximation)
+        request_date = now - timedelta(days=1)
+
+        html_message = render_to_string(
+            "emails/opportunity_deletion_approved.html",
+            {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                "request_date": request_date,
+                "approval_date": now,
+            },
+        )
+        plain_message = strip_tags(html_message)
+        send_email_task.delay(
+            title_en,
+            plain_message,
+            [opportunity.created_by.email],
+            html_message=html_message,
+        )
+
+        # Get all registered users for this opportunity via registrations
+        registrations = opportunity.registrations.filter(is_deleted=False)
+        if registrations.exists():
+            # Extract user IDs from registrations
+            registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+            # Create notification for registered users
+            reg_title_en = "Opportunity Deleted"
+            reg_title_ar = "تم حذف الفرصة"
+            reg_message_en = f"The opportunity '{opportunity.title_en}' you registered for has been deleted by the organizer."
+            reg_message_ar = (
+                f"تم حذف الفرصة '{opportunity.title_ar}' التي سجلت فيها من قبل المنظم."
+            )
+
+            create_notification_for_users(
+                title_en=reg_title_en,
+                title_ar=reg_title_ar,
+                message_en=reg_message_en,
+                message_ar=reg_message_ar,
+                user_ids=registered_user_ids,
+            )
+
+            # Send emails to registered users
+            from django.contrib.auth import get_user_model
+
+            User = get_user_model()
+            registered_users = User.objects.filter(id__in=registered_user_ids)
+
+            html_message_reg = render_to_string(
+                "emails/opportunity_deleted_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "deletion_date": now,
+                },
+            )
+            plain_message_reg = strip_tags(html_message_reg)
+
+            for user in registered_users:
+                send_email_task.delay(
+                    reg_title_en,
+                    plain_message_reg,
+                    [user.email],
+                    html_message=html_message_reg,
+                )
+
+        return JsonResponse(
+            {"success": True, "message": "Deletion request approved successfully."}
+        )
+
+    @csrf_exempt
+    def reject_deletion(self, request, opportunity_id):
+        """Reject opportunity deletion request"""
+        if request.method == "POST":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
+
+            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+            opportunity.deletion_status = DeletionStatusChoices.REJECTED
+            opportunity.deletion_rejected_reason = rejection_reason
+            opportunity.save()
+
+            # Send notification to the user
+            title_en = "Opportunity Deletion Request Rejected"
+            title_ar = "تم رفض طلب حذف الفرصة"
+            message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been rejected."
+            message_ar = f"تم رفض طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+            if rejection_reason:
+                message_en += f" Reason: {rejection_reason}"
+                message_ar += f" السبب: {rejection_reason}"
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[opportunity.created_by.id],
+            )
+
+            # Send email notification to the user
+            now = timezone.now()
+            # Get deletion request date (approximation)
+            request_date = now - timedelta(days=1)
+
+            html_message = render_to_string(
+                "emails/opportunity_deletion_rejected.html",
+                {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "rejection_date": now,
+                    "rejection_reason": rejection_reason,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                title_en,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            return JsonResponse(
+                {"success": True, "message": "Deletion request rejected successfully."}
+            )
+
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    def approve_deletion_requests(self, request, queryset):
+        updated = 0
+        for opportunity in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+            opportunity.deletion_status = DeletionStatusChoices.APPROVED
+            opportunity.is_deleted = True
+            opportunity.save()
+            updated += 1
+
+            # Send notification to the creator
+            title_en = "Opportunity Deletion Request Approved"
+            title_ar = "تمت الموافقة على طلب حذف الفرصة"
+            message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been approved."
+            message_ar = f"تمت الموافقة على طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[opportunity.created_by.id],
+            )
+
+            # Send email notification to the creator
+            now = timezone.now()
+            # Get deletion request date (approximation)
+            request_date = now - timedelta(days=1)
+
+            html_message = render_to_string(
+                "emails/opportunity_deletion_approved.html",
+                {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "approval_date": now,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                title_en,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Get all registered users for this opportunity via registrations
+            registrations = opportunity.registrations.filter(is_deleted=False)
+            if registrations.exists():
+                # Extract user IDs from registrations
+                registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+                # Create notification for registered users
+                reg_title_en = "Opportunity Deleted"
+                reg_title_ar = "تم حذف الفرصة"
+                reg_message_en = f"The opportunity '{opportunity.title_en}' you registered for has been deleted by the organizer."
+                reg_message_ar = (
+                    f"تم حذف الفرصة '{opportunity.title_ar}' التي سجلت فيها من قبل المنظم."
+                )
+
+                create_notification_for_users(
+                    title_en=reg_title_en,
+                    title_ar=reg_title_ar,
+                    message_en=reg_message_en,
+                    message_ar=reg_message_ar,
+                    user_ids=registered_user_ids,
+                )
+
+                # Send emails to registered users
+                from django.contrib.auth import get_user_model
+
+                User = get_user_model()
+                registered_users = User.objects.filter(id__in=registered_user_ids)
+
+                html_message_reg = render_to_string(
+                    "emails/opportunity_deleted_notification.html",
+                    {
+                        "opportunity": opportunity,
+                        "deletion_date": now,
+                    },
+                )
+                plain_message_reg = strip_tags(html_message_reg)
+
+                for user in registered_users:
+                    send_email_task.delay(
+                        reg_title_en,
+                        plain_message_reg,
+                        [user.email],
+                        html_message=html_message_reg,
+                    )
+
+        self.message_user(
+            request,
+            f"{updated} deletion request(s) successfully approved and opportunities deleted.",
+        )
+
+    approve_deletion_requests.short_description = "Approve selected deletion requests"
+
+    def reject_deletion_requests(self, request, queryset):
+        if request.POST.get("rejection_reason"):
+            rejection_reason = request.POST.get("rejection_reason")
+            updated = 0
+            for opportunity in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+                opportunity.deletion_status = DeletionStatusChoices.REJECTED
+                opportunity.deletion_rejected_reason = rejection_reason
+                opportunity.save()
+                updated += 1
+
+                # Send notification to the user
+                title_en = "Opportunity Deletion Request Rejected"
+                title_ar = "تم رفض طلب حذف الفرصة"
+                message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been rejected."
+                message_ar = f"تم رفض طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+                if rejection_reason:
+                    message_en += f" Reason: {rejection_reason}"
+                    message_ar += f" السبب: {rejection_reason}"
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[opportunity.created_by.id],
+                )
+
+                # Send email notification to the user
+                now = timezone.now()
+                # Get deletion request date (approximation)
+                request_date = now - timedelta(days=1)
+
+                html_message = render_to_string(
+                    "emails/opportunity_deletion_rejected.html",
+                    {
+                        "user": opportunity.created_by,
+                        "opportunity": opportunity,
+                        "request_date": request_date,
+                        "rejection_date": now,
+                        "rejection_reason": rejection_reason,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [opportunity.created_by.email],
+                    html_message=html_message,
+                )
+
+            self.message_user(request, f"{updated} deletion request(s) successfully rejected.")
+            return
+        else:
+            # Display a form to enter rejection reason
+            context = {
+                "title": "Enter Rejection Reason",
+                "queryset": queryset,
+                "opts": self.model._meta,
+                "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+                "media": self.media,
+            }
+            return render(
+                request,
+                "admin/opportunity/rejection_reason_form.html",
+                context,
+            )
+
+    reject_deletion_requests.short_description = "Reject selected deletion requests"
+
     class Media:
-        js = ("admin/js/approve_reject_opportunity.js",)
+        js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
 
 class LearnServeOpportunityAdmin(admin.ModelAdmin):
-    list_display = ("id", "title_en", "approval_status", "action_buttons")
+    list_display = (
+        "id",
+        "title_en",
+        "approval_status_display",
+        "approval_button",
+        "deletion_status_display",
+        "deletion_button",
+    )
     exclude = ("interests",)
+    list_filter = (
+        "opportunity_status",
+        "approval_status",
+        "deletion_status",
+        "is_deleted",
+        "created_at",
+        "created_by",
+    )
 
-    def action_buttons(self, obj):
+    actions = ["approve_deletion_requests", "reject_deletion_requests"]
+
+    def approval_actions(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
             approve_url = reverse("admin:approve_learn_serve_opportunity", args=[obj.id])
             reject_url = reverse("admin:reject_learn_serve_opportunity", args=[obj.id])
             return format_html(
-                '<button type="button" class="verify" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                '{}&nbsp;&nbsp;&nbsp;<button type="button" class="verify button" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                obj.approval_status.capitalize(),
                 approve_url,
                 reject_url,
             )
-        return format_html("<strong>{}</strong>", obj.approval_status.capitalize())
+        return format_html("{}", obj.approval_status.capitalize())
 
-    action_buttons.short_description = "Actions"
+    approval_actions.short_description = "Approval Status"
+
+    def deletion_actions(self, obj):
+        if obj.deletion_status == DeletionStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_learn_serve_deletion", args=[obj.id])
+            reject_url = reverse("admin:reject_learn_serve_deletion", args=[obj.id])
+            return format_html(
+                '{}&nbsp;&nbsp;&nbsp;<button type="button" class="review-deletion button" data-approve-url="{}" data-reject-url="{}">Review Deletion</button>',
+                obj.deletion_status.capitalize(),
+                approve_url,
+                reject_url,
+            )
+        return format_html("{}", obj.deletion_status.capitalize())
+
+    deletion_actions.short_description = "Deletion Status"
+
+    def approval_status_display(self, obj):
+        return obj.approval_status.capitalize()
+
+    approval_status_display.short_description = "Approval Status"
+
+    def deletion_status_display(self, obj):
+        return obj.deletion_status.capitalize()
+
+    deletion_status_display.short_description = "Deletion Status"
+
+    def approval_button(self, obj):
+        if obj.approval_status == OrganizationStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_learn_serve_opportunity", args=[obj.id])
+            reject_url = reverse("admin:reject_learn_serve_opportunity", args=[obj.id])
+            return format_html(
+                '<button type="button" class="verify button" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
+
+    approval_button.short_description = "Approval Action"
+
+    def deletion_button(self, obj):
+        if obj.deletion_status == DeletionStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_learn_serve_deletion", args=[obj.id])
+            reject_url = reverse("admin:reject_learn_serve_deletion", args=[obj.id])
+            return format_html(
+                '<button type="button" class="review-deletion button" data-approve-url="{}" data-reject-url="{}">Review Deletion</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
+
+    deletion_button.short_description = "Deletion Action"
 
     def get_urls(self):
         urls = super().get_urls()
@@ -166,6 +638,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 "reject/<int:opportunity_id>/",
                 self.admin_site.admin_view(self.reject_opportunity),
                 name="reject_learn_serve_opportunity",
+            ),
+            path(
+                "approve-deletion/<int:opportunity_id>/",
+                self.admin_site.admin_view(self.approve_deletion),
+                name="approve_learn_serve_deletion",
+            ),
+            path(
+                "reject-deletion/<int:opportunity_id>/",
+                self.admin_site.admin_view(self.reject_deletion),
+                name="reject_learn_serve_deletion",
             ),
         ]
         return custom_urls + urls
@@ -249,8 +731,328 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
 
         return JsonResponse({"error": "Invalid request"}, status=400)
 
+    def approve_deletion(self, request, opportunity_id):
+        """Approve opportunity deletion request"""
+        opportunity = LearnServeOpportunity.objects.get(id=opportunity_id)
+        opportunity.deletion_status = DeletionStatusChoices.APPROVED
+        opportunity.is_deleted = True
+        opportunity.save()
+
+        # Send notification to the creator
+        title_en = "Opportunity Deletion Request Approved"
+        title_ar = "تمت الموافقة على طلب حذف الفرصة"
+        message_en = (
+            f"Your request to delete opportunity '{opportunity.title_en}' has been approved."
+        )
+        message_ar = f"تمت الموافقة على طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+        create_notification_for_users(
+            title_en=title_en,
+            title_ar=title_ar,
+            message_en=message_en,
+            message_ar=message_ar,
+            user_ids=[opportunity.created_by.id],
+        )
+
+        # Send email notification to the creator
+        now = timezone.now()
+        # Get deletion request date (approximation)
+        request_date = now - timedelta(days=1)
+
+        html_message = render_to_string(
+            "emails/opportunity_deletion_approved.html",
+            {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                "request_date": request_date,
+                "approval_date": now,
+            },
+        )
+        plain_message = strip_tags(html_message)
+        send_email_task.delay(
+            title_en,
+            plain_message,
+            [opportunity.created_by.email],
+            html_message=html_message,
+        )
+
+        # Get all registered users for this opportunity via registrations
+        registrations = opportunity.learn_serve_registrations.filter(is_deleted=False)
+        if registrations.exists():
+            # Extract user IDs from registrations
+            registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+            # Create notification for registered users
+            reg_title_en = "Opportunity Deleted"
+            reg_title_ar = "تم حذف الفرصة"
+            reg_message_en = f"The opportunity '{opportunity.title_en}' you registered for has been deleted by the organizer."
+            reg_message_ar = (
+                f"تم حذف الفرصة '{opportunity.title_ar}' التي سجلت فيها من قبل المنظم."
+            )
+
+            create_notification_for_users(
+                title_en=reg_title_en,
+                title_ar=reg_title_ar,
+                message_en=reg_message_en,
+                message_ar=reg_message_ar,
+                user_ids=registered_user_ids,
+            )
+
+            # Send emails to registered users
+            from django.contrib.auth import get_user_model
+
+            User = get_user_model()
+            registered_users = User.objects.filter(id__in=registered_user_ids)
+
+            html_message_reg = render_to_string(
+                "emails/opportunity_deleted_notification.html",
+                {
+                    "opportunity": opportunity,
+                    "deletion_date": now,
+                },
+            )
+            plain_message_reg = strip_tags(html_message_reg)
+
+            for user in registered_users:
+                send_email_task.delay(
+                    reg_title_en,
+                    plain_message_reg,
+                    [user.email],
+                    html_message=html_message_reg,
+                )
+
+        return JsonResponse(
+            {"success": True, "message": "Deletion request approved successfully."}
+        )
+
+    @csrf_exempt
+    def reject_deletion(self, request, opportunity_id):
+        """Reject opportunity deletion request"""
+        if request.method == "POST":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
+
+            opportunity = LearnServeOpportunity.objects.get(id=opportunity_id)
+            opportunity.deletion_status = DeletionStatusChoices.REJECTED
+            opportunity.deletion_rejected_reason = rejection_reason
+            opportunity.save()
+
+            # Send notification to the user
+            title_en = "Opportunity Deletion Request Rejected"
+            title_ar = "تم رفض طلب حذف الفرصة"
+            message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been rejected."
+            message_ar = f"تم رفض طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+            if rejection_reason:
+                message_en += f" Reason: {rejection_reason}"
+                message_ar += f" السبب: {rejection_reason}"
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[opportunity.created_by.id],
+            )
+
+            # Send email notification to the user
+            now = timezone.now()
+            # Get deletion request date (approximation)
+            request_date = now - timedelta(days=1)
+
+            html_message = render_to_string(
+                "emails/opportunity_deletion_rejected.html",
+                {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "rejection_date": now,
+                    "rejection_reason": rejection_reason,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                title_en,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            return JsonResponse(
+                {"success": True, "message": "Deletion request rejected successfully."}
+            )
+
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    def approve_deletion_requests(self, request, queryset):
+        updated = 0
+        for opportunity in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+            opportunity.deletion_status = DeletionStatusChoices.APPROVED
+            opportunity.is_deleted = True
+            opportunity.save()
+            updated += 1
+
+            # Send notification to the creator
+            title_en = "Opportunity Deletion Request Approved"
+            title_ar = "تمت الموافقة على طلب حذف الفرصة"
+            message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been approved."
+            message_ar = f"تمت الموافقة على طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[opportunity.created_by.id],
+            )
+
+            # Send email notification to the creator
+            now = timezone.now()
+            # Get deletion request date (approximation)
+            request_date = now - timedelta(days=1)
+
+            html_message = render_to_string(
+                "emails/opportunity_deletion_approved.html",
+                {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "approval_date": now,
+                },
+            )
+            plain_message = strip_tags(html_message)
+            send_email_task.delay(
+                title_en,
+                plain_message,
+                [opportunity.created_by.email],
+                html_message=html_message,
+            )
+
+            # Get all registered users for this opportunity via registrations
+            registrations = opportunity.learn_serve_registrations.filter(is_deleted=False)
+            if registrations.exists():
+                # Extract user IDs from registrations
+                registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+                # Create notification for registered users
+                reg_title_en = "Opportunity Deleted"
+                reg_title_ar = "تم حذف الفرصة"
+                reg_message_en = f"The opportunity '{opportunity.title_en}' you registered for has been deleted by the organizer."
+                reg_message_ar = (
+                    f"تم حذف الفرصة '{opportunity.title_ar}' التي سجلت فيها من قبل المنظم."
+                )
+
+                create_notification_for_users(
+                    title_en=reg_title_en,
+                    title_ar=reg_title_ar,
+                    message_en=reg_message_en,
+                    message_ar=reg_message_ar,
+                    user_ids=registered_user_ids,
+                )
+
+                # Send emails to registered users
+                from django.contrib.auth import get_user_model
+
+                User = get_user_model()
+                registered_users = User.objects.filter(id__in=registered_user_ids)
+
+                html_message_reg = render_to_string(
+                    "emails/opportunity_deleted_notification.html",
+                    {
+                        "opportunity": opportunity,
+                        "deletion_date": now,
+                    },
+                )
+                plain_message_reg = strip_tags(html_message_reg)
+
+                for user in registered_users:
+                    send_email_task.delay(
+                        reg_title_en,
+                        plain_message_reg,
+                        [user.email],
+                        html_message=html_message_reg,
+                    )
+
+        self.message_user(
+            request,
+            f"{updated} deletion request(s) successfully approved and opportunities deleted.",
+        )
+
+    approve_deletion_requests.short_description = "Approve selected deletion requests"
+
+    def reject_deletion_requests(self, request, queryset):
+        if request.POST.get("rejection_reason"):
+            rejection_reason = request.POST.get("rejection_reason")
+            updated = 0
+            for opportunity in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+                opportunity.deletion_status = DeletionStatusChoices.REJECTED
+                opportunity.deletion_rejected_reason = rejection_reason
+                opportunity.save()
+                updated += 1
+
+                # Send notification to the user
+                title_en = "Opportunity Deletion Request Rejected"
+                title_ar = "تم رفض طلب حذف الفرصة"
+                message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been rejected."
+                message_ar = f"تم رفض طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+                if rejection_reason:
+                    message_en += f" Reason: {rejection_reason}"
+                    message_ar += f" السبب: {rejection_reason}"
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[opportunity.created_by.id],
+                )
+
+                # Send email notification to the user
+                now = timezone.now()
+                # Get deletion request date (approximation)
+                request_date = now - timedelta(days=1)
+
+                html_message = render_to_string(
+                    "emails/opportunity_deletion_rejected.html",
+                    {
+                        "user": opportunity.created_by,
+                        "opportunity": opportunity,
+                        "request_date": request_date,
+                        "rejection_date": now,
+                        "rejection_reason": rejection_reason,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [opportunity.created_by.email],
+                    html_message=html_message,
+                )
+
+            self.message_user(request, f"{updated} deletion request(s) successfully rejected.")
+            return
+        else:
+            # Display a form to enter rejection reason
+            context = {
+                "title": "Enter Rejection Reason",
+                "queryset": queryset,
+                "opts": self.model._meta,
+                "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+                "media": self.media,
+            }
+            return render(
+                request,
+                "admin/opportunity/rejection_reason_form.html",
+                context,
+            )
+
+    reject_deletion_requests.short_description = "Reject selected deletion requests"
+
     class Media:
-        js = ("admin/js/approve_reject_opportunity.js",)
+        js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
 
 # Register the custom admin classes

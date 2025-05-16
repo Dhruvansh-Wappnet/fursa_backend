@@ -203,7 +203,7 @@ def send_admin_notification(title_en, title_ar, message_en, message_ar):
     """
     try:
         # Get all admin users
-        admin_users = User.objects.filter(is_staff=True, is_active=True)
+        admin_users = User.objects.filter(is_superuser=True, is_active=True)
 
         if not admin_users.exists():
             return
@@ -218,18 +218,6 @@ def send_admin_notification(title_en, title_ar, message_en, message_ar):
             UserNotification(user=user, notification=notification) for user in admin_users
         ]
         UserNotification.objects.bulk_create(user_notifications)
-
-        # Send emails
-        for user in admin_users:
-            send_mail(
-                subject=title_en,
-                message=message_en,
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[user.email],
-                fail_silently=True,
-            )
-
-        logger.info(f"Admin notifications sent to {len(admin_users)} users")
 
     except Exception as e:
         logger.error(f"Error sending admin notifications: {str(e)}")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from io import BytesIO
 
 import openpyxl
@@ -23,6 +24,7 @@ from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAdminUser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
@@ -34,11 +36,14 @@ from .serializers import EventFeedbackLikeSerializer
 from .serializers import EventFeedbackSerializer
 from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
+from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.utils import create_notification_for_users
+from apps.notification.utils import send_admin_notification
+from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
 
 # for listing and retreiving event I want the condition of authentication to be optional
@@ -1753,35 +1758,36 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 errors={"error": {"en": str(e), "ar": str(e)}},
             )
 
-    def retrieve(self, request, *args, **kwargs):
-        """
-        Retrieve a single event registration.
-        """
-        try:
-            instance = self.get_object()
-            serializer = self.get_serializer(instance)
-            return CustomResponse(
-                data=serializer.data,
-                message_en="Registration retrieved successfully.",
-                message_ar="تم استرداد التسجيل بنجاح.",
-                status_code=status.HTTP_200_OK,
-            )
-        except ValidationError as e:
-            return CustomResponse(
-                data=None,
-                message_en="Validation error occurred.",
-                message_ar="حدث خطأ في التحقق.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-                errors=e.detail,
-            )
-        except Exception as e:
-            return CustomResponse(
-                data=None,
-                message_en="An unexpected error occurred.",
-                message_ar="حدث خطأ غير متوقع.",
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                errors={"error": {"en": str(e), "ar": str(e)}},
-            )
+
+def retrieve(self, request, *args, **kwargs):
+    """
+    Retrieve a single event registration.
+    """
+    try:
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return CustomResponse(
+            data=serializer.data,
+            message_en="Registration retrieved successfully.",
+            message_ar="تم استرداد التسجيل بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )
+    except ValidationError as e:
+        return CustomResponse(
+            data=None,
+            message_en="Validation error occurred.",
+            message_ar="حدث خطأ في التحقق.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            errors=e.detail,
+        )
+    except Exception as e:
+        return CustomResponse(
+            data=None,
+            message_en="An unexpected error occurred.",
+            message_ar="حدث خطأ غير متوقع.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            errors={"error": {"en": str(e), "ar": str(e)}},
+        )
 
 
 class EventFeedbackViewSet(viewsets.ModelViewSet):
@@ -1979,4 +1985,283 @@ class UnregisterEventView(APIView):
                 message_ar="حدث خطأ أثناء إلغاء التسجيل في الحدث.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+
+class RequestEventDeletionView(APIView):
+    """
+    API View to request deletion of an event.
+
+    Only the creator can request deletion and only up to one week before the due date.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, event_id):
+        reason = request.data.get("reason", "")
+
+        try:
+            # Get the event
+            event = get_object_or_404(
+                Event, id=event_id, created_by__user=request.user, is_deleted=False
+            )
+
+            # Check if the event already has a pending deletion request
+            if event.deletion_status == DeletionStatusChoices.PENDING:
+                return CustomResponse(
+                    message_en="A deletion request for this event is already pending.",
+                    message_ar="طلب حذف هذا الحدث قيد الانتظار بالفعل.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Check if the due date is set and is more than one week away
+            now = timezone.now()
+            if event.due_date and (event.due_date - now) < timedelta(days=7):
+                return CustomResponse(
+                    message_en="Events can only be deleted up to one week before the due date.",
+                    message_ar="يمكن حذف الأحداث فقط حتى أسبوع واحد قبل تاريخ الاستحقاق.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Update the event's deletion status to pending
+            event.deletion_status = DeletionStatusChoices.PENDING
+            event.save()
+
+            # Send notification to all admins
+            title_en = f"Event Deletion Request: {event.title_en}"
+            title_ar = f"طلب حذف الحدث: {event.title_ar}"
+            message_en = f"A deletion request has been submitted for event '{event.title_en}' by {request.user.get_full_name() or request.user.email}."
+            message_ar = f"تم تقديم طلب حذف للحدث '{event.title_ar}' بواسطة {request.user.get_full_name() or request.user.email}."
+
+            send_admin_notification(title_en, title_ar, message_en, message_ar)
+
+            # Send email notification to all admins
+            admin_users = User.objects.filter(is_staff=True, is_active=True)
+
+            for admin in admin_users:
+                html_message = render_to_string(
+                    "emails/event_deletion_request_admin.html",
+                    {
+                        "event": event,  # Event object
+                        "request_date": now,  # Current timestamp
+                        "reason": reason,  # Reason for deletion
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [admin.email],
+                    html_message=html_message,
+                )
+
+            return CustomResponse(
+                message_en="Deletion request submitted successfully. Pending admin approval.",
+                message_ar="تم تقديم طلب الحذف بنجاح. في انتظار موافقة المسؤول.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class AdminEventDeletionActionView(APIView):
+    """
+    API View for admins to approve or reject event deletion requests.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def post(self, request):
+        event_id = request.data.get("event_id")
+        action = request.data.get("action", "").lower()
+        rejection_reason = request.data.get("rejection_reason", "")
+
+        if not event_id:
+            return CustomResponse(
+                message_en="Event ID is required.",
+                message_ar="معرف الحدث مطلوب.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if action not in ["approve", "reject"]:
+            return CustomResponse(
+                message_en="Invalid action. Must be either 'approve' or 'reject'.",
+                message_ar="إجراء غير صالح. يجب أن يكون إما 'approve' أو 'reject'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Get the event
+            event = get_object_or_404(
+                Event,
+                id=event_id,
+                is_deleted=False,
+                deletion_status=DeletionStatusChoices.PENDING,
+            )
+
+            now = timezone.now()
+            user = event.created_by.user
+
+            if action == "approve":
+                # Get deletion request date (this is a placeholder, you might need to store this)
+                request_date = now - timedelta(days=1)  # Example, replace with actual logic
+
+                # Update the event's deletion status and perform soft delete
+                event.deletion_status = DeletionStatusChoices.APPROVED
+                event.is_deleted = True
+                event.save()
+
+                # Send notification to the user
+                title_en = "Event Deletion Request Approved"
+                title_ar = "تمت الموافقة على طلب حذف الحدث"
+                message_en = (
+                    f"Your request to delete event '{event.title_en}' has been approved."
+                )
+                message_ar = f"تمت الموافقة على طلبك لحذف الحدث '{event.title_ar}'."
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[user.id],
+                )
+
+                # Send email notification to the user
+                html_message = render_to_string(
+                    "emails/event_deletion_approved.html",
+                    {
+                        "user": user,
+                        "event": event,
+                        "request_date": request_date,
+                        "approval_date": now,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [user.email],
+                    html_message=html_message,
+                )
+
+                # Notify all registered users
+                registrations = event.event_registrations.filter(is_deleted=False)
+                if registrations.exists():
+                    registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+                    reg_title_en = "Event Deleted"
+                    reg_title_ar = "تم حذف الحدث"
+                    reg_message_en = f"The event '{event.title_en}' you registered for has been deleted by the organizer."
+                    reg_message_ar = (
+                        f"تم حذف الحدث '{event.title_ar}' الذي سجلت فيه من قبل المنظم."
+                    )
+
+                    create_notification_for_users(
+                        title_en=reg_title_en,
+                        title_ar=reg_title_ar,
+                        message_en=reg_message_en,
+                        message_ar=reg_message_ar,
+                        user_ids=registered_user_ids,
+                    )
+
+                    # Send emails to registered users
+                    html_message_reg = render_to_string(
+                        "emails/event_deleted_notification.html",
+                        {
+                            "event": event,
+                            "deletion_date": now,
+                        },
+                    )
+                    plain_message_reg = strip_tags(html_message_reg)
+
+                    for reg_user_id in registered_user_ids:
+                        try:
+                            reg_user = User.objects.get(id=reg_user_id)
+                            send_email_task.delay(
+                                reg_title_en,
+                                plain_message_reg,
+                                [reg_user.email],
+                                html_message=html_message_reg,
+                            )
+                        except User.DoesNotExist:
+                            continue
+
+                return CustomResponse(
+                    message_en="Event deletion request approved successfully.",
+                    message_ar="تمت الموافقة على طلب حذف الحدث بنجاح.",
+                    status_code=status.HTTP_200_OK,
+                )
+
+            elif action == "reject":
+                if not rejection_reason:
+                    return CustomResponse(
+                        message_en="Rejection reason is required.",
+                        message_ar="سبب الرفض مطلوب.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                # Update the event's deletion status
+                event.deletion_status = DeletionStatusChoices.REJECTED
+                event.deletion_rejected_reason = rejection_reason
+                event.save()
+
+                # Send notification to the user
+                title_en = "Event Deletion Request Rejected"
+                title_ar = "تم رفض طلب حذف الحدث"
+                message_en = f"Your request to delete event '{event.title_en}' has been rejected. Reason: {rejection_reason}"
+                message_ar = (
+                    f"تم رفض طلبك لحذف الحدث '{event.title_ar}'. السبب: {rejection_reason}"
+                )
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[user.id],
+                )
+
+                # Send email notification to the user
+                request_date = now - timedelta(days=1)  # Example, replace with actual logic
+                html_message = render_to_string(
+                    "emails/event_deletion_rejected.html",
+                    {
+                        "user": user,
+                        "event": event,
+                        "request_date": request_date,
+                        "rejection_date": now,
+                        "rejection_reason": rejection_reason,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [user.email],
+                    html_message=html_message,
+                )
+
+                return CustomResponse(
+                    message_en="Event deletion request rejected successfully.",
+                    message_ar="تم رفض طلب حذف الحدث بنجاح.",
+                    status_code=status.HTTP_200_OK,
+                )
+
+        except Event.DoesNotExist:
+            return CustomResponse(
+                message_en="Event not found or deletion is not pending.",
+                message_ar="الحدث غير موجود أو الحذف ليس قيد الانتظار.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

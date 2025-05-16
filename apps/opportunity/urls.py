@@ -4,6 +4,7 @@ from django.urls import include
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .views import AdminOpportunityDeletionActionView
 from .views import DeleteAllRolesView
 from .views import DeleteAllTimeSlotsView
 from .views import DeleteOpportunityImageView
@@ -17,6 +18,7 @@ from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
+from .views import RequestOpportunityDeletionView
 from .views import UnregisterLearnServeOpportunityView
 from .views import UnregisterVolunteerOpportunityView
 from .views import UpdateAttendanceView
@@ -141,5 +143,15 @@ urlpatterns = [
         "learn-serve-opportunities/<int:opportunity_id>/unregister/",
         UnregisterLearnServeOpportunityView.as_view(),
         name="unregister-learn-serve-opportunity",
+    ),
+    path(
+        "opportunities/<int:opportunity_id>/request-deletion/",
+        RequestOpportunityDeletionView.as_view(),
+        name="request-opportunity-deletion",
+    ),
+    path(
+        "admin/opportunity-deletion-action/",
+        AdminOpportunityDeletionActionView.as_view(),
+        name="admin-opportunity-deletion-action",
     ),
 ]

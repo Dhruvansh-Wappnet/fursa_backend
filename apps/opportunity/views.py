@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
+from datetime import timedelta
 from io import BytesIO
 
 import openpyxl
@@ -36,6 +37,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import AttendanceStatusChoices
+from .constants import DeletionStatusChoices
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
@@ -72,6 +74,7 @@ from apps.base.response import CustomResponse
 from apps.event.models import Event
 from apps.event.serializers import EventSerializer
 from apps.notification.utils import create_notification_for_users
+from apps.notification.utils import send_admin_notification
 from apps.volunteerprofile.models import VolunteerProfile
 
 
@@ -3793,3 +3796,260 @@ class UnregisterLearnServeOpportunityView(APIView):
     def post(self, request, opportunity_id):
         # Add post method to support both DELETE and POST
         return self.delete(request, opportunity_id)
+
+
+class RequestOpportunityDeletionView(APIView):
+    """
+    API View to request deletion of an opportunity.
+
+    Only the creator can request deletion and only up to one week before the due date.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, opportunity_id):
+        opportunity_type = request.data.get("type", "volunteer").lower()
+        reason = request.data.get("reason", "")
+
+        if opportunity_type not in ["volunteer", "learnserve"]:
+            return CustomResponse(
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Get the opportunity based on type
+            if opportunity_type == "volunteer":
+                opportunity = get_object_or_404(
+                    VolunteerOpportunity,
+                    id=opportunity_id,
+                    created_by=request.user,
+                    is_deleted=False,
+                )
+            else:
+                opportunity = get_object_or_404(
+                    LearnServeOpportunity,
+                    id=opportunity_id,
+                    created_by=request.user,
+                    is_deleted=False,
+                )
+
+            # Check if the opportunity already has a pending deletion request
+            if opportunity.deletion_status == DeletionStatusChoices.PENDING:
+                return CustomResponse(
+                    message_en="A deletion request for this opportunity is already pending.",
+                    message_ar="طلب حذف هذه الفرصة قيد الانتظار بالفعل.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Check if the due date is set and is more than one week away
+            now = timezone.now()
+            if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
+                return CustomResponse(
+                    message_en="Opportunities can only be deleted up to one week before the due date.",
+                    message_ar="يمكن حذف الفرص فقط حتى أسبوع واحد قبل تاريخ الاستحقاق.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Update the opportunity's deletion status to pending
+            opportunity.deletion_status = DeletionStatusChoices.PENDING
+            opportunity.save()
+
+            # Send notification to all admins
+            title_en = f"Opportunity Deletion Request: {opportunity.title_en}"
+            title_ar = f"طلب حذف الفرصة: {opportunity.title_ar}"
+            message_en = f"A deletion request has been submitted for opportunity '{opportunity.title_en}' by {request.user.get_full_name() or request.user.email}."
+            message_ar = f"تم تقديم طلب حذف للفرصة '{opportunity.title_ar}' بواسطة {request.user.get_full_name() or request.user.email}."
+
+            send_admin_notification(title_en, title_ar, message_en, message_ar)
+
+            # Send email notification to all admins
+            admin_users = User.objects.filter(is_superuser=True, is_active=True)
+            print("admin_users: ", admin_users)
+
+            for admin in admin_users:
+                html_message = render_to_string(
+                    "emails/opportunity_deletion_request_admin.html",
+                    {"opportunity": opportunity, "request_date": now, "reason": reason},
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [admin.email],
+                    html_message=html_message,
+                )
+
+            return CustomResponse(
+                message_en="Deletion request submitted successfully. Pending admin approval.",
+                message_ar="تم تقديم طلب الحذف بنجاح. في انتظار موافقة المسؤول.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class AdminOpportunityDeletionActionView(APIView):
+    """
+    API View for admins to approve or reject opportunity deletion requests.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        opportunity_id = request.data.get("opportunity_id")
+        opportunity_type = request.data.get("type", "volunteer").lower()
+        action = request.data.get("action", "").lower()
+        rejection_reason = request.data.get("rejection_reason", "")
+
+        if not opportunity_id:
+            return CustomResponse(
+                message_en="Opportunity ID is required.",
+                message_ar="معرف الفرصة مطلوب.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if opportunity_type not in ["volunteer", "learnserve"]:
+            return CustomResponse(
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if action not in ["approve", "reject"]:
+            return CustomResponse(
+                message_en="Invalid action. Must be either 'approve' or 'reject'.",
+                message_ar="إجراء غير صالح. يجب أن يكون إما 'approve' أو 'reject'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            # Get the opportunity based on type
+            if opportunity_type == "volunteer":
+                opportunity = get_object_or_404(
+                    VolunteerOpportunity,
+                    id=opportunity_id,
+                    is_deleted=False,
+                    deletion_status=DeletionStatusChoices.PENDING,
+                )
+            else:
+                opportunity = get_object_or_404(
+                    LearnServeOpportunity,
+                    id=opportunity_id,
+                    is_deleted=False,
+                    deletion_status=DeletionStatusChoices.PENDING,
+                )
+
+            now = timezone.now()
+            user = opportunity.created_by
+
+            if action == "approve":
+                # Get deletion request date (this is a placeholder, you might need to store this)
+                request_date = now - timedelta(days=1)  # Example, replace with actual logic
+
+                # Update the opportunity's deletion status and perform soft delete
+                opportunity.deletion_status = DeletionStatusChoices.APPROVED
+                opportunity.is_deleted = True
+                opportunity.save()
+
+                # Send notification to the user
+                title_en = "Opportunity Deletion Request Approved"
+                title_ar = "تمت الموافقة على طلب حذف الفرصة"
+                message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been approved."
+                message_ar = f"تمت الموافقة على طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[user.id],
+                )
+
+                # Send email notification to the user
+                html_message = render_to_string(
+                    "emails/opportunity_deletion_approved.html",
+                    {
+                        "user": user,
+                        "opportunity": opportunity,
+                        "request_date": request_date,
+                        "approval_date": now,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [user.email],
+                    html_message=html_message,
+                )
+
+                return CustomResponse(
+                    message_en="Opportunity deletion request approved successfully.",
+                    message_ar="تمت الموافقة على طلب حذف الفرصة بنجاح.",
+                    status_code=status.HTTP_200_OK,
+                )
+            else:  # reject
+                # Update the opportunity's deletion status to rejected
+                opportunity.deletion_status = DeletionStatusChoices.REJECTED
+                opportunity.deletion_rejected_reason = rejection_reason
+                opportunity.save()
+
+                # Get deletion request date (this is a placeholder, you might need to store this)
+                request_date = now - timedelta(days=1)  # Example, replace with actual logic
+
+                # Send notification to the user
+                title_en = "Opportunity Deletion Request Rejected"
+                title_ar = "تم رفض طلب حذف الفرصة"
+                message_en = f"Your request to delete opportunity '{opportunity.title_en}' has been rejected."
+                message_ar = f"تم رفض طلبك لحذف الفرصة '{opportunity.title_ar}'."
+
+                if rejection_reason:
+                    message_en += f" Reason: {rejection_reason}"
+                    message_ar += f" السبب: {rejection_reason}"
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[user.id],
+                )
+
+                # Send email notification to the user
+                html_message = render_to_string(
+                    "emails/opportunity_deletion_rejected.html",
+                    {
+                        "user": user,
+                        "opportunity": opportunity,
+                        "request_date": request_date,
+                        "rejection_date": now,
+                        "rejection_reason": rejection_reason,
+                    },
+                )
+                plain_message = strip_tags(html_message)
+                send_email_task.delay(
+                    title_en,
+                    plain_message,
+                    [user.email],
+                    html_message=html_message,
+                )
+
+                return CustomResponse(
+                    message_en="Opportunity deletion request rejected successfully.",
+                    message_ar="تم رفض طلب حذف الفرصة بنجاح.",
+                    status_code=status.HTTP_200_OK,
+                )
+
+        except Exception as e:
+            return CustomResponse(
+                message_en=f"An error occurred: {str(e)}",
+                message_ar=f"حدث خطأ: {str(e)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
