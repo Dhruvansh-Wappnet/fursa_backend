@@ -12,7 +12,6 @@ from .models import LearnServeOpportunityRegistration
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityRegistration
 from apps.authentication.tasks import send_email_task
-from apps.event.constants import EventStatusChoices
 from apps.event.models import Event
 from apps.event.models import EventRegistration
 from apps.notification.models import Notification
@@ -59,11 +58,11 @@ def update_opportunity_status():
     events = Event.objects.all()
     for event in events:
         if event.start_date > today:
-            new_status = EventStatusChoices.UPCOMING
+            new_status = OpportunityStatusChoices.UPCOMING
         elif event.start_date <= today <= event.end_date:
-            new_status = EventStatusChoices.INPROGRESS
+            new_status = OpportunityStatusChoices.INPROGRESS
         elif event.end_date < today:
-            new_status = EventStatusChoices.COMPLETED
+            new_status = OpportunityStatusChoices.COMPLETED
 
         # We need to save this to a field in the Event model
         # Check if event has event_status attribute, otherwise we need to implement this feature
