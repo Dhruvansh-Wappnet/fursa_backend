@@ -5,12 +5,14 @@ import os
 from django.conf import settings
 from django.db import models
 
+from .constants import DeletionStatusChoices
 from .constants import PaymentStatusChoices
 from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -45,6 +47,21 @@ class Event(BaseModel):
         default=OrganizationStatusChoices.PENDING,
     )
     rejected_reason = models.TextField(null=True, blank=True)
+
+    # Deletion fields
+    deletion_status = models.CharField(
+        max_length=20,
+        choices=DeletionStatusChoices.choices,
+        default=DeletionStatusChoices.NOT_REQUESTED,
+    )
+    deletion_rejected_reason = models.TextField(null=True, blank=True)
+
+    # Status field to track event lifecycle
+    event_status = models.CharField(
+        max_length=20,
+        choices=OpportunityStatusChoices.choices,
+        default=OpportunityStatusChoices.UPCOMING,
+    )
 
     from_age = models.PositiveIntegerField(null=True, blank=True)
     to_age = models.PositiveIntegerField(null=True, blank=True)

@@ -84,6 +84,7 @@ class UserSerializer(serializers.ModelSerializer):
             "latitude",
             "longitude",
             "nationality",
+            "manual_id",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -883,6 +884,7 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
             "experience_field",
             "social_media",
             "current_badge",
+            "manual_id",
         ]
 
     def get_full_name(self, obj):
@@ -965,6 +967,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "_interests",
             "interest_display",
             "organization_status",
+            "manual_id",
         ]
 
     def get_company_name(self, obj):

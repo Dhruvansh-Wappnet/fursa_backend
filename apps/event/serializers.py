@@ -119,6 +119,10 @@ class EventSerializer(serializers.ModelSerializer):
     approval_status = serializers.CharField(read_only=True)
     rejected_reason = serializers.CharField(read_only=True)
 
+    # Deletion fields
+    deletion_status = serializers.CharField(read_only=True)
+    deletion_rejected_reason = serializers.CharField(read_only=True)
+
     # User type and demographics
     user_type = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="user_type"),
@@ -156,9 +160,6 @@ class EventSerializer(serializers.ModelSerializer):
     is_registered = serializers.SerializerMethodField(read_only=True)
     is_saved_to_calendar = serializers.SerializerMethodField(read_only=True)
     is_creator = serializers.SerializerMethodField(read_only=True)
-    event_status = serializers.SerializerMethodField(read_only=True)
-
-    event_status = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -196,6 +197,8 @@ class EventSerializer(serializers.ModelSerializer):
             "event_type_display",
             "approval_status",
             "rejected_reason",
+            "deletion_status",
+            "deletion_rejected_reason",
             "user_type",
             "from_age",
             "to_age",
@@ -209,6 +212,8 @@ class EventSerializer(serializers.ModelSerializer):
             "updated_at",
             "approval_status",
             "rejected_reason",
+            "deletion_status",
+            "deletion_rejected_reason",
         ]
 
     def validate(self, data):
@@ -297,17 +302,6 @@ class EventSerializer(serializers.ModelSerializer):
     def get_is_registered(self, obj):
         # Check if the user is registered for the event
         return obj.event_registrations.filter(user=obj.user.id).exists()
-
-    def get_event_status(self, obj):
-        from django.utils import timezone
-
-        current_datetime = timezone.now().date()
-        if obj.start_date > current_datetime:
-            return "upcoming"
-        elif obj.start_date <= current_datetime <= obj.end_date:
-            return "inprogress"
-        else:
-            return "completed"
 
     def get_interest_display(self, obj):
         """Return the serialized interest details in response."""
@@ -599,7 +593,7 @@ class EventSerializer(serializers.ModelSerializer):
         # Check if the current user is the creator of the event
         return obj.created_by.user == request.user
 
-    def get_is_registered(self, obj):
+    def get_is_registered(self, obj):  # noqa
         request = self.context.get("request")
         if not request or not hasattr(request, "user") or request.user.is_anonymous:
             return False

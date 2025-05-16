@@ -1,0 +1,21 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear Admin,</p>
+
+<p>A user has requested to delete an opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Opportunity Title:</strong> {{ opportunity.title_en }}</p>
+    <p><strong>Created By:</strong> {{ opportunity.created_by.get_full_name }}</p>
+    <p><strong>Creator Email:</strong> {{ opportunity.created_by.email }}</p>
+    <p><strong>Due Date:</strong> {{ opportunity.due_date }}</p>
+    <p><strong>Request Date:</strong> {{ request_date }}</p>
+    <p style="margin-bottom: 0;"><strong>Request Reason:</strong> {{ reason|default:"No reason provided" }}</p>
+</div>
+
+<p>Please review this deletion request in the admin dashboard. The opportunity can only be deleted up to one week before
+    the due date.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

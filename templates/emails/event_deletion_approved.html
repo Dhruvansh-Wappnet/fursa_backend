@@ -1,0 +1,20 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>Your request to delete the following event has been approved:</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Event:</strong> {{ event.title_en }}</p>
+    <p><strong>Request Date:</strong> {{ request_date }}</p>
+    <p><strong>Approved on:</strong> {{ approval_date }}</p>
+</div>
+
+<p>The event has been removed from our platform and is no longer visible to users. All registered participants have been
+    notified about this change.</p>
+
+<p>Thank you for using our platform. If you have any questions, please contact our support team.</p>
+
+<p>Best regards,<br>The Fursa Team</p>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>Your request to delete the opportunity <strong>{{ opportunity.title_en }}</strong> has been rejected.</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Opportunity Title:</strong> {{ opportunity.title_en }}</p>
+    <p><strong>Request Date:</strong> {{ request_date }}</p>
+    <p><strong>Rejection Date:</strong> {{ rejection_date }}</p>
+    {% if rejection_reason %}
+    <p style="margin-bottom: 0;"><strong>Reason for Rejection:</strong> {{ rejection_reason }}</p>
+    {% endif %}
+</div>
+
+<p>If you have any questions or need further clarification, please contact our support team.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}
