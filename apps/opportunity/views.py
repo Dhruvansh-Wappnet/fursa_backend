@@ -196,10 +196,20 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             "is_future", "due_date"
         )  # Order by future first, then by due_date
 
-        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
-        if self.request.user.is_authenticated:
-            if self.request.user.nationality != NationalityChoices.KUWAITIS:
-                queryset = queryset.filter(is_kuwaitis=False).distinct()
+        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities also check thaat user is not the creator of the opportunity
+        # if self.request.user.is_authenticated and hasattr(self.request.user, "volunteer_profile"):
+        #         if self.request.user.nationality != NationalityChoices.KUWAITIS:
+        #             queryset = queryset.filter(is_kuwaitis=False).distinct()
+
+        if self.request.user.is_authenticated and (
+            self.request.user.nationality == NationalityChoices.KUWAITIS
+            or Q(created_by=self.request.user)
+        ):
+            # Kuwaiti volunteers and opportunity creators can see all opportunities
+            pass
+        else:
+            # Everyone else (non-Kuwaiti volunteers, organizations, public users) can only see non-Kuwaiti opportunities
+            queryset = queryset.filter(is_kuwaitis=False).distinct()
 
         return queryset
 
@@ -2873,6 +2883,7 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
         # Check for download flag
         download = self.request.query_params.get("download", "false").lower() == "true"
         opportunity_id = self.kwargs.get("opportunity_id")
+        all_data = self.request.query_params.get("all_data", "false").lower() == "true"
         # Get the filtered queryset
         queryset = self.filter_queryset(self.get_queryset())
 
@@ -2906,45 +2917,93 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                 worksheet = workbook.active
                 worksheet.title = "Volunteers"
 
-                # Define headers for learn_serve
-                headers = ["Volunteer Name", "Attendance"]
-                worksheet.append(headers)
+                if all_data:
+                    # Define headers for all data
+                    headers = ["Volunteer Name", "Contact Number", "Email"]
 
-                # Set column widths
-                column_widths = {"A": 20, "B": 15}
-                for col, width in column_widths.items():
-                    worksheet.column_dimensions[col].width = width
+                    worksheet.append(headers)
 
-                # Populate Excel with data from the filtered queryset
-                for registration in queryset:
-                    row = [
-                        registration.user.get_full_name() or registration.user.username,
-                        "Attended" if registration.is_attended else "Not Attended",
-                    ]
-                    worksheet.append(row)
+                    # Set column widths
+                    column_widths = {"A": 20, "B": 20, "C": 25}
+                    for col, width in column_widths.items():
+                        worksheet.column_dimensions[col].width = width
 
-                # Save to BytesIO buffer
-                buffer = BytesIO()
-                workbook.save(buffer)
-                buffer.seek(0)
+                    # Populate Excel with data from the filtered queryset
+                    for registration in queryset:
+                        row = [
+                            registration.user.get_full_name(),
+                            registration.user.country_code
+                            + " "
+                            + registration.user.phone_number
+                            if registration.user.country_code
+                            else "" + registration.user.phone_number,
+                            registration.user.email,
+                        ]
+                        worksheet.append(row)
 
-                # Updated lines start here
-                # Generate the filename
-                filename = "List of Registered Volunteers.xlsx"
-                # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                file_path = os.path.join(
-                    settings.STORAGE_PATH,
-                    "learn_serve_opportunity_sheets",
-                    str(opportunity_id),
-                    filename,
-                )
-                # Updated lines end here
+                    # Save to BytesIO buffer
+                    buffer = BytesIO()
+                    workbook.save(buffer)
+                    buffer.seek(0)
 
-                # Save to storage (e.g., S3/MinIO)
-                default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                download_url = default_storage.url(file_path)
+                    # Updated lines start here
+                    # Generate the filename
+                    filename = "List of Registered Volunteers.xlsx"
+                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
+                    file_path = os.path.join(
+                        settings.STORAGE_PATH,
+                        "learn_serve_opportunity_sheets",
+                        str(opportunity_id),
+                        filename,
+                    )
+                    # Updated lines end here
 
-                return JsonResponse({"downloadUrl": download_url})
+                    # Save to storage (e.g., S3/MinIO)
+                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                    download_url = default_storage.url(file_path)
+
+                    return JsonResponse({"downloadUrl": download_url})
+
+                else:
+                    # Define headers for learn_serve
+                    headers = ["Volunteer Name", "Attendance"]
+                    worksheet.append(headers)
+
+                    # Set column widths
+                    column_widths = {"A": 20, "B": 15}
+                    for col, width in column_widths.items():
+                        worksheet.column_dimensions[col].width = width
+
+                    # Populate Excel with data from the filtered queryset
+                    for registration in queryset:
+                        row = [
+                            registration.user.get_full_name() or registration.user.username,
+                            "Attended" if registration.is_attended else "Not Attended",
+                        ]
+                        worksheet.append(row)
+
+                    # Save to BytesIO buffer
+                    buffer = BytesIO()
+                    workbook.save(buffer)
+                    buffer.seek(0)
+
+                    # Updated lines start here
+                    # Generate the filename
+                    filename = "List of Registered Volunteers.xlsx"
+                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
+                    file_path = os.path.join(
+                        settings.STORAGE_PATH,
+                        "learn_serve_opportunity_sheets",
+                        str(opportunity_id),
+                        filename,
+                    )
+                    # Updated lines end here
+
+                    # Save to storage (e.g., S3/MinIO)
+                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
+                    download_url = default_storage.url(file_path)
+
+                    return JsonResponse({"downloadUrl": download_url})
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(

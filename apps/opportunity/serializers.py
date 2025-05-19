@@ -1773,7 +1773,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     def get_user_contact_number(self, obj):
         if not obj.user.country_code:
             return obj.user.phone_number
-        return f"{obj.user.country_code} {obj.user.phone_number}"
+        return f"{obj.user.country_code}{obj.user.phone_number}"
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() if obj.user else None
@@ -2898,6 +2898,7 @@ class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerialize
     user_full_name = serializers.SerializerMethodField()
     time_slot = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
+    user_contact_number = serializers.SerializerMethodField()
 
     class Meta:
         model = LearnServeOpportunityRegistration
@@ -2911,7 +2912,13 @@ class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerialize
             "is_attended",
             "is_certified",
             "time_slot",
+            "user_contact_number",
         ]
+
+    def get_user_contact_number(self, obj):
+        if not obj.user.country_code:
+            return obj.user.phone_number
+        return f"{obj.user.country_code}{obj.user.phone_number}"
 
     def get_user_full_name(self, obj):
         # Assuming CustomUser has first_name and last_name fields inherited from AbstractUser
