@@ -543,10 +543,14 @@ class ListOrganizationsView(APIView):
         },
     )
     def get(self, request):
-        # Fetch all non-deleted organization profiles
-        organizations = OrganizationProfile.objects.filter(
-            is_deleted=False, organization_status=OrganizationStatusChoices.APPROVED
-        ).select_related("user")
+        # Fetch all non-deleted organization profiles, excluding the current organization's profile
+        organizations = (
+            OrganizationProfile.objects.filter(
+                is_deleted=False, organization_status=OrganizationStatusChoices.APPROVED
+            )
+            .exclude(user=self.request.user)  # Exclude the current organization's profile
+            .select_related("user")
+        )
 
         # Apply name filter if provided
         name_filter = request.query_params.get("name", None)
