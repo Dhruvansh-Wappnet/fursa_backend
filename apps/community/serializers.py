@@ -266,6 +266,7 @@ class PostSerializer(serializers.ModelSerializer):
     )
     likes_count = serializers.SerializerMethodField()
     is_liked = serializers.SerializerMethodField()
+    replies_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -286,10 +287,14 @@ class PostSerializer(serializers.ModelSerializer):
             "mentioned_users",
             "likes_count",
             "is_liked",
+            "replies_count",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["user", "created_at", "updated_at", "mentioned_users"]
+
+    def get_replies_count(self, obj):
+        return obj.replies.filter(is_deleted=False).count()
 
     def get_likes_count(self, obj):
         return obj.likes.filter(is_liked=True, is_deleted=False).count()

@@ -2363,6 +2363,13 @@ class ListAllOpportunities(APIView):
                     volunteer_opportunities = volunteer_opportunities.none()
                     learn_serve_opportunities = learn_serve_opportunities.none()
                     events = events.none()
+
+            elif filter_type == "myevents":
+                events = events.filter(
+                    event_registrations__user=request.user, is_deleted=False
+                )
+                volunteer_opportunities = volunteer_opportunities.none()
+                learn_serve_opportunities = learn_serve_opportunities.none()
         # Apply opportunity_type filter with exact matching
         if opportunity_type:
             # Exact matching for volunteer type
@@ -3867,7 +3874,7 @@ class RequestOpportunityDeletionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, opportunity_id):
-        opportunity_type = request.data.get("type", "volunteer").lower()
+        opportunity_type = request.data.get("type")
         reason = request.data.get("reason", "")
 
         if opportunity_type not in ["volunteer", "learnserve"]:
@@ -3904,12 +3911,12 @@ class RequestOpportunityDeletionView(APIView):
 
             # Check if the due date is set and is more than one week away
             now = timezone.now()
-            if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
-                return CustomResponse(
-                    message_en="Opportunities can only be deleted up to one week before the due date.",
-                    message_ar="يمكن حذف الفرص فقط حتى أسبوع واحد قبل تاريخ الاستحقاق.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+            # if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
+            #     return CustomResponse(
+            #         message_en="Opportunities can only be deleted up to one week before the due date.",
+            #         message_ar="يمكن حذف الفرص فقط حتى أسبوع واحد قبل تاريخ الاستحقاق.",
+            #         status_code=status.HTTP_400_BAD_REQUEST,
+            #     )
 
             # Update the opportunity's deletion status to pending
             opportunity.deletion_status = DeletionStatusChoices.PENDING
@@ -3941,8 +3948,8 @@ class RequestOpportunityDeletionView(APIView):
                 )
 
             return CustomResponse(
-                message_en="Deletion request submitted successfully. Pending admin approval.",
-                message_ar="تم تقديم طلب الحذف بنجاح. في انتظار موافقة المسؤول.",
+                message_en="Your deletion request has been submitted and is awaiting admin approval.",
+                message_ar="لقد تم تقديم طلب الحذف الخاص بك وهو الآن في انتظار موافقة المسؤول.",
                 status_code=status.HTTP_200_OK,
             )
 
