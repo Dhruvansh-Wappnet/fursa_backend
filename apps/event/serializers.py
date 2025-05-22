@@ -204,6 +204,7 @@ class EventSerializer(serializers.ModelSerializer):
             "to_age",
             "gender",
             "event_status",
+            "view_count",
         ]
         read_only_fields = [
             "id",

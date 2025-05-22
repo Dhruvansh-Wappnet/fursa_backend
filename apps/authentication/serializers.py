@@ -866,8 +866,7 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
     interest_display = serializers.SerializerMethodField()
     profile_pic = serializers.SerializerMethodField()
     occupation = serializers.SerializerMethodField()
-    experience_field = serializers.SerializerMethodField()
-    social_media = serializers.SerializerMethodField()
+    experience = serializers.SerializerMethodField()
     current_badge = serializers.SerializerMethodField()
 
     class Meta:
@@ -881,14 +880,18 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
             "_interests",
             "interest_display",
             "occupation",
-            "experience_field",
-            "social_media",
+            "experience",
             "current_badge",
             "manual_id",
+            "instagram_link",
+            "whatsapp_link",
+            "linkedin_link",
+            "facebook_link",
+            "twitter_link",
         ]
 
     def get_full_name(self, obj):
-        return f"{obj.first_name} {obj.last_name}".strip()
+        return obj.get_full_name()
 
     def get_nickname(self, obj):
         if hasattr(obj, "volunteer_profile"):
@@ -905,6 +908,11 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
             return MasterChoiceSerializer(obj._interests.all(), many=True).data
         return None
 
+    def get_experience(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.experience:
+            return obj.volunteer_profile.experience
+        return None
+
     def get_profile_pic(self, obj):
         if obj.profile_pic:
             request = self.context.get("request")
@@ -916,13 +924,9 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
         return None
 
     def get_occupation(self, obj):
-        return "Teacher"  # Hardcoded as per requirement
-
-    def get_experience_field(self, obj):
-        return "Education and youth development"  # Hardcoded as per requirement
-
-    def get_social_media(self, obj):
-        return {"facebook": "", "twitter": "", "instagram": "", "linkedin": ""}
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.occupation:
+            return obj.volunteer_profile.occupation
+        return None
 
     def get_current_badge(self, obj):
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.current_badge:
@@ -953,6 +957,8 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
     interest_display = serializers.SerializerMethodField()
     profile_pic = serializers.SerializerMethodField()
     organization_status = serializers.SerializerMethodField()
+    full_name = serializers.SerializerMethodField()
+    sector_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -968,7 +974,25 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "interest_display",
             "organization_status",
             "manual_id",
+            "full_name",
+            "sector_display",
+            "instagram_link",
+            "whatsapp_link",
+            "linkedin_link",
+            "facebook_link",
+            "twitter_link",
         ]
+
+    def get_sector_display(self, obj):
+        """Return the serialized `_organizer_type` details in response."""
+        return (
+            MasterChoiceSerializer(obj.organizer_profile.sector).data
+            if obj.organizer_profile.sector
+            else None
+        )
+
+    def get_full_name(self, obj):
+        return obj.get_full_name()
 
     def get_company_name(self, obj):
         if hasattr(obj, "organizer_profile"):
@@ -977,7 +1001,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
 
     def get_registration_number(self, obj):
         if hasattr(obj, "organizer_profile"):
-            return obj.organizer_profile.registration_number
+            return obj.organizer_profile.license_number
         return None
 
     def get_field(self, obj):
