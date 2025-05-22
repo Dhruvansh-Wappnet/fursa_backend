@@ -1067,8 +1067,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 raise ValidationError(
                     {
                         "opportunity_id": {
-                            "en": f"Opportunity with ID {opportunity_id} does not exist.",
-                            "ar": f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                            "en": "Opportunity does not exist.",
+                            "ar": "الفرصة ذات المعرف  غير موجودة.",
                         }
                     }
                 )
@@ -1082,8 +1082,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "role_id": {
-                                    "en": f"Role with ID {role_id} does not belong to opportunity with ID {opportunity_id}.",
-                                    "ar": f"الدور ذو المعرف {role_id} لا ينتمي إلى الفرصة ذات المعرف {opportunity_id}.",
+                                    "en": "Role does not belong to opportunity .",
+                                    "ar": "الدور ذو المعرف  لا ينتمي إلى الفرصة ذات المعرف.",
                                 }
                             }
                         )
@@ -1094,8 +1094,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "role_id": {
-                                    "en": f"The role with ID {role_id} has no remaining slots available.",
-                                    "ar": f"الدور ذو المعرف {role_id} ليس لديه أي فتحات متبقية متاحة.",
+                                    "en": f"The role '{role.role_name_en}' has no remaining slots available.",
+                                    "ar": f"الدور '{role.role_name_ar}' ليس لديه أي فتحات متبقية متاحة.",
                                 }
                             }
                         )
@@ -1103,8 +1103,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     raise ValidationError(
                         {
                             "role_id": {
-                                "en": f"Role with ID {role_id} does not exist.",
-                                "ar": f"الدور ذو المعرف {role_id} غير موجود.",
+                                "en": f"Role '{role.role_name_en}' does not exist.",
+                                "ar": f"الدور '{role.role_name_ar}' غير موجود.",
                             }
                         }
                     )
@@ -1119,8 +1119,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "team_id": {
-                                    "en": f"Team with ID {team_id} does not belong to opportunity with ID {opportunity_id}.",
-                                    "ar": f"الفريق ذو المعرف {team_id} لا ينتمي إلى الفرصة ذات المعرف {opportunity_id}.",
+                                    "en": "Team does not belong to opportunity ",
+                                    "ar": "الفريق ذو المعرف  لا ينتمي إلى الفرصة ذات المعرف.",
                                 }
                             }
                         )
@@ -1128,8 +1128,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     raise ValidationError(
                         {
                             "team_id": {
-                                "en": f"Team with ID {team_id} does not exist.",
-                                "ar": f"الفريق ذو المعرف {team_id} غير موجود.",
+                                "en": "Team does not exist.",
+                                "ar": "الفريق ذو المعرف  غير موجود.",
                             }
                         }
                     )
@@ -1319,8 +1319,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 raise ValidationError(
                     {
                         "registration_id": {
-                            "en": f"Registration with ID {registration_id} does not exist or has been deleted.",
-                            "ar": f"التسجيل ذو المعرف {registration_id} غير موجود أو تم حذفه.",
+                            "en": "Registration does not exist or has been deleted.",
+                            "ar": "التسجيل غير موجود أو تم حذفه.",
                         }
                     }
                 )
@@ -1334,8 +1334,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "role_id": {
-                                    "en": f"Role with ID {role_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
-                                    "ar": f"الدور ذو المعرف {role_id} لا ينتمي إلى الفرصة ذات المعرف {opportunity.id} المرتبطة بهذا التسجيل.",
+                                    "en": "Role does not belong to opportunity.",
+                                    "ar": "الدور لا ينتمي إلى الفرصة.",
                                 }
                             }
                         )
@@ -1346,8 +1346,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "role_id": {
-                                    "en": f"The role with ID {role_id} has no remaining slots available.",
-                                    "ar": f"الدور ذو المعرف {role_id} ليس لديه أي فتحات متبقية متاحة.",
+                                    "en": "The role has no remaining slots available.",
+                                    "ar": "الدور ليس لديه أي فتحات متبقية متاحة.",
                                 }
                             }
                         )
@@ -1355,8 +1355,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     raise ValidationError(
                         {
                             "role_id": {
-                                "en": f"Role with ID {role_id} does not exist.",
-                                "ar": f"الدور ذو المعرف {role_id} غير موجود.",
+                                "en": "Role does not exist.",
+                                "ar": "الدور غير موجود.",
                             }
                         }
                     )
@@ -1370,8 +1370,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         raise ValidationError(
                             {
                                 "team_id": {
-                                    "en": f"Team with ID {team_id} does not belong to the opportunity with ID {opportunity.id} associated with this registration.",
-                                    "ar": f"الفريق ذو المعرف {team_id} لا ينتمي إلى الفرصة ذات المعرف {opportunity.id} المرتبطة بهذا التسجيل.",
+                                    "en": "Team does not belong to opportunity.",
+                                    "ar": "الفريق لا ينتمي إلى الفرصة.",
                                 }
                             }
                         )
@@ -1379,12 +1379,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     raise ValidationError(
                         {
                             "team_id": {
-                                "en": f"Team with ID {team_id} does not exist.",
-                                "ar": f"الفريق ذو المعرف {team_id} غير موجود.",
+                                "en": "Team does not exist.",
+                                "ar": "الفريق غير موجود.",
                             }
                         }
                     )
-
             # Update or create assignment
             assignment, created = VolunteerOpportunityAssignment.objects.get_or_create(
                 registration=registration,
@@ -1466,8 +1465,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 raise ValidationError(
                     {
                         "opportunity_id": {
-                            "en": f"Opportunity with ID {opportunity_id} does not exist.",
-                            "ar": f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                            "en": "Opportunity does not exist.",
+                            "ar": "الفرصة غير موجودة.",
                         }
                     }
                 )
@@ -1558,8 +1557,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         {
                             "user_id": user_id,
                             "error": {
-                                "en": f"User with ID {user_id} does not exist. Please ask the volunteer to register on the platform first.",
-                                "ar": f"المستخدم بمعرف {user_id} غير موجود. يرجى مطالبة المتطوع بالتسجيل على المنصة أولاً.",
+                                "en": "User does not exist. Please ask the volunteer to register on the platform first.",
+                                "ar": "المستخدم غير موجود. يرجى مطالبة المتطوع بالتسجيل على المنصة أولاً.",
                             },
                         }
                     )
@@ -1568,8 +1567,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         {
                             "user_id": user_id,
                             "error": {
-                                "en": f"Error registering user with ID {user_id}: {str(e)}",
-                                "ar": f"خطأ في تسجيل المستخدم بمعرف {user_id}: {str(e)}",
+                                "en": f"Error registering user: {str(e)}",
+                                "ar": f"خطأ في تسجيل المستخدم: {str(e)}",
                             },
                         }
                     )
@@ -1679,8 +1678,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 raise ValidationError(
                     {
                         "opportunity_id": {
-                            "en": f"Opportunity with ID {opportunity_id} does not exist.",
-                            "ar": f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                            "en": "Opportunity does not exist.",
+                            "ar": "الفرصة غير موجودة.",
                         }
                     }
                 )
@@ -1765,8 +1764,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         {
                             "user_id": user_id,
                             "error": {
-                                "en": f"User with ID {user_id} does not exist.",
-                                "ar": f"المستخدم بمعرف {user_id} غير موجود.",
+                                "en": "User does not exist.",
+                                "ar": "المستخدم غير موجود.",
                             },
                         }
                     )
@@ -3144,8 +3143,8 @@ class VolunteerAttendanceView(APIView):
 
         except VolunteerOpportunity.DoesNotExist:
             return CustomResponse(
-                message_en=f"Opportunity with ID {opportunity_id} does not exist.",
-                message_ar=f"الفرصة ذات المعرف {opportunity_id} غير موجودة.",
+                message_en="Opportunity does not exist.",
+                message_ar="الفرصة غير موجودة.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
@@ -3154,8 +3153,8 @@ class VolunteerAttendanceView(APIView):
             volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
         except VolunteerProfile.DoesNotExist:
             return CustomResponse(
-                message_en=f"Volunteer with UUID {volunteer_uuid} does not exist.",
-                message_ar=f"المتطوع ذو UUID {volunteer_uuid} غير موجود.",
+                message_en="Volunteer does not exist.",
+                message_ar="المتطوع غير موجود.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
@@ -3808,7 +3807,7 @@ class RequestOpportunityDeletionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, opportunity_id):
-        opportunity_type = request.data.get("type", "volunteer").lower()
+        opportunity_type = request.data.get("type")
         reason = request.data.get("reason", "")
 
         if opportunity_type not in ["volunteer", "learnserve"]:
