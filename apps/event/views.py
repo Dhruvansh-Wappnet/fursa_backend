@@ -1176,11 +1176,11 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 worksheet.title = "Event Registrations"
 
                 # Define headers for the Excel file
-                headers = ["Participant Name", "Email", "Country Code", "Phone Number"]
+                headers = ["Participant Name", "Contact Number", "Email"]
                 worksheet.append(headers)
 
                 # Set column widths for readability
-                column_widths = {"A": 25, "B": 30, "C": 15, "D": 20}
+                column_widths = {"A": 25, "B": 20, "C": 30}
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
@@ -1188,9 +1188,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 for registration in queryset:
                     row = [
                         registration.user.get_full_name() or registration.user.username,
+                        registration.user.country_code + " " + registration.user.phone_number
+                        if registration.user.country_code
+                        else "" + registration.user.phone_number,
                         registration.user.email,
-                        registration.user.country_code or "",
-                        registration.user.phone_number,
                     ]
                     worksheet.append(row)
 

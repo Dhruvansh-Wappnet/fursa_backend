@@ -655,7 +655,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
         ]
 
     def get_user_contact_number(self, obj):
-        return f"{obj.user.country_code} {obj.user.phone_number}"
+        if not obj.user.country_code:
+            return obj.user.phone_number
+        return f"{obj.user.country_code}{obj.user.phone_number}"
 
     def get_full_name(self, obj):
         return obj.user.get_full_name() if obj.user else None
