@@ -521,7 +521,7 @@ class ListOpportunities(APIView):
 
     def get(self, request):
         opportunities = VolunteerOpportunity.objects.filter(
-            is_public=True, approval_status="approved"
+            is_public=True, approval_status="approved", is_deleted=False
         ).order_by("due_date")
 
         # Debug original queryset size
