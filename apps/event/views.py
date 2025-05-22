@@ -51,7 +51,7 @@ from apps.organizationprofile.models import OrganizationStatusChoices
 
 
 class EventViewSet(viewsets.ModelViewSet):
-    queryset = Event.objects.all()
+    queryset = Event.objects.filter(is_deleted=False)
     serializer_class = EventSerializer
     pagination_class = CustomPagination
     # permission_classes = [IsAuthenticated]
