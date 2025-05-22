@@ -94,7 +94,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset.filter(approval_status="approved")
+        queryset = self.queryset.filter(approval_status="approved", is_deleted=False)
 
         # Apply filters
         start_date = self.request.query_params.get("start_date")
