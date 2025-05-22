@@ -2056,8 +2056,8 @@ class RequestEventDeletionView(APIView):
                 )
 
             return CustomResponse(
-                message_en="Deletion request submitted successfully. Pending admin approval.",
-                message_ar="تم تقديم طلب الحذف بنجاح. في انتظار موافقة المسؤول.",
+                message_en="Your deletion request has been submitted and is awaiting admin approval.",
+                message_ar="لقد تم تقديم طلب الحذف الخاص بك وهو الآن في انتظار موافقة المسؤول.",
                 status_code=status.HTTP_200_OK,
             )
 
