@@ -132,6 +132,8 @@ class Event(BaseModel):
         upload_to=get_event_license_image_path, null=True, blank=True
     )
 
+    view_count = models.PositiveIntegerField(default=0)
+
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Event)"
 

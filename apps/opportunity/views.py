@@ -3084,6 +3084,13 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
     serializer_class = OpportunityFeedbackSerializer
     pagination_class = CustomPagination
 
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            permission_classes = [permissions.AllowAny]
+        else:
+            permission_classes = [permissions.IsAuthenticated]
+        return [permission() for permission in permission_classes]
+
     def get_queryset(self):
         queryset = self.queryset
         opportunity_id = self.request.query_params.get("opportunity_id")

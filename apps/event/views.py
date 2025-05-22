@@ -329,6 +329,10 @@ class EventViewSet(viewsets.ModelViewSet):
             # Add information about remaining slots
             data = serializer.data
 
+            # need to increase one count for the event retrieve
+            instance.view_count += 1
+            instance.save()
+
             # Calculate registration statistics
             if instance.registration_required and instance.participants_needed > 0:
                 total_registrations = EventRegistration.objects.filter(

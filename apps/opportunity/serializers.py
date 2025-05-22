@@ -2991,6 +2991,7 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
     likes_count = serializers.SerializerMethodField(read_only=True)
     user_liked = serializers.SerializerMethodField(read_only=True)
+    user_feedback = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OpportunityFeedback
@@ -3004,10 +3005,20 @@ class OpportunityFeedbackSerializer(serializers.ModelSerializer):
             "primary_language",
             "likes_count",
             "user_liked",
+            "user_feedback",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    # need to check whether the user has already provided feedback
+    def get_user_feedback(self, obj):
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return False
+        return OpportunityFeedback.objects.filter(
+            user=user, learn_serve_opportunity=obj.learn_serve_opportunity
+        ).exists()
 
     def validate(self, data):
         user = self.context["request"].user
