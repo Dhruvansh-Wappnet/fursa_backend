@@ -453,7 +453,9 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 registered_users = VolunteerOpportunityRegistration.objects.filter(
                     opportunity=opportunity, is_deleted=False
                 ).values_list("user_id", flat=True)
-                queryset = queryset.exclude(user_id__in=registered_users)
+                queryset = queryset.exclude(user_id=self.request.user.id).exclude(
+                    user_id__in=registered_users
+                )
 
                 # 2. Exclude volunteers with time conflicts from both types of opportunities
                 # First, get conflicts from volunteer opportunities
