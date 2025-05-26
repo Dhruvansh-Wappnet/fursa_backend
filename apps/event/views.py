@@ -8,6 +8,7 @@ import openpyxl
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import models
 from django.db.models import Case
 from django.db.models import IntegerField
 from django.db.models import Q
@@ -19,6 +20,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
 from django.utils.timezone import now
+from django_filters import rest_framework as filters
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
@@ -32,10 +34,12 @@ from .models import Event
 from .models import EventFeedback
 from .models import EventFeedbackLike
 from .models import EventRegistration
+from .models import EventTimeSlot
 from .serializers import EventFeedbackLikeSerializer
 from .serializers import EventFeedbackSerializer
 from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
+from .serializers import EventTimeSlotSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
@@ -796,9 +800,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                     }
                 )
 
-            serializer = self.get_serializer(
-                data={"event": event_id}, context={"request": request}
-            )
+            # Ensure time_slot_id is included in the data if it's in the request
+            data = request.data.copy()
+
+            serializer = self.get_serializer(data=data, context={"request": request})
             serializer.is_valid(raise_exception=True)
             registration = serializer.save()  # noqa
             registration_time = timezone.now()
@@ -2269,4 +2274,253 @@ class AdminEventDeletionActionView(APIView):
                 message_en=f"An error occurred: {str(e)}",
                 message_ar=f"حدث خطأ: {str(e)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class EventTimeSlotViewSet(viewsets.ModelViewSet):
+    serializer_class = EventTimeSlotSerializer
+    filter_backends = [filters.DjangoFilterBackend]
+    filterset_fields = ["date"]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        event_id = self.request.query_params.get("event_id")
+        if not event_id:
+            return EventTimeSlot.objects.none()
+
+        # Get all time slots for the event
+        time_slots = EventTimeSlot.objects.filter(
+            event_id=event_id, is_deleted=False
+        ).select_related("event")
+
+        # Filter time slots that have available capacity
+        available_time_slots = []
+        for time_slot in time_slots:
+            # Count registrations for this event
+            registrations_count = EventRegistration.objects.filter(
+                event=time_slot.event, is_deleted=False
+            ).count()
+
+            # Add time slot to result if it has capacity
+            if registrations_count < time_slot.participants_needed:
+                available_time_slots.append(time_slot.id)
+
+        return time_slots.filter(id__in=available_time_slots)
+
+    def _get_remaining_participants(self, event):
+        """Helper method to calculate remaining participants."""
+        total_existing = (
+            EventTimeSlot.objects.filter(event=event).aggregate(
+                total=models.Sum("participants_needed")
+            )["total"]
+            or 0
+        )
+        return event.participants_needed - total_existing
+
+    def list(self, request, *args, **kwargs):
+        try:
+            queryset = self.filter_queryset(self.get_queryset())
+            event_id = request.query_params.get("event_id")
+            if not event_id:
+                raise ValidationError(
+                    {
+                        "event_id": {
+                            "en": "Event ID is required.",
+                            "ar": "معرف الحدث مطلوب.",
+                        }
+                    }
+                )
+            event = get_object_or_404(Event, id=event_id)
+
+            page = self.paginate_queryset(queryset)
+            remaining = self._get_remaining_participants(event)
+
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                response = self.get_paginated_response(serializer.data)
+                # Add remaining participants to meta
+                response.data["meta"]["remaining_participants"] = remaining
+                return response
+
+            serializer = self.get_serializer(queryset, many=True)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Time slots retrieved successfully",
+                message_ar="تم استرداد الفترات الزمنية بنجاح",
+                status_code=status.HTTP_200_OK,
+                meta={"remaining_participants": remaining},
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    def retrieve(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            event = instance.event
+            serializer = self.get_serializer(instance)
+            remaining = self._get_remaining_participants(event)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Time slot retrieved successfully",
+                message_ar="تم استرداد الفترة الزمنية بنجاح",
+                status_code=status.HTTP_200_OK,
+                meta={"remaining_participants": remaining},
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    def perform_create(self, serializer):
+        """
+        Perform the create operation after validation.
+        """
+        event = serializer.validated_data["event"]
+        if event.created_by.user != self.request.user:
+            raise ValidationError(
+                {
+                    "permission": {
+                        "en": "Only the event creator can create time slots.",
+                        "ar": "يمكن فقط لمنشئ الحدث إنشاء الفترات الزمنية.",
+                    }
+                }
+            )
+        serializer.save()
+
+    def create(self, request, *args, **kwargs):
+        try:
+            serializer = self.get_serializer(data=request.data, context={"request": request})
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Time slot created successfully",
+                message_ar="تم إنشاء الفترة الزمنية بنجاح",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    def perform_update(self, serializer):
+        """
+        Perform the update operation after validation.
+        """
+        instance = self.get_object()
+        if instance.event.created_by.user != self.request.user:
+            raise ValidationError(
+                {
+                    "permission": {
+                        "en": "Only the event creator can update time slots.",
+                        "ar": "يمكن فقط لمنشئ الحدث تحديث الفترات الزمنية.",
+                    }
+                }
+            )
+        serializer.save()
+
+    def update(self, request, *args, **kwargs):
+        try:
+            partial = kwargs.pop("partial", False)
+            instance = self.get_object()
+            serializer = self.get_serializer(
+                instance, data=request.data, partial=partial, context={"request": request}
+            )
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Time slot updated successfully",
+                message_ar="تم تحديث الفترة الزمنية بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            if instance.event.created_by.user != self.request.user:
+                raise ValidationError(
+                    {
+                        "permission": {
+                            "en": "Only the event creator can delete time slots.",
+                            "ar": "يمكن فقط لمنشئ الحدث حذف الفترات الزمنية.",
+                        }
+                    }
+                )
+            self.perform_destroy(instance)
+            return CustomResponse(
+                data=None,
+                message_en="Time slot deleted successfully",
+                message_ar="تم حذف الفترة الزمنية بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
             )

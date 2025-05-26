@@ -153,6 +153,7 @@ class ReplySerializer(serializers.ModelSerializer):
     )
     likes_count = serializers.SerializerMethodField()
     is_liked = serializers.SerializerMethodField()
+    user = CustomUserSerializer(read_only=True)
 
     class Meta:
         model = Reply
