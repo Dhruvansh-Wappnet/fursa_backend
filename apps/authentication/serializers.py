@@ -96,6 +96,7 @@ class UserSerializer(serializers.ModelSerializer):
             "country_code": {"required": False},
             "profile_pic": {"required": False},
             "nationality": {"required": False},
+            "manual_id": {"read_only": True, "required": False},
         }
 
     def get_gender_display(self, obj):
