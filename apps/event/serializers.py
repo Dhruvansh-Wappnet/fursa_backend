@@ -14,6 +14,7 @@ from .models import EventFeedbackLike
 from .models import EventImage
 from .models import EventRegistration
 from .models import EventSponsorImage
+from .models import EventTimeSlot
 from apps.authentication.models import Interest
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
@@ -110,6 +111,224 @@ class EventSponsorImageSerializer(serializers.ModelSerializer):
                 return obj.organization.user.social_profile_pic_url
 
 
+class EventTimeSlotSerializer(serializers.ModelSerializer):
+    event_start_date = serializers.DateField(source="event.start_date", read_only=True)
+    event_end_date = serializers.DateField(source="event.end_date", read_only=True)
+    event_start_time = serializers.TimeField(source="event.start_time", read_only=True)
+    event_end_time = serializers.TimeField(source="event.end_time", read_only=True)
+
+    class Meta:
+        model = EventTimeSlot
+        fields = [
+            "id",
+            "event",
+            "date",
+            "start_time",
+            "end_time",
+            "participants_needed",
+            "created_at",
+            "updated_at",
+            "event_start_date",
+            "event_end_date",
+            "event_start_time",
+            "event_end_time",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        validators = []
+
+    def validate(self, data):
+        try:
+            # Get the event instance
+            event = data.get("event")
+
+            # Check if event exists
+            if not event:
+                raise serializers.ValidationError(
+                    {
+                        "event": {
+                            "en": "Event is required.",
+                            "ar": "الحدث مطلوب.",
+                        }
+                    }
+                )
+
+            # Check if event attendance type is "Fixed Date Entry"
+            if event.attendance_type and event.attendance_type.value_en != "Fixed Date Entry":
+                raise serializers.ValidationError(
+                    {
+                        "event": {
+                            "en": "Time slots can only be created for events with 'Fixed Date Entry' attendance type.",
+                            "ar": "يمكن إنشاء الفترات الزمنية فقط للأحداث التي لها نوع حضور 'دخول بتاريخ ثابت'.",
+                        }
+                    }
+                )
+
+            # Validate date
+            if not data.get("date"):
+                raise serializers.ValidationError(
+                    {
+                        "date": {
+                            "en": f"Date is required. Please provide a date between {event.start_date} and {event.end_date}.",
+                            "ar": f"التاريخ مطلوب. يرجى تقديم تاريخ بين {event.start_date} و{event.end_date}.",
+                        }
+                    }
+                )
+
+            # Validate date is within event's start_date and end_date
+            if data.get("date"):
+                if not (event.start_date <= data["date"] <= event.end_date):
+                    raise serializers.ValidationError(
+                        {
+                            "date": {
+                                "en": f"Date must be between {event.start_date} and {event.end_date}.",
+                                "ar": f"يجب أن يكون التاريخ بين {event.start_date} و{event.end_date}.",
+                            }
+                        }
+                    )
+
+            # Validate start_time and end_time
+            start_time = data.get("start_time")
+            end_time = data.get("end_time")
+
+            # Check if both start_time and end_time are provided
+            if not start_time:
+                raise serializers.ValidationError(
+                    {
+                        "start_time": {
+                            "en": f"Start time is required. Please provide a time between {event.start_time} and {event.end_time}.",
+                            "ar": f"وقت البدء مطلوب. يرجى تقديم وقت بين {event.start_time} و{event.end_time}.",
+                        }
+                    }
+                )
+
+            if not end_time:
+                raise serializers.ValidationError(
+                    {
+                        "end_time": {
+                            "en": f"End time is required. Please provide a time between {event.start_time} and {event.end_time}.",
+                            "ar": f"وقت الانتهاء مطلوب. يرجى تقديم وقت بين {event.start_time} و{event.end_time}.",
+                        }
+                    }
+                )
+
+            # Validate time is within event's start_time and end_time
+            if start_time and end_time and event.start_time and event.end_time:
+                if not (event.start_time <= start_time <= end_time <= event.end_time):
+                    raise serializers.ValidationError(
+                        {
+                            "time": {
+                                "en": f"Time slot must be within {event.start_time} and {event.end_time}.",
+                                "ar": f"يجب أن تكون الفترة الزمنية بين {event.start_time} و{event.end_time}.",
+                            }
+                        }
+                    )
+                if start_time > end_time:
+                    raise serializers.ValidationError(
+                        {
+                            "time": {
+                                "en": "Start time must be before end time.",
+                                "ar": "يجب أن يكون وقت البدء قبل وقت الانتهاء.",
+                            }
+                        }
+                    )
+
+            # Check for duplicate time slots
+            date = data.get("date")
+            instance = self.instance
+
+            # Set up duplicate query
+            duplicate_query = EventTimeSlot.objects.filter(
+                event=event,
+                date=date,
+                start_time=start_time,
+                end_time=end_time,
+                is_deleted=False,
+            )
+
+            if instance:
+                duplicate_query = duplicate_query.exclude(id=instance.id)
+
+            # Check if time slot with the same date, start_time, and end_time exists
+            if duplicate_query.exists():
+                raise ValidationError(
+                    {
+                        "time_slot": {
+                            "en": f"A time slot with date '{date}' and time '{start_time} - {end_time}' already exists for this event.",
+                            "ar": f"يوجد بالفعل فترة زمنية بتاريخ '{date}' ووقت '{start_time} - {end_time}' لهذا الحدث.",
+                        }
+                    }
+                )
+
+            # Validate participants_needed
+            participants = data.get("participants_needed")
+            if participants:
+                # Calculate total participants already allocated for this event
+                existing_time_slots = EventTimeSlot.objects.filter(
+                    event=event, is_deleted=False
+                ).exclude(id=self.instance.id if self.instance else None)
+                total_existing_participants = sum(
+                    slot.participants_needed for slot in existing_time_slots
+                )
+
+                # Total participants including the new/updated one
+                total_proposed = total_existing_participants + participants
+
+                # Check if it exceeds the event's limit
+                if total_proposed > event.participants_needed:
+                    remaining = event.participants_needed - total_existing_participants
+                    raise serializers.ValidationError(
+                        {
+                            "participants_needed": {
+                                "en": f"Participants needed cannot exceed the event's total participants_needed. Only {remaining} participants remaining for this event.",
+                                "ar": f"لا يمكن أن يتجاوز عدد المشاركين المطلوبين إجمالي المشاركين المطلوبين للحدث. فقط {remaining} مشاركين متبقين لهذا الحدث.",
+                            }
+                        }
+                    )
+
+            return data
+        except serializers.ValidationError as e:  # noqa
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+    def create(self, validated_data):
+        try:
+            # 1. Check if user is the event creator (will be handled in view)
+            return EventTimeSlot.objects.create(**validated_data)
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+    def update(self, instance, validated_data):
+        try:
+            for attr, value in validated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+            return instance
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+
 class EventSerializer(serializers.ModelSerializer):
     event_images = EventImageSerializer(many=True, read_only=True)
     event_sponsor_images = EventSponsorImageSerializer(many=True, read_only=True)
@@ -145,6 +364,13 @@ class EventSerializer(serializers.ModelSerializer):
     )
 
     interest_display = serializers.SerializerMethodField()
+
+    attendance_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_attendance_types"),
+        required=False,
+        allow_null=True,
+    )
+    attendance_type_display = serializers.SerializerMethodField()
 
     created_by = serializers.PrimaryKeyRelatedField(
         queryset=OrganizationProfile.objects.all(), required=False  # Set by view
@@ -205,6 +431,8 @@ class EventSerializer(serializers.ModelSerializer):
             "gender",
             "event_status",
             "view_count",
+            "attendance_type",
+            "attendance_type_display",
         ]
         read_only_fields = [
             "id",
@@ -308,6 +536,12 @@ class EventSerializer(serializers.ModelSerializer):
         """Return the serialized interest details in response."""
         if obj._interests.exists():
             return MasterChoiceSerializer(obj._interests.all(), many=True).data
+        return None
+
+    def get_attendance_type_display(self, obj):
+        """Return the serialized attendance type details in response."""
+        if obj.attendance_type:
+            return MasterChoiceSerializer(obj.attendance_type).data
         return None
 
     def get_location_data(self, latitude, longitude):
@@ -536,7 +770,6 @@ class EventSerializer(serializers.ModelSerializer):
             #
             # Get existing image IDs that should be kept
             existing_image_ids = request.POST.getlist("existing_image_ids", [])
-            print("existing_image_ids: ", existing_image_ids)
 
             # Delete images that are not in the existing_image_ids list
             instance.event_images.exclude(id__in=existing_image_ids).delete()
@@ -624,6 +857,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
+    time_slot_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
     class Meta:
         model = EventRegistration
@@ -644,6 +878,8 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "payment_required",
             "full_name",
             "user_contact_number",
+            "time_slot_id",
+            "time_slot",
         ]
         read_only_fields = [
             "id",
@@ -652,6 +888,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "registration_status",
             "is_attended",
             "payment_status",
+            "time_slot",
         ]
 
     def get_user_contact_number(self, obj):
@@ -683,6 +920,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             request = self.context.get("request")
             user = request.user
             event = data.get("event")
+            time_slot_id = data.get("time_slot_id")
 
             if request.method == "POST":
                 # 1. Check if user is the event creator
@@ -837,9 +1075,58 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
+                # 10. Validate time_slot_id for events with "Fixed Date Entry" attendance type
+                if (
+                    event.attendance_type
+                    and event.attendance_type.value_en == "Fixed Date Entry"
+                ):
+                    if not time_slot_id:
+                        raise serializers.ValidationError(
+                            {
+                                "time_slot_id": {
+                                    "en": "Time slot is required for this event.",
+                                    "ar": "الفترة الزمنية مطلوبة لهذا الحدث.",
+                                }
+                            }
+                        )
+
+                    try:
+                        time_slot = EventTimeSlot.objects.get(
+                            id=time_slot_id,
+                            event=event,
+                            is_deleted=False,
+                        )
+                        data["time_slot"] = time_slot  # Link the time slot to the registration
+                    except EventTimeSlot.DoesNotExist:
+                        raise serializers.ValidationError(
+                            {
+                                "time_slot_id": {
+                                    "en": "Invalid time slot for this event.",
+                                    "ar": "فترة زمنية غير صالحة لهذا الحدث.",
+                                }
+                            }
+                        )
+
+                    # Check if the time slot has available capacity
+                    registrations_count = EventRegistration.objects.filter(
+                        event=event,
+                        time_slot=time_slot,
+                        is_deleted=False,
+                    ).count()
+
+                    if registrations_count >= time_slot.participants_needed:
+                        raise serializers.ValidationError(
+                            {
+                                "time_slot_id": {
+                                    "en": "This time slot is full.",
+                                    "ar": "هذه الفترة الزمنية ممتلئة.",
+                                }
+                            }
+                        )
+
             return data
         except ValidationError as e:  # noqa
-            raise  # Re-raise to be caught by viewset
+            raise
         except Exception as e:
             raise serializers.ValidationError(
                 {
@@ -867,6 +1154,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
 
             # Use registration_status field
             validated_data["registration_status"] = "pending"
+
+            # Remove time_slot_id from validated_data as we've already set time_slot
+            validated_data.pop("time_slot_id", None)
 
             registration = EventRegistration.objects.create(**validated_data)
             return registration

@@ -5,7 +5,9 @@ import re
 from django.db import models
 from django.db import transaction
 from django.db.models import Q
+from django.template.loader import render_to_string
 from django.utils.dateparse import parse_date
+from django.utils.html import strip_tags
 from googletrans import Translator
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -20,10 +22,12 @@ from .models import Reply
 from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import send_advanced_email_task
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
+from apps.notification.utils import create_notification_for_users
 from apps.opportunity.constants import LanguageChoices
 
 translator = Translator()
@@ -329,6 +333,70 @@ class PostViewSet(viewsets.ModelViewSet):
             message_ar="تم حذف المنشور بنجاح.",
             status_code=204,
         )
+
+    @action(detail=True, methods=["post"], url_path="contact-creator")
+    def contact_creator(self, request, pk=None):
+        """
+        Send a message to the post creator via email.
+        """
+        try:
+            post = self.get_object()
+            message = request.data.get("message")
+
+            if not message:
+                raise ValidationError(
+                    {"message": {"en": "Message is required.", "ar": "الرسالة مطلوبة."}}
+                )
+
+            # Prepare email content
+            subject = f"Message regarding your post: {post.title_en or post.title_ar}"
+            html_message = render_to_string(
+                "community/contact_post_creator_email.html",
+                {"post": post, "sender": request.user, "message": message},
+            )
+            plain_message = strip_tags(html_message)
+
+            # Send email using advanced Celery task
+            send_advanced_email_task.delay(
+                subject,
+                plain_message,
+                [post.user.email],
+                reply_to=[request.user.email],  # Set reply-to header to sender's email
+                html_message=html_message,
+            )
+
+            # Create notification for the post creator
+            create_notification_for_users(
+                title_en=f"New message regarding your post '{post.title_en}'",
+                title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",
+                message_en=f'{request.user.get_full_name()} has sent you a message regarding your post: "{message}"',
+                message_ar=f'أرسل لك {request.user.get_full_name()} رسالة بخصوص منشورك: "{message}"',
+                user_ids=[post.user.id],
+            )
+
+            return CustomResponse(
+                data=None,
+                message_en="Message sent successfully.",
+                message_ar="تم إرسال الرسالة بنجاح.",
+                status_code=200,
+            )
+
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=400,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=500,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
 
 class ReplyViewSet(viewsets.ModelViewSet):
