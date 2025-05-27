@@ -65,7 +65,7 @@ class BannerImageListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, *args, **kwargs):
-        queryset = BannerImage.objects.all()
+        queryset = BannerImage.objects.filter(is_deleted=False)
         serializer = BannerImageSerializer(queryset, many=True)
         return CustomResponse(
             message_en="Banner images retrieved successfully.",

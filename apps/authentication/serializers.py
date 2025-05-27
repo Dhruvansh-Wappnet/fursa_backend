@@ -1075,10 +1075,21 @@ class PublicProfileSerializer(serializers.ModelSerializer):
     profile_data = serializers.SerializerMethodField()
     user_type = serializers.CharField(read_only=True)
     is_volunteer_team = serializers.SerializerMethodField(read_only=True)
+    is_public = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = User
-        fields = ["id", "profile_data", "user_type", "is_volunteer_team"]
+        fields = ["id", "profile_data", "user_type", "is_volunteer_team", "is_public"]
+
+    def get_is_public(self, obj):
+        print(
+            obj.volunteer_profile.is_public
+            if hasattr(obj, "volunteer_profile")
+            else "No volunteer profile"
+        )
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.is_public:
+            return True
+        return False
 
     def get_is_volunteer_team(self, obj):
         if (
