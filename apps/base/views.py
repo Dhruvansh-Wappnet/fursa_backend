@@ -5,9 +5,12 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.permissions import AllowAny
+from rest_framework.views import APIView
 
+from .models import BannerImage
 from .models import MasterChoice
 from .response import CustomResponse
+from .serializers import BannerImageSerializer
 from .serializers import MasterChoiceSerializer
 
 
@@ -49,6 +52,24 @@ class MasterChoiceListView(generics.ListAPIView):
         return CustomResponse(
             message_en="Choices retrieved successfully.",
             message_ar="تم استرجاع الخيارات بنجاح.",
+            data=serializer.data,
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class BannerImageListView(APIView):
+    """
+    API to fetch all banner images.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        queryset = BannerImage.objects.all()
+        serializer = BannerImageSerializer(queryset, many=True)
+        return CustomResponse(
+            message_en="Banner images retrieved successfully.",
+            message_ar="تم استرجاع صور البانر بنجاح.",
             data=serializer.data,
             status_code=status.HTTP_200_OK,
         )

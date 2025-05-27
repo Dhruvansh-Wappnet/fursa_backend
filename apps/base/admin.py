@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.contrib.auth.models import Group
+from django.utils.html import format_html
 from rest_framework.authtoken.models import TokenProxy
 
+from .models import BannerImage
 from .models import ChoiceType
 from .models import MasterChoice
 
@@ -11,6 +13,22 @@ from .models import MasterChoice
 # Register your models here.
 admin.site.register(ChoiceType)
 admin.site.register(MasterChoice)
+
+
+class BannerImageAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "image_preview", "created_at")
+
+    def image_preview(self, obj):
+        if obj.image:
+            return format_html(
+                '<img src="{}" style="width: 100px; height: auto;" />', obj.image.url
+            )
+        return "No Image"
+
+    image_preview.short_description = "Preview"
+
+
+admin.site.register(BannerImage, BannerImageAdmin)
 
 admin.site.unregister(TokenProxy)
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -68,3 +70,27 @@ class MasterChoice(BaseModel):
 
     def __str__(self):
         return f"{self.choice_type.name} - {self.value_en} / {self.value_ar}"
+
+
+def get_banner_image_path(instance, filename):
+    """
+    Generate a unique path for storing banner images.
+    """
+    return os.path.join(
+        settings.STORAGE_PATH,
+        "banner_images",
+        str(uuid.uuid4()),
+        filename,
+    )
+
+
+class BannerImage(BaseModel):
+    """
+    Model to store banner images.
+    """
+
+    image = models.ImageField(upload_to=get_banner_image_path)
+    name = models.CharField(max_length=255, blank=True, null=True)
+
+    def __str__(self):
+        return f"Banner Image {self.id}"

@@ -62,6 +62,7 @@ class UserSerializer(serializers.ModelSerializer):
             "id",
             "first_name",
             "last_name",
+            "dob",
             "birth_year",
             "email",
             "password",
@@ -181,13 +182,25 @@ class UserSerializer(serializers.ModelSerializer):
         license_number = validated_data.pop("license_number", None)
         documents = validated_data.pop("documents", [])
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
-        birth_year = validated_data.pop("birth_year", None)
         country_code = validated_data.pop("country_code", None)
         nationality = validated_data.pop("nationality", None)
         validated_data["is_active"] = False
 
+        if validated_data.get("dob"):
+            dob = validated_data["dob"]
+            if isinstance(dob, str):
+                # Convert string to date object
+                from datetime import datetime
+
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            validated_data["birth_year"] = dob.year if dob else None
+
+        birth_year = validated_data.pop("birth_year", None)
+        dob = validated_data.pop("dob", None)
+
         user = User.objects.create_user(**validated_data, user_type=user_type)
         user.manual_id = generate_manual_id()
+        user.dob = dob
         user.birth_year = birth_year
         user.country_code = country_code
         user.nationality = nationality
@@ -625,6 +638,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nickname",
             "gender",
             "gender_display",
+            "dob",
             "birth_year",
             "phone_number",
             "country_code",
@@ -733,9 +747,20 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)  # noqa
         organization_id = validated_data.pop("organization_id", None)
         profile_pic = validated_data.pop("social_profile_pic_url", None)
-        birth_year = validated_data.pop("birth_year", None)
         country_code = validated_data.pop("country_code", None)
         nationality = validated_data.pop("nationality", None)
+
+        if validated_data.get("dob"):
+            dob = validated_data["dob"]
+            if isinstance(dob, str):
+                # Convert string to date object
+                from datetime import datetime
+
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            validated_data["birth_year"] = dob.year if dob else None
+
+        birth_year = validated_data.pop("birth_year", None)
+        dob = validated_data.pop("dob", None)
 
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
@@ -794,6 +819,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if profile_pic and not user.profile_pic:
                 user.social_profile_pic_url = profile_pic
             user.birth_year = birth_year
+            user.dob = dob
             user.country_code = country_code
             user.nationality = nationality
             user.last_login = now()
@@ -812,6 +838,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if profile_pic:
                 user.social_profile_pic_url = profile_pic
             user.birth_year = birth_year
+            user.dob = dob
             user.country_code = country_code
             user.nationality = nationality
             user.save()
