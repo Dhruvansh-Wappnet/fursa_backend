@@ -2323,7 +2323,13 @@ class ListAllOpportunities(APIView):
                 learn_serve_opportunities = learn_serve_opportunities.filter(
                     created_by=request.user
                 )
+                # events = events.filter(created_by__user=request.user)
+                events = events.none()
+
+            elif filter_type == "organized_events":
                 events = events.filter(created_by__user=request.user)
+                volunteer_opportunities = volunteer_opportunities.none()
+                learn_serve_opportunities = learn_serve_opportunities.none()
 
             elif filter_type == "volunteer":
                 volunteer_opportunities = volunteer_opportunities.filter(
@@ -2354,14 +2360,23 @@ class ListAllOpportunities(APIView):
                         is_deleted=False,
                     ).distinct()
 
+                    events = events.none()
+
                     # Check events sponsored by this organization
-                    events = events.filter(
-                        event_sponsor_images__organization__user=request.user, is_deleted=False
-                    ).distinct()
+                    # events = events.filter(
+                    #     event_sponsor_images__organization__user=request.user, is_deleted=False
+                    # ).distinct()
                 else:
                     volunteer_opportunities = volunteer_opportunities.none()
                     learn_serve_opportunities = learn_serve_opportunities.none()
                     events = events.none()
+
+            elif filter_type == "sponsored_events":
+                events = events.filter(
+                    event_sponsor_images__organization__user=request.user, is_deleted=False
+                ).distinct()
+                volunteer_opportunities = volunteer_opportunities.none()
+                learn_serve_opportunities = learn_serve_opportunities.none()
 
             elif filter_type == "myevents":
                 events = events.filter(
