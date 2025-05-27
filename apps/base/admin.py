@@ -17,15 +17,24 @@ admin.site.register(MasterChoice)
 
 class BannerImageAdmin(admin.ModelAdmin):
     list_display = ("id", "name", "image_preview", "created_at")
+    readonly_fields = ("image_preview",)
+    fields = (
+        "name",
+        "image",
+    )
 
     def image_preview(self, obj):
         if obj.image:
             return format_html(
-                '<img src="{}" style="width: 100px; height: auto;" />', obj.image.url
+                '<img src="{}" style="max-width: 300px; height: auto; margin: 10px 0;" id="image_preview_tag" />',
+                obj.image.url,
             )
         return "No Image"
 
-    image_preview.short_description = "Preview"
+    image_preview.short_description = "Image Preview"
+
+    class Media:
+        js = ("admin/js/admin_image_preview.js",)
 
 
 admin.site.register(BannerImage, BannerImageAdmin)
