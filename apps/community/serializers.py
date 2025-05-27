@@ -5,7 +5,6 @@ import unicodedata
 
 import requests
 from django.conf import settings
-from django.core.cache import cache
 from rest_framework import serializers
 
 from .models import ForbiddenWord
@@ -33,49 +32,45 @@ def normalize_arabic_text(text):
 
 
 def get_forbidden_words():
-    """Retrieve forbidden words from cache or database."""
-    cache_key = "forbidden_words"
-    forbidden_words = cache.get(cache_key)
-    if forbidden_words is None:
-        forbidden_words = list(
-            ForbiddenWord.objects.filter(is_deleted=False).values("word_en", "word_ar")
-        )
-        # Normalize Arabic words for consistent matching
-        for word in forbidden_words:
-            if word["word_ar"]:
-                word["word_ar_normalized"] = normalize_arabic_text(word["word_ar"])
-        cache.set(cache_key, forbidden_words, timeout=3600)  # Cache for 1 hour
+    """Retrieve forbidden words from database."""
+    forbidden_words = list(
+        ForbiddenWord.objects.filter(is_deleted=False).values("word_en", "word_ar")
+    )
+    # Normalize Arabic words for consistent matching
+    for word in forbidden_words:
+        if word["word_ar"]:
+            word["word_ar_normalized"] = normalize_arabic_text(word["word_ar"])
     return forbidden_words
 
 
 def filter_forbidden_words(text, language):
-    """Filter forbidden words in the given text based on language, including partial matches."""
+    """Filter forbidden words in the given text based on language."""
     if not text:
         return text
+
     forbidden_words = get_forbidden_words()
+    result_text = text
+
     # Normalize input text for Arabic
     normalized_text = (
         normalize_arabic_text(text) if language == LanguageChoices.ARABIC else text
     )
-    result_text = text
+
     for word in forbidden_words:
         if language == LanguageChoices.ENGLISH and word["word_en"]:
-            # English: Match substring without word boundaries
-            pattern = re.escape(word["word_en"])
+            # English: Match whole words
+            pattern = r"\b" + re.escape(word["word_en"]) + r"\b"
             result_text = re.sub(pattern, "****", result_text, flags=re.IGNORECASE)
         elif language == LanguageChoices.ARABIC and word["word_ar"]:
-            # Arabic: Match normalized substring
-            pattern = re.escape(word["word_ar_normalized"])
-            # Find matches in normalized text to determine positions
+            # Arabic: Match normalized words
+            pattern = r"\b" + re.escape(word["word_ar_normalized"]) + r"\b"
             matches = [
                 (m.start(), m.end())
                 for m in re.finditer(pattern, normalized_text, flags=re.IGNORECASE)
             ]
-            # Replace in original text to preserve diacritics
             for start, end in matches:
-                # Assume the original text has the same length for simplicity
-                # This works because normalization doesn't change string length significantly
                 result_text = result_text[:start] + "****" + result_text[end:]
+
     return result_text
 
 
