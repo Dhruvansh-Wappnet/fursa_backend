@@ -73,3 +73,27 @@ class OrganizationDocument(BaseModel):
     )
     document = models.FileField(upload_to=get_document_path)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+
+class OrganizationStatistics(BaseModel):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="organization_statistics"
+    )
+    year = models.IntegerField()
+    organization_hours = models.FloatField(default=0)
+    vol_opportunity_organized = models.IntegerField(default=0)
+    learn_opportunity_organized = models.IntegerField(default=0)
+    sponsored = models.IntegerField(default=0)
+
+    class Meta:
+        unique_together = ("user", "year")
+        ordering = ["-year", "-organization_hours"]
+        verbose_name = "Organization Statistics"
+        verbose_name_plural = "Organization Statistics"
+        indexes = [
+            models.Index(fields=["-year", "-organization_hours"]),
+            models.Index(fields=["user", "year"]),
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} - {self.year} Statistics"

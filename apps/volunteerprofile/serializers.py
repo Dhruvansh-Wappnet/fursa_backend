@@ -68,7 +68,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     is_public = serializers.BooleanField(required=False)
     is_verified = serializers.BooleanField(required=False)
 
-    badge_info = serializers.SerializerMethodField()
+    # badge_info = serializers.SerializerMethodField()
     statistics = serializers.SerializerMethodField()
 
     class Meta:
@@ -99,9 +99,9 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "total_certificates",
             "opportunities_organized",
             "current_rank",
-            "current_badge",
+            # "current_badge",
             "current_year_hours",
-            "badge_info",
+            # "badge_info",
             "statistics",
             "_interests",
             "interest_display",
@@ -203,36 +203,36 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
 
         return instance
 
-    def get_badge_info(self, obj):
-        if not obj.current_badge:
-            return None
+    # def get_badge_info(self, obj):
+    #     if not obj.current_badge:
+    #         return None
 
-        badge_details = {
-            "GOLD": {
-                "color": "#FFD700",
-                "icon": "gold-medal",
-                "description": "Top performer with 100+ volunteer hours",
-            },
-            "SILVER": {
-                "color": "#C0C0C0",
-                "icon": "silver-medal",
-                "description": "Outstanding volunteer with 50+ hours",
-            },
-            "BRONZE": {
-                "color": "#CD7F32",
-                "icon": "bronze-medal",
-                "description": "Active volunteer with 20+ hours",
-            },
-        }
+    #     badge_details = {
+    #         "GOLD": {
+    #             "color": "#FFD700",
+    #             "icon": "gold-medal",
+    #             "description": "Top performer with 100+ volunteer hours",
+    #         },
+    #         "SILVER": {
+    #             "color": "#C0C0C0",
+    #             "icon": "silver-medal",
+    #             "description": "Outstanding volunteer with 50+ hours",
+    #         },
+    #         "BRONZE": {
+    #             "color": "#CD7F32",
+    #             "icon": "bronze-medal",
+    #             "description": "Active volunteer with 20+ hours",
+    #         },
+    #     }
 
-        return badge_details.get(obj.current_badge, None)
+    #     return badge_details.get(obj.current_badge, None)
 
     def get_statistics(self, obj):
         return {
             "current_year": {
                 "hours": obj.current_year_hours,
                 "rank": obj.current_rank,
-                "badge": obj.current_badge,
+                # "badge": obj.current_badge,
             },
             "all_time": {
                 "total_hours": obj.total_volunteer_hours,

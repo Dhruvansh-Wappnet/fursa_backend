@@ -26,6 +26,7 @@ from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.serializers import CustomUserSerializer  # noqa
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
+from apps.organizationprofile.models import OrganizationStatistics
 
 
 def translate_event_data(data, source_lang="en"):
@@ -656,14 +657,25 @@ class EventSerializer(serializers.ModelSerializer):
                 organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
                 position = request.POST.get(f"event_sponsor_images_position_{idx}")
 
-                EventSponsorImage.objects.create(
-                    event=event,
-                    image=None,
-                    organization=OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
-                    position=int(position) if position else None,
-                )
+                if organization_id:
+                    organization = OrganizationProfile.objects.get(id=organization_id)
+                    EventSponsorImage.objects.create(
+                        event=event,
+                        image=None,
+                        organization=organization,
+                        position=int(position) if position else None,
+                    )
+
+                    # Update sponsor statistics for the organization
+                    org_user = organization.user
+                    current_year = timezone.now().year
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                    )
+
+                    if not created:
+                        stats.sponsored += 1
+                        stats.save()
 
             # Refresh the event to include related fields in the response
             event.refresh_from_db()
@@ -765,8 +777,6 @@ class EventSerializer(serializers.ModelSerializer):
                         idx = key.split("_")[-1]
                         EventImage.objects.create(event=instance, image=request.FILES[key])
 
-            instance.event_sponsor_images.all().delete()
-
             #
             # Get existing image IDs that should be kept
             existing_image_ids = request.POST.getlist("existing_image_ids", [])
@@ -782,25 +792,99 @@ class EventSerializer(serializers.ModelSerializer):
                         image=request.FILES[key],
                     )
 
+            # Extract sponsor-related keys from request.POST
             sponsor_keys = [
                 key
                 for key in request.POST
                 if key.startswith("event_sponsor_images_organization_")
             ]
+
+            # Collect new sponsor data from the form
+            new_sponsor_data = []
             for key in sponsor_keys:
                 idx = key.split("_")[-1]
                 organization_id = request.POST.get(f"event_sponsor_images_organization_{idx}")
                 position = request.POST.get(f"event_sponsor_images_position_{idx}")
-                # image = request.FILES.get(f"event_sponsor_images_{idx}")  # Can be None
+                image = request.FILES.get(f"event_sponsor_images_{idx}")  # Can be None
 
-                EventSponsorImage.objects.create(
-                    event=instance,
-                    image=None,
-                    organization=OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
-                    position=int(position) if position else None,
-                )
+                if organization_id:  # Ensure organization_id is provided
+                    new_sponsor_data.append(
+                        {
+                            "organization_id": int(organization_id),
+                            "position": int(position) if position else None,
+                            "image": image,
+                        }
+                    )
+
+            # Get existing organization IDs from the event's sponsor images
+            existing_organization_ids = set(
+                instance.event_sponsor_images.values_list("organization_id", flat=True)
+            )
+
+            # Get new organization IDs from form data
+            new_organization_ids = {data["organization_id"] for data in new_sponsor_data}
+
+            # Identify added and removed organization IDs
+            added_organization_ids = new_organization_ids - existing_organization_ids
+            removed_organization_ids = existing_organization_ids - new_organization_ids
+
+            # Update OrganizationStatistics for removed organizations
+            current_year = timezone.now().year
+            for org_id in removed_organization_ids:
+                try:
+                    org_user = OrganizationProfile.objects.get(id=org_id).user
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 0}
+                    )
+                    if (
+                        not created and stats.sponsored > 0
+                    ):  # Ensure sponsored doesn't go negative
+                        stats.sponsored -= 1
+                        stats.save()
+                except OrganizationProfile.DoesNotExist:
+                    continue  # Skip if organization doesn't exist
+
+            # Update OrganizationStatistics for added organizations
+            for org_id in added_organization_ids:
+                try:
+                    org_user = OrganizationProfile.objects.get(id=org_id).user
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                    )
+                    if not created:
+                        stats.sponsored += 1
+                        stats.save()
+                except OrganizationProfile.DoesNotExist:
+                    continue  # Skip if organization doesn't exist
+
+            # Update EventSponsorImage records
+            # Instead of deleting all, update existing and create new ones
+            existing_sponsor_images = {
+                img.organization_id: img for img in instance.event_sponsor_images.all()
+            }
+
+            for data in new_sponsor_data:
+                org_id = data["organization_id"]
+                if org_id in existing_sponsor_images:
+                    # Update existing sponsor image
+                    sponsor_image = existing_sponsor_images[org_id]
+                    sponsor_image.position = data["position"]
+                    if data["image"]:  # Update image only if a new one is provided
+                        sponsor_image.image = None
+                    sponsor_image.save()
+                else:
+                    # Create new sponsor image
+                    EventSponsorImage.objects.create(
+                        event=instance,
+                        organization=OrganizationProfile.objects.get(id=org_id),
+                        position=data["position"],
+                        image=None,
+                    )
+
+            # Delete sponsor images for removed organizations
+            instance.event_sponsor_images.filter(
+                organization_id__in=removed_organization_ids
+            ).delete()
 
             instance.refresh_from_db()
             return instance

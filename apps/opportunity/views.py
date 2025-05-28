@@ -76,6 +76,7 @@ from apps.event.serializers import EventSerializer
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
 from apps.volunteerprofile.models import VolunteerProfile
+from apps.volunteerprofile.models import VolunteerStatistics
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -255,6 +256,21 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 }
             )
         instance.delete()
+        if self.request.user.user_type == "volunteer":
+            self.request.user.volunteer_profile.opportunities_organized -= 1
+            self.request.user.volunteer_profile.save()
+
+            current_year = timezone.now().year
+            stats, created = VolunteerStatistics.objects.get_or_create(
+                user=self.request.user,
+                year=current_year,
+                defaults={
+                    "opportunities_organized": 0,
+                },
+            )
+            if not created:
+                stats.opportunities_organized -= 1
+                stats.save()
 
     def list(self, request, *args, **kwargs):
         """
@@ -848,6 +864,21 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         try:
             self.perform_destroy(instance)
+            if request.user.user_type == "volunteer":
+                request.user.volunteer_profile.opportunities_organized -= 1
+                request.user.volunteer_profile.save()
+
+                current_year = timezone.now().year
+                stats, created = VolunteerStatistics.objects.get_or_create(
+                    user=request.user,
+                    year=current_year,
+                    defaults={
+                        "opportunities_organized": 0,
+                    },
+                )
+                if not created:
+                    stats.opportunities_organized -= 1
+                    stats.save()
         except Exception as e:
             return CustomResponse(
                 data=None,
@@ -1529,6 +1560,22 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         registration=registration
                     )
 
+                    if volunteer_user.user_type == "volunteer":
+                        volunteer_user.volunteer_profile.total_opportunities += 1
+                        volunteer_user.volunteer_profile.save()
+
+                        current_year = timezone.now().year
+                        stats, created = VolunteerStatistics.objects.get_or_create(
+                            user=volunteer_user,
+                            year=current_year,
+                            defaults={
+                                "opportunities_participated": 1,
+                            },
+                        )
+                        if not created:
+                            stats.opportunities_participated += 1
+                            stats.save()
+
                     # Send email notification to the volunteer
                     subject = "Registration Confirmation for Volunteer Opportunity"
                     html_message = render_to_string(
@@ -1729,6 +1776,22 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
                         # Delete the registration permanently
                         registration.delete()
+
+                        if volunteer_user.user_type == "volunteer":
+                            volunteer_user.volunteer_profile.total_opportunities -= 1
+                            volunteer_user.volunteer_profile.save()
+
+                            current_year = timezone.now().year
+                            stats, created = VolunteerStatistics.objects.get_or_create(
+                                user=volunteer_user,
+                                year=current_year,
+                                defaults={
+                                    "opportunities_participated": 0,
+                                },
+                            )
+                            if not created:
+                                stats.opportunities_participated -= 1
+                                stats.save()
 
                         # Send email notification to the volunteer
                         subject = "Volunteer Opportunity Unregistration Notification"
@@ -2480,7 +2543,7 @@ class ListAllOpportunities(APIView):
                 page = paginator.paginate_queryset(combined_data, request, view=self)
                 if page is not None:
                     return paginator.get_paginated_response(page)
-            except Exception as e:
+            except Exception as e: #noqa
                 pass
 
         return CustomResponse(
@@ -3731,6 +3794,22 @@ class UnregisterVolunteerOpportunityView(APIView):
             # Delete the registration permanently
             registration.delete()
 
+            if user.user_type == "volunteer":
+                user.volunteer_profile.total_opportunities -= 1
+                user.volunteer_profile.save()
+
+                current_year = timezone.now().year
+                stats, created = VolunteerStatistics.objects.get_or_create(
+                    user=user,
+                    year=current_year,
+                    defaults={
+                        "opportunities_participated": 0,
+                    },
+                )
+                if not created:
+                    stats.opportunities_participated -= 1
+                    stats.save()
+
             # Send email notification to opportunity creator
             subject = "Volunteer Unregistration Notification"
             html_message = render_to_string(
@@ -4035,6 +4114,22 @@ class AdminOpportunityDeletionActionView(APIView):
                 opportunity.deletion_status = DeletionStatusChoices.APPROVED
                 opportunity.is_deleted = True
                 opportunity.save()
+
+                if user.user_type == "volunteer":
+                    user.volunteer_profile.opportunities_organized -= 1
+                    user.volunteer_profile.save()
+
+                    current_year = timezone.now().year
+                    stats, created = VolunteerStatistics.objects.get_or_create(
+                        user=user,
+                        year=current_year,
+                        defaults={
+                            "opportunities_organized": 0,
+                        },
+                    )
+                    if not created:
+                        stats.opportunities_organized -= 1
+                        stats.save()
 
                 # Send notification to the user
                 title_en = "Opportunity Deletion Request Approved"

@@ -35,6 +35,7 @@ from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
+from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 
@@ -525,6 +526,49 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
         opportunity = VolunteerOpportunity.objects.create(**validated_data)
 
+        if user.user_type == "volunteer":
+            user.volunteer_profile.opportunities_organized += 1
+            user.volunteer_profile.save()
+
+            # Get or create statistics for current year
+            current_year = timezone.now().year
+            stats, created = VolunteerStatistics.objects.get_or_create(
+                user=user,
+                year=current_year,
+                defaults={
+                    "opportunities_organized": 1,
+                },
+            )
+
+            if not created:
+                stats.opportunities_organized += 1
+                stats.save()
+
+        if user.user_type == "organization":
+            organization_hours = (
+                (opportunity.end_date - opportunity.start_date).total_seconds()
+                / 86400
+                * opportunity.volunteer_hours_per_day
+            )
+
+            # Get or create statistics for current year
+            current_year = timezone.now().year
+            stats, created = OrganizationStatistics.objects.get_or_create(
+                user=user,
+                year=current_year,
+                defaults={
+                    "organization_hours": organization_hours,
+                    "vol_opportunity_organized": 1,
+                },
+            )
+
+            if not created:
+                stats.organization_hours += organization_hours
+                stats.vol_opportunity_organized += 1
+                stats.save()
+
+            # Update sponsor statistics for each sponsoring organization
+
         user_approval = UserTypeApproval.objects.filter(
             user_type=opportunity.created_by.user_type
         ).first()
@@ -618,6 +662,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             # Create only if at least organization or position is provided
             if sponsor_image_data["organization"] or sponsor_image_data["position"]:
                 OpportunitySponsorImage.objects.create(**sponsor_image_data)
+
+                # Update sponsor statistics for the organization
+                if sponsor_image_data["organization"]:
+                    org_user = sponsor_image_data["organization"].user
+                    current_year = timezone.now().year
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                    )
+
+                    if not created:
+                        stats.sponsored += 1
+                        stats.save()
 
             i += 1
 
@@ -1180,6 +1236,45 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             opportunity = LearnServeOpportunity.objects.create(**validated_data)
 
+            if user.user_type == "volunteer":
+                user.volunteer_profile.opportunities_organized += 1
+                user.volunteer_profile.save()
+
+                # Get or create statistics for current year
+                current_year = timezone.now().year
+                stats, created = VolunteerStatistics.objects.get_or_create(
+                    user=user,
+                    year=current_year,
+                    defaults={
+                        "opportunities_organized": 1,
+                    },
+                )
+
+                if not created:
+                    stats.opportunities_organized += 1
+                    stats.save()
+
+            if user.user_type == "organization":
+                organization_hours = (
+                    opportunity.end_date - opportunity.start_date
+                ).total_seconds() / 3600
+
+                # Get or create statistics for current year
+                current_year = timezone.now().year
+                stats, created = OrganizationStatistics.objects.get_or_create(
+                    user=user,
+                    year=current_year,
+                    defaults={
+                        "organization_hours": organization_hours,
+                        "learn_opportunity_organized": 1,
+                    },
+                )
+
+                if not created:
+                    stats.organization_hours += organization_hours
+                    stats.learn_opportunity_organized += 1
+                    stats.save()
+
             user_approval = UserTypeApproval.objects.filter(
                 user_type=opportunity.created_by.user_type
             ).first()
@@ -1252,6 +1347,19 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 }
                 if sponsor_image_data["organization"] or sponsor_image_data["position"]:
                     OpportunitySponsorImage.objects.create(**sponsor_image_data)
+
+                    # Update sponsor statistics for the organization
+                    if sponsor_image_data["organization"]:
+                        org_user = sponsor_image_data["organization"].user
+                        current_year = timezone.now().year
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                        )
+
+                        if not created:
+                            stats.sponsored += 1
+                            stats.save()
+
                 i += 1
 
             return opportunity
@@ -2052,8 +2160,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                     )
                             # If no time conflict (or times not provided), no conflict
 
-                print("3333333333333333333333333333333333333333")
-
             return data
 
         except ValidationError as e:  # noqa
@@ -2070,7 +2176,26 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data["user"] = self.context["request"].user
-        return VolunteerOpportunityRegistration.objects.create(**validated_data)
+        registrations = VolunteerOpportunityRegistration.objects.create(**validated_data)
+        user = validated_data["user"]
+        if user.user_type == "volunteer":
+            user.volunteer_profile.total_opportunities += 1
+            user.volunteer_profile.save()
+
+            current_year = timezone.now().year
+            stats, created = VolunteerStatistics.objects.get_or_create(
+                user=user,
+                year=current_year,
+                defaults={
+                    "opportunities_participated": 1,
+                },
+            )
+
+            if not created:
+                stats.opportunities_participated += 1
+                stats.save()
+
+        return registrations
 
 
 class VolunteerOpportunityTeamSerializer(serializers.ModelSerializer):

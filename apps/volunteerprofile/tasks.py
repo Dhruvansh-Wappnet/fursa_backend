@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from .models import VolunteerStatistics
 from apps.opportunity.constants import OpportunityStatusChoices
+from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.volunteerprofile.models import generate_qr_code
 from apps.volunteerprofile.models import get_qr_code_path
@@ -65,75 +66,111 @@ def generate_missing_qr_codes():
 
 @shared_task
 def update_volunteer_statistics():
-    """Update statistics for all volunteers"""
-    current_year = timezone.now().year
-    logger.info(f"Starting volunteer statistics update for year {current_year}")
+    """
+    Update statistics for all volunteers including:
+    - Total volunteer hours from completed opportunities (calculated using start_date and end_date)
+    - Total certificates earned from LearnServe opportunities
+    Updates both VolunteerStatistics (yearly) and VolunteerProfile (all-time) models
+    """
+    logger.info("Starting volunteer statistics update")
 
-    # Get all completed opportunities and their registrations
-    registrations = VolunteerOpportunityRegistration.objects.filter(
+    # Get all completed volunteer opportunities and their registrations
+    volunteer_registrations = VolunteerOpportunityRegistration.objects.filter(
         is_deleted=False,
         opportunity__is_deleted=False,
         opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
     ).select_related("opportunity", "user", "user__volunteer_profile")
 
-    logger.info(f"Found {registrations.count()} completed registrations")
+    # Get all LearnServe registrations with certificates
+    learn_serve_registrations = LearnServeOpportunityRegistration.objects.filter(
+        is_deleted=False, opportunity__is_deleted=False, is_certified=True
+    ).select_related("opportunity", "user", "user__volunteer_profile")
 
-    # Group registrations by volunteer and year
-    volunteer_stats = {}
-    skipped_count = 0
-    for reg in registrations:
-        # Skip if user or volunteer profile is missing or deleted
+    # Initialize statistics tracking
+    volunteer_stats = {}  # For yearly statistics
+    profile_stats = {}  # For all-time statistics
+
+    # Process volunteer hours from completed opportunities
+    for reg in volunteer_registrations:
         if not reg.user or reg.user.is_deleted:
-            skipped_count += 1
             continue
 
-        if (
-            not hasattr(reg.user, "volunteer_profile")
-            or not reg.user.volunteer_profile
-            or getattr(reg.user.volunteer_profile, "is_deleted", False)
-        ):
-            skipped_count += 1
+        if not hasattr(reg.user, "volunteer_profile") or not reg.user.volunteer_profile:
             continue
 
-        # Skip if opportunity dates are invalid
-        if not reg.opportunity.end_date:
-            skipped_count += 1
+        if not reg.opportunity.start_date or not reg.opportunity.end_date:
+            logger.warning(f"Skipping opportunity {reg.opportunity.id} due to missing dates")
             continue
 
-        year = reg.opportunity.end_date.year
         volunteer = reg.user.volunteer_profile
+        year = reg.opportunity.end_date.year
 
+        # Calculate total days (including both start and end dates)
+        total_days = (reg.opportunity.end_date - reg.opportunity.start_date).days + 1
+
+        # Get hours per day from opportunity
+        hours_per_day = reg.opportunity.volunteer_hours_per_day or 0
+        if hours_per_day < 0:
+            hours_per_day = 0
+
+        # Calculate total hours for this opportunity
+        total_hours = total_days * hours_per_day
+
+        # Update yearly statistics
         key = (volunteer.id, year)
         if key not in volunteer_stats:
             volunteer_stats[key] = {
                 "volunteer": volunteer,
                 "year": year,
                 "volunteer_hours": 0,
-                "opportunities_participated": 0,
-                "opportunities_organized": 0,
+                "certificates_earned": 0,
             }
+        volunteer_stats[key]["volunteer_hours"] += total_hours
 
-        stats = volunteer_stats[key]
+        # Update all-time statistics
+        if volunteer.id not in profile_stats:
+            profile_stats[volunteer.id] = {
+                "volunteer": volunteer,
+                "total_volunteer_hours": 0,
+                "total_certificates": 0,
+            }
+        profile_stats[volunteer.id]["total_volunteer_hours"] += total_hours
 
-        # Ensure volunteer_hours_per_day is a valid number
-        hours = reg.opportunity.volunteer_hours_per_day or 0
-        if hours < 0:
-            hours = 0
+    # Process certificates from LearnServe opportunities
+    for reg in learn_serve_registrations:
+        if not reg.user or reg.user.is_deleted:
+            continue
 
-        stats["volunteer_hours"] += hours
-        stats["opportunities_participated"] += 1
+        if not hasattr(reg.user, "volunteer_profile") or not reg.user.volunteer_profile:
+            continue
 
-        # Count organized opportunities
-        if reg.opportunity.created_by == reg.user:
-            stats["opportunities_organized"] += 1
+        volunteer = reg.user.volunteer_profile
+        year = (
+            reg.opportunity.end_date.year if reg.opportunity.end_date else timezone.now().year
+        )
 
-    logger.info(
-        f"Processed {len(volunteer_stats)} volunteer-year combinations (skipped {skipped_count})"
-    )
+        # Update yearly statistics
+        key = (volunteer.id, year)
+        if key not in volunteer_stats:
+            volunteer_stats[key] = {
+                "volunteer": volunteer,
+                "year": year,
+                "volunteer_hours": 0,
+                "certificates_earned": 0,
+            }
+        volunteer_stats[key]["certificates_earned"] += 1
 
-    # Update or create statistics records
-    updated_count = 0
-    created_count = 0
+        # Update all-time statistics
+        if volunteer.id not in profile_stats:
+            profile_stats[volunteer.id] = {
+                "volunteer": volunteer,
+                "total_volunteer_hours": 0,
+                "total_certificates": 0,
+            }
+        profile_stats[volunteer.id]["total_certificates"] += 1
+
+    # Update VolunteerStatistics records
+    updated_stats_count = 0
     for key, stats in volunteer_stats.items():
         try:
             volunteer_stat, created = VolunteerStatistics.objects.get_or_create(
@@ -141,97 +178,39 @@ def update_volunteer_statistics():
                 year=stats["year"],
                 defaults={
                     "volunteer_hours": stats["volunteer_hours"],
-                    "opportunities_participated": stats["opportunities_participated"],
-                    "opportunities_organized": stats["opportunities_organized"],
+                    "certificates_earned": stats["certificates_earned"],
                 },
             )
 
-            if created:
-                created_count += 1
-            else:
-                updated_count += 1
+            if not created:
                 volunteer_stat.volunteer_hours = stats["volunteer_hours"]
-                volunteer_stat.opportunities_participated = stats["opportunities_participated"]
-                volunteer_stat.opportunities_organized = stats["opportunities_organized"]
+                volunteer_stat.certificates_earned = stats["certificates_earned"]
                 volunteer_stat.save()
+
+            updated_stats_count += 1
         except Exception as e:
             logger.error(
                 f"Error updating statistics for volunteer {key[0]}, year {key[1]}: {str(e)}"
             )
 
-    logger.info(
-        f"Created {created_count} new statistics records, updated {updated_count} existing records"
-    )
-
-    # Update rankings for each year without using window functions
-    years = VolunteerStatistics.objects.values_list("year", flat=True).distinct()
-
-    for year in years:
+    # Update VolunteerProfile records
+    updated_profiles_count = 0
+    for volunteer_id, stats in profile_stats.items():
         try:
-            # For each year, get stats ordered by volunteer hours
-            stats_for_year = list(
-                VolunteerStatistics.objects.filter(year=year, is_deleted=False).order_by(
-                    "-volunteer_hours"
-                )
-            )
-
-            # Reset ranks for this year first
-            VolunteerStatistics.objects.filter(year=year).update(rank=None)
-
-            # Manually assign rank
-            current_rank = 1
-            current_hours = None
-
-            for i, stat in enumerate(stats_for_year):
-                # If hours are different from previous, increment rank (dense rank behavior)
-                if current_hours != stat.volunteer_hours:
-                    current_rank = i + 1
-                    current_hours = stat.volunteer_hours
-
-                # Update the rank in a separate query
-                VolunteerStatistics.objects.filter(id=stat.id).update(rank=current_rank)
-
-            logger.info(f"Updated ranks for {len(stats_for_year)} volunteers for year {year}")
+            volunteer = stats["volunteer"]
+            volunteer.total_volunteer_hours = stats["total_volunteer_hours"]
+            volunteer.total_certificates = stats["total_certificates"]
+            volunteer.save(update_fields=["total_volunteer_hours", "total_certificates"])
+            updated_profiles_count += 1
         except Exception as e:
-            logger.error(f"Error updating ranks for year {year}: {str(e)}")
-
-    return f"Volunteer statistics updated successfully: {created_count} created, {updated_count} updated"
-
-
-@shared_task
-def cleanup_old_statistics():
-    """Remove statistics older than 5 years"""
-    cutoff_year = timezone.now().year - 5
-    logger.info(f"Starting cleanup of statistics older than {cutoff_year}")
-
-    try:
-        # Count records to be affected
-        old_stats_count = VolunteerStatistics.objects.filter(year__lt=cutoff_year).count()
-        logger.info(f"Found {old_stats_count} statistics records older than {cutoff_year}")
-
-        if old_stats_count == 0:
-            return f"No statistics found older than {cutoff_year}"
-
-        # Use soft delete if available, otherwise hard delete
-        if hasattr(VolunteerStatistics, "is_deleted"):
-            affected = VolunteerStatistics.objects.filter(year__lt=cutoff_year).update(
-                is_deleted=True
+            logger.error(
+                f"Error updating profile statistics for volunteer {volunteer_id}: {str(e)}"
             )
-            logger.info(f"Soft-deleted {affected} statistics records older than {cutoff_year}")
-            return f"Soft-deleted {affected} statistics records older than {cutoff_year}"
-        else:
-            # Hard delete with safeguards
-            result = VolunteerStatistics.objects.filter(year__lt=cutoff_year).delete()
-            deleted_count = result[0] if isinstance(result, tuple) else 0
-            logger.info(
-                f"Hard-deleted {deleted_count} statistics records older than {cutoff_year}"
-            )
-            return f"Hard-deleted {deleted_count} statistics records older than {cutoff_year}"
 
-    except Exception as e:
-        error_msg = f"Error cleaning up old statistics: {str(e)}"
-        logger.error(error_msg)
-        return error_msg
+    logger.info(
+        f"Statistics update completed: {updated_stats_count} yearly records, {updated_profiles_count} profiles updated"
+    )
+    return f"Statistics update completed: {updated_stats_count} yearly records, {updated_profiles_count} profiles updated"
 
 
 @shared_task

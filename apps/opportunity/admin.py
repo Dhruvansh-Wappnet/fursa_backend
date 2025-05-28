@@ -19,6 +19,8 @@ from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_email_task  # Import the email task
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationStatistics
+from apps.volunteerprofile.models import VolunteerStatistics
 
 
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
@@ -224,6 +226,42 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         opportunity.is_deleted = True
         opportunity.save()
 
+        if opportunity.created_by.user_type == "volunteer":
+            opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+            opportunity.created_by.volunteer_profile.save()
+
+            current_year = timezone.now().year
+            stats, created = VolunteerStatistics.objects.get_or_create(
+                user=opportunity.created_by,
+                year=current_year,
+                defaults={
+                    "opportunities_organized": 0,
+                },
+            )
+            if not created:
+                stats.opportunities_organized -= 1
+                stats.save()
+
+        if opportunity.created_by.user_type == "organization":
+            current_year = timezone.now().year
+            stats, created = OrganizationStatistics.objects.get_or_create(
+                user=opportunity.created_by,
+                year=current_year,
+                defaults={
+                    "organization_hours": 0,
+                    "vol_opportunity_organized": 0,
+                    "learn_opportunity_organized": 0,
+                },
+            )
+            if not created:
+                stats.organization_hours -= (
+                    (opportunity.end_date - opportunity.start_date).total_seconds()
+                    / 86400
+                    * opportunity.volunteer_hours_per_day
+                )
+                stats.vol_opportunity_organized -= 1
+                stats.save()
+
         # Send notification to the creator
         title_en = "Opportunity Deletion Request Approved"
         title_ar = "تمت الموافقة على طلب حذف الفرصة"
@@ -378,6 +416,42 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             opportunity.is_deleted = True
             opportunity.save()
             updated += 1
+
+            if opportunity.created_by.user_type == "volunteer":
+                opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+                opportunity.created_by.volunteer_profile.save()
+
+                current_year = timezone.now().year
+                stats, created = VolunteerStatistics.objects.get_or_create(
+                    user=opportunity.created_by,
+                    year=current_year,
+                    defaults={
+                        "opportunities_organized": 0,
+                    },
+                )
+                if not created:
+                    stats.opportunities_organized -= 1
+                    stats.save()
+
+            if opportunity.created_by.user_type == "organization":
+                current_year = timezone.now().year
+                stats, created = OrganizationStatistics.objects.get_or_create(
+                    user=opportunity.created_by,
+                    year=current_year,
+                    defaults={
+                        "organization_hours": 0,
+                        "vol_opportunity_organized": 0,
+                        "learn_opportunity_organized": 0,
+                    },
+                )
+                if not created:
+                    stats.organization_hours -= (
+                        (opportunity.end_date - opportunity.start_date).total_seconds()
+                        / 86400
+                        * opportunity.volunteer_hours_per_day
+                    )
+                    stats.vol_opportunity_organized -= 1
+                    stats.save()
 
             # Send notification to the creator
             title_en = "Opportunity Deletion Request Approved"
@@ -738,6 +812,40 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         opportunity.is_deleted = True
         opportunity.save()
 
+        if opportunity.created_by.user_type == "volunteer":
+            opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+            opportunity.created_by.volunteer_profile.save()
+
+            current_year = timezone.now().year
+            stats, created = VolunteerStatistics.objects.get_or_create(
+                user=opportunity.created_by,
+                year=current_year,
+                defaults={
+                    "opportunities_organized": 0,
+                },
+            )
+            if not created:
+                stats.opportunities_organized -= 1
+                stats.save()
+
+        if opportunity.created_by.user_type == "organization":
+            current_year = timezone.now().year
+            stats, created = OrganizationStatistics.objects.get_or_create(
+                user=opportunity.created_by,
+                year=current_year,
+                defaults={
+                    "organization_hours": 0,
+                    "vol_opportunity_organized": 0,
+                    "learn_opportunity_organized": 0,
+                },
+            )
+            if not created:
+                stats.organization_hours -= (
+                    opportunity.end_date - opportunity.start_date
+                ).total_seconds() / 3600
+                stats.learn_opportunity_organized -= 1
+                stats.save()
+
         # Send notification to the creator
         title_en = "Opportunity Deletion Request Approved"
         title_ar = "تمت الموافقة على طلب حذف الفرصة"
@@ -892,6 +1000,40 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.is_deleted = True
             opportunity.save()
             updated += 1
+
+            if opportunity.created_by.user_type == "volunteer":
+                opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+                opportunity.created_by.volunteer_profile.save()
+
+                current_year = timezone.now().year
+                stats, created = VolunteerStatistics.objects.get_or_create(
+                    user=opportunity.created_by,
+                    year=current_year,
+                    defaults={
+                        "opportunities_organized": 0,
+                    },
+                )
+                if not created:
+                    stats.opportunities_organized -= 1
+                    stats.save()
+
+            if opportunity.created_by.user_type == "organization":
+                current_year = timezone.now().year
+                stats, created = OrganizationStatistics.objects.get_or_create(
+                    user=opportunity.created_by,
+                    year=current_year,
+                    defaults={
+                        "organization_hours": 0,
+                        "vol_opportunity_organized": 0,
+                        "learn_opportunity_organized": 0,
+                    },
+                )
+                if not created:
+                    stats.organization_hours -= (
+                        opportunity.end_date - opportunity.start_date
+                    ).total_seconds() / 3600
+                    stats.learn_opportunity_organized -= 1
+                    stats.save()
 
             # Send notification to the creator
             title_en = "Opportunity Deletion Request Approved"
