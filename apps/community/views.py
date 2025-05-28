@@ -174,9 +174,10 @@ class PostViewSet(viewsets.ModelViewSet):
         # New filters
         user_filter = self.request.query_params.get("user")
         proposing_idea = self.request.query_params.get("proposing_idea")
-        needs_support = self.request.query_params.get("needs_support")
+        # needs_support = self.request.query_params.get("needs_support")
         is_funding_required = self.request.query_params.get("is_funding_required")
         search = self.request.query_params.get("search")
+        post = self.request.query_params.get("post")
 
         # Apply existing filters
         if title_en:
@@ -210,13 +211,16 @@ class PostViewSet(viewsets.ModelViewSet):
             proposing_idea_bool = proposing_idea.lower() == "true"
             queryset = queryset.filter(proposing_idea=proposing_idea_bool)
 
-        if needs_support:
-            needs_support_bool = needs_support.lower() == "true"
-            queryset = queryset.filter(needs_support=needs_support_bool)
+        # if needs_support:
+        #     needs_support_bool = needs_support.lower() == "true"
+        #     queryset = queryset.filter(needs_support=needs_support_bool)
 
         if is_funding_required:
             is_funding_required_bool = is_funding_required.lower() == "true"
             queryset = queryset.filter(is_funding_required=is_funding_required_bool)
+
+        if post:
+            queryset = queryset.filter(is_funding_required=False, proposing_idea=False)
 
         # Text search - search in title and idea text
         if search:
