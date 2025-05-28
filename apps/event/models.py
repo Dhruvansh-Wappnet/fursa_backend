@@ -74,6 +74,16 @@ class Event(BaseModel):
         limit_choices_to={"choice_type__name": "opportunity_gender"},
     )
 
+    # attendance_type
+    attendance_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_attendance_types",
+        limit_choices_to={"choice_type__name": "event_attendance_type"},
+    )
+
     # Titles in both languages
     title_en = models.CharField(max_length=255, null=True, blank=True)
     title_ar = models.CharField(max_length=255, null=True, blank=True)
@@ -162,6 +172,26 @@ class EventSponsorImage(BaseModel):
         return f"Sponsor Image for {self.event}"
 
 
+class EventTimeSlot(BaseModel):
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.SET_NULL,
+        related_name="event_time_slots",
+        null=True,
+        blank=True,
+    )
+    date = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    participants_needed = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("event", "date", "start_time", "end_time")
+
+    def __str__(self):
+        return f"{self.event} - {self.date} {self.start_time} - {self.end_time}"
+
+
 class EventRegistration(BaseModel):
     """Registration model for event participants"""
 
@@ -175,6 +205,14 @@ class EventRegistration(BaseModel):
         on_delete=models.CASCADE,
         related_name="event_registrations",
     )
+    time_slot = models.ForeignKey(
+        EventTimeSlot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="registrations",
+    )
+
     registration_date = models.DateTimeField(auto_now_add=True)
     registration_status = models.CharField(
         max_length=20,

@@ -1,0 +1,9 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ post.user.first_name }},</p>
+<p>You have received a message regarding your post "<b>{{ post.title_en }}</b>" from {{ sender.get_full_name }}.</p>
+<p>Message:</p>
+<p><i>{{ message }}</i></p>
+<p>You can reply to this email to contact the sender directly.</p>
+{% endblock content %}
