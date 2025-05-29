@@ -11,9 +11,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 
-from .serializers import TopOrganizationOpportunitySerializer
-from .serializers import TopOrganizationSponsoredSerializer
-from .serializers import TopVolunteerHoursSerializer
+from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.opportunity.models import LearnServeOpportunity
@@ -21,9 +19,13 @@ from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.opportunity.serializers import VolunteerOpportunityRegistrationSerializer
+from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
+from apps.volunteerprofile.serializers import TopCompanyGovernmentSerializer
+from apps.volunteerprofile.serializers import TopVolunteerIndividualSerializer
+from apps.volunteerprofile.serializers import TopVolunteerTeamSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileSerializer
 from apps.volunteerprofile.serializers import VolunteerStatisticsSummaryListSerializer
 
@@ -539,82 +541,129 @@ class TopVolunteersView(generics.ListAPIView):
     def get(self, request, *args, **kwargs):
         current_year = datetime.now().year
 
-        # 1. Top volunteers by hours
-        volunteer_qs = (
-            VolunteerStatistics.objects.filter(year=current_year)
-            .select_related("user")
-            .order_by("-volunteer_hours")
-        )
-        volunteer_data = [
+        # 1. Top Individuals (volunteers)
+        volunteer_qs = VolunteerStatistics.objects.filter(
+            year=current_year, user__user_type="volunteer"
+        ).select_related("user")
+        # Top 10 by volunteering hours
+        top_volunteers_by_hours = sorted(
+            volunteer_qs, key=lambda v: v.volunteer_hours or 0, reverse=True
+        )[:10]
+        # Top 10 by organizing hours
+        top_volunteers_by_organizing = sorted(
+            volunteer_qs, key=lambda v: v.opportunities_organized or 0, reverse=True
+        )[:10]
+        individuals_data = [
             {
                 "user_id": v.user.id,
                 "name": v.user.get_full_name() or v.user.email,
-                "volunteer_hours": v.volunteer_hours,
-                "profile_pic": TopVolunteerHoursSerializer.get_profile_pic(v.user, request),
+                "volunteer_hours": int(v.volunteer_hours or 0.0),
+                "organizing_hours": int(v.opportunities_organized or 0),
+                "total_hours": int(
+                    (v.volunteer_hours or 0.0) + (v.opportunities_organized or 0)
+                ),
+                "user": v.user,  # Include user object for profile_pic
             }
-            for v in volunteer_qs
+            for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
+        ]
+        individuals_data = sorted(
+            individuals_data, key=lambda x: x["total_hours"], reverse=True
+        )
+
+        # 2. Volunteer Teams (org_type = Volunteering Team)
+        team_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Volunteering Team"
+        ).first()
+        team_profiles = []
+        if team_type:
+            team_profiles = OrganizationProfile.objects.filter(
+                _organizer_type=team_type
+            ).select_related("user")
+        team_stats = OrganizationStatistics.objects.filter(
+            year=current_year, user__in=[t.user for t in team_profiles]
+        )
+        team_data = [
+            {
+                "organization_id": t.user.id,
+                "organization_name": t.company_name or t.user.get_full_name() or t.user.email,
+                "executed_opportunities": int(
+                    (s.vol_opportunity_organized or 0) + (s.learn_opportunity_organized or 0)
+                ),
+                "user": t.user,  # Include user object for profile_pic
+            }
+            for t in team_profiles
+            for s in team_stats
+            if s.user_id == t.user.id
+        ]
+        team_data = sorted(team_data, key=lambda x: x["executed_opportunities"], reverse=True)[
+            :10
         ]
 
-        # 2. Top organizations by opportunity count (volunteer + learnserve)
-        org_qs = OrganizationStatistics.objects.filter(year=current_year).select_related(
-            "user"
+        # 3. Companies and Government Entities (org_type = Private or Public)
+        company_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Private"
+        ).first()
+        government_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Public"
+        ).first()
+        org_profiles = []
+        if company_type or government_type:
+            org_profiles = OrganizationProfile.objects.filter(
+                _organizer_type__in=[t for t in [company_type, government_type] if t]
+            ).select_related("user")
+        org_stats = OrganizationStatistics.objects.filter(
+            year=current_year, user__in=[o.user for o in org_profiles]
         )
         org_data = [
             {
                 "organization_id": o.user.id,
-                "organization_name": o.user.get_full_name() or o.user.email,
-                "total_opportunities": (o.vol_opportunity_organized or 0)
-                + (o.learn_opportunity_organized or 0),
-                "profile_pic": TopOrganizationOpportunitySerializer.get_profile_pic(
-                    o.user, request
-                ),
+                "organization_name": o.company_name or o.user.get_full_name() or o.user.email,
+                "sponsored_count": int(s.sponsored or 0),
+                "user": o.user,  # Include user object for profile_pic
             }
-            for o in org_qs
+            for o in org_profiles
+            for s in org_stats
+            if s.user_id == o.user.id
         ]
-        org_data = sorted(org_data, key=lambda x: x["total_opportunities"], reverse=True)
+        org_data = sorted(org_data, key=lambda x: x["sponsored_count"], reverse=True)[:10]
 
-        # 3. Top organizations by sponsored count
-        sponsored_data = [
-            {
-                "organization_id": o.user.id,
-                "organization_name": o.user.get_full_name() or o.user.email,
-                "sponsored_count": o.sponsored or 0,
-                "profile_pic": TopOrganizationSponsoredSerializer.get_profile_pic(
-                    o.user, request
-                ),
-            }
-            for o in org_qs
-        ]
-        sponsored_data = sorted(
-            sponsored_data, key=lambda x: x["sponsored_count"], reverse=True
-        )
+        # Handle pagination or return full data if no pagination parameters are provided
+        paginated_individuals = self.paginate_queryset(individuals_data)
+        paginated_teams = self.paginate_queryset(team_data)
+        paginated_orgs = self.paginate_queryset(org_data)
 
-        # Paginate each list using DRF's paginator
-        page1 = self.paginate_queryset(volunteer_data)
-        page2 = self.paginate_queryset(org_data)
-        page3 = self.paginate_queryset(sponsored_data)
-
-        if page1 is not None and page2 is not None and page3 is not None:
-            serializer1 = TopVolunteerHoursSerializer(page1, many=True)
-            serializer2 = TopOrganizationOpportunitySerializer(page2, many=True)
-            serializer3 = TopOrganizationSponsoredSerializer(page3, many=True)
-
+        if (
+            paginated_individuals is not None
+            or paginated_teams is not None
+            or paginated_orgs is not None
+        ):
             response_data = {
-                "top_volunteers": serializer1.data,
-                "top_organizations_by_opportunity": serializer2.data,
-                "top_organizations_by_sponsored": serializer3.data,
+                "top_individuals": TopVolunteerIndividualSerializer(
+                    paginated_individuals, many=True
+                ).data
+                if paginated_individuals is not None
+                else [],
+                "top_volunteer_teams": TopVolunteerTeamSerializer(
+                    paginated_teams, many=True
+                ).data
+                if paginated_teams is not None
+                else [],
+                "top_companies_and_government": TopCompanyGovernmentSerializer(
+                    paginated_orgs, many=True
+                ).data
+                if paginated_orgs is not None
+                else [],
             }
-            # Use CustomPagination's get_paginated_response to include meta
-            return self.paginator.get_paginated_response(response_data)
+            return self.get_paginated_response(response_data)
         else:
-            # No pagination, return all data
-            serializer1 = TopVolunteerHoursSerializer(volunteer_data, many=True)
-            serializer2 = TopOrganizationOpportunitySerializer(org_data, many=True)
-            serializer3 = TopOrganizationSponsoredSerializer(sponsored_data, many=True)
             response_data = {
-                "top_volunteers": serializer1.data,
-                "top_organizations_by_opportunity": serializer2.data,
-                "top_organizations_by_sponsored": serializer3.data,
+                "top_individuals": TopVolunteerIndividualSerializer(
+                    individuals_data, many=True
+                ).data,
+                "top_volunteer_teams": TopVolunteerTeamSerializer(team_data, many=True).data,
+                "top_companies_and_government": TopCompanyGovernmentSerializer(
+                    org_data, many=True
+                ).data,
             }
             return CustomResponse(
                 data=response_data,

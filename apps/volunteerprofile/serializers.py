@@ -255,51 +255,50 @@ class VolunteerStatisticsSummaryListSerializer(serializers.Serializer):
     grand_total_hours = serializers.IntegerField()
 
 
-class TopVolunteerHoursSerializer(serializers.Serializer):
+class TopVolunteerIndividualSerializer(serializers.Serializer):
     user_id = serializers.IntegerField()
     name = serializers.CharField()
     volunteer_hours = serializers.FloatField()
-    profile_pic = serializers.CharField(allow_null=True)
+    organizing_hours = serializers.IntegerField()
+    profile_pic = serializers.SerializerMethodField()
+    total_hours = serializers.SerializerMethodField()
 
-    @staticmethod
-    def get_profile_pic(user, request=None):
-        if user.profile_pic:
-            if request:
-                return request.build_absolute_uri(user.profile_pic.url)
+    def get_total_hours(self, obj):
+        return (obj.get("volunteer_hours", 0.0) or 0.0) + (obj.get("organizing_hours", 0) or 0)
+
+    def get_profile_pic(self, obj):
+        user = obj.get("user")
+        if user and user.profile_pic:
             return user.profile_pic.url
         elif user.social_profile_pic_url:
             return user.social_profile_pic_url
         return None
 
 
-class TopOrganizationOpportunitySerializer(serializers.Serializer):
+class TopVolunteerTeamSerializer(serializers.Serializer):
     organization_id = serializers.IntegerField()
     organization_name = serializers.CharField()
-    total_opportunities = serializers.IntegerField()
-    profile_pic = serializers.CharField(allow_null=True)
+    executed_opportunities = serializers.IntegerField()
+    profile_pic = serializers.SerializerMethodField()
 
-    @staticmethod
-    def get_profile_pic(user, request=None):
-        if user.profile_pic:
-            if request:
-                return request.build_absolute_uri(user.profile_pic.url)
+    def get_profile_pic(self, obj):
+        user = obj.get("user")
+        if user and user.profile_pic:
             return user.profile_pic.url
         elif user.social_profile_pic_url:
             return user.social_profile_pic_url
         return None
 
 
-class TopOrganizationSponsoredSerializer(serializers.Serializer):
+class TopCompanyGovernmentSerializer(serializers.Serializer):
     organization_id = serializers.IntegerField()
     organization_name = serializers.CharField()
     sponsored_count = serializers.IntegerField()
-    profile_pic = serializers.CharField(allow_null=True)
+    profile_pic = serializers.SerializerMethodField()
 
-    @staticmethod
-    def get_profile_pic(user, request=None):
-        if user.profile_pic:
-            if request:
-                return request.build_absolute_uri(user.profile_pic.url)
+    def get_profile_pic(self, obj):
+        user = obj.get("user")
+        if user and user.profile_pic:
             return user.profile_pic.url
         elif user.social_profile_pic_url:
             return user.social_profile_pic_url
