@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.authentication.models import Interest
@@ -84,6 +85,12 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         child=serializers.FileField(), write_only=True, required=False
     )
 
+    # statistics
+    organization_hours = serializers.SerializerMethodField(read_only=True)
+    learn_opportunity_organized = serializers.SerializerMethodField(read_only=True)
+    vol_opportunity_organized = serializers.SerializerMethodField(read_only=True)
+    sponsored_count = serializers.SerializerMethodField(read_only=True)
+
     nationality = serializers.CharField(
         source="user.nationality", required=False
     )  # Add nationality
@@ -117,7 +124,33 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "interest_display",
             "_interests",
             "is_volunteer_team",
+            "organization_hours",
+            "learn_opportunity_organized",
+            "vol_opportunity_organized",
+            "sponsored_count",
         ]
+
+    def get_organization_hours(self, obj):
+        stats = obj.user.organization_statistics.aggregate(
+            total_hours=Sum("organization_hours")
+        )
+        return stats["total_hours"] or 0
+
+    def get_learn_opportunity_organized(self, obj):
+        stats = obj.user.organization_statistics.aggregate(
+            total_learn=Sum("learn_opportunity_organized")
+        )
+        return stats["total_learn"] or 0
+
+    def get_vol_opportunity_organized(self, obj):
+        stats = obj.user.organization_statistics.aggregate(
+            total_vol=Sum("vol_opportunity_organized")
+        )
+        return stats["total_vol"] or 0
+
+    def get_sponsored_count(self, obj):
+        stats = obj.user.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))
+        return stats["total_sponsored"] or 0
 
     def get_is_volunteer_team(self, obj):
         """Return True if the organization is a volunteer team."""

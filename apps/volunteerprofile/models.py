@@ -141,7 +141,7 @@ class VolunteerProfile(BaseModel):
                 print(f"Failed to generate QR code for VolunteerProfile {self.uuid}: {e}")
                 self.qr_code = None
 
-        self.current_badge = self.calculate_badge()
+        # self.current_badge = self.calculate_badge()
         super().save(*args, **kwargs)
 
     def __str__(self):

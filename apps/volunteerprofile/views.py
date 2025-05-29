@@ -1,17 +1,17 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from django.core.files.storage import default_storage
-from django.db.models import F
 from django.db.models import Q
 from django.db.models import Sum
-from django.db.models import Window
-from django.db.models.functions import DenseRank
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 
+from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.opportunity.models import LearnServeOpportunity
@@ -19,12 +19,15 @@ from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.opportunity.serializers import VolunteerOpportunityRegistrationSerializer
+from apps.organizationprofile.models import OrganizationProfile
+from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
-from apps.volunteerprofile.serializers import TopVolunteerSerializer
+from apps.volunteerprofile.serializers import TopCompanyGovernmentSerializer
+from apps.volunteerprofile.serializers import TopVolunteerIndividualSerializer
+from apps.volunteerprofile.serializers import TopVolunteerTeamSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileSerializer
-from apps.volunteerprofile.serializers import VolunteerStatisticsSerializer
-from apps.volunteerprofile.serializers import VolunteerStatsSummarySerializer
+from apps.volunteerprofile.serializers import VolunteerStatisticsSummaryListSerializer
 
 
 class VolunteerProfileView(generics.RetrieveUpdateAPIView):
@@ -172,226 +175,6 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
                 message_ar="حدث خطأ أثناء إنشاء الرابط الموقع.",
                 status_code=500,
             )
-
-
-class VolunteerStatisticsView(generics.RetrieveAPIView):
-    # Explicitly set permission to AllowAny
-    permission_classes = [AllowAny]
-    serializer_class = VolunteerStatsSummarySerializer
-
-    def get_top_volunteers(self, year=None):
-        queryset = VolunteerStatistics.objects.all()
-
-        if year:
-            queryset = queryset.filter(year=year)
-
-        # Add ranking
-        queryset = queryset.annotate(
-            rank=Window(expression=DenseRank(), order_by=F("volunteer_hours").desc())
-        ).order_by("-volunteer_hours")[
-            :10
-        ]  # Get top 10
-
-        return queryset
-
-    def get(self, request, *args, **kwargs):
-        year = request.query_params.get("year")
-        user_id = request.query_params.get("user_id")
-
-        # If user is authenticated and no user_id is provided, use the authenticated user
-        if request.user.is_authenticated and not user_id:
-            user_id = request.user.id
-
-        # Get statistics based on user_id if provided
-        if user_id:
-            stats_query = VolunteerStatistics.objects.filter(user_id=user_id)
-        else:
-            # If no user_id, return only top volunteers
-            top_volunteers = self.get_top_volunteers(year)
-
-            response_data = {
-                "yearly_stats": [],
-                "total_hours": 0,
-                "total_opportunities": 0,
-                "total_certificates": 0,
-                "total_organized": 0,
-                "top_volunteers": TopVolunteerSerializer(top_volunteers, many=True).data,
-            }
-
-            return CustomResponse(
-                data=response_data,
-                message_en="Top volunteer statistics retrieved successfully.",
-                message_ar="تم استرجاع إحصائيات أفضل المتطوعين بنجاح.",
-            )
-
-        # Filter by year if provided
-        if year:
-            stats_query = stats_query.filter(year=year)
-
-        stats = stats_query.order_by("-year")
-
-        # Calculate totals
-        totals = stats_query.aggregate(
-            total_hours=Sum("volunteer_hours"),
-            total_opportunities=Sum("opportunities_participated"),
-            total_certificates=Sum("certificates_earned"),
-            total_organized=Sum("opportunities_organized"),
-        )
-
-        # Get top volunteers
-        top_volunteers = self.get_top_volunteers(year)
-
-        response_data = {
-            "yearly_stats": VolunteerStatisticsSerializer(stats, many=True).data,
-            "total_hours": totals["total_hours"] or 0,
-            "total_opportunities": totals["total_opportunities"] or 0,
-            "total_certificates": totals["total_certificates"] or 0,
-            "total_organized": totals["total_organized"] or 0,
-            "top_volunteers": TopVolunteerSerializer(top_volunteers, many=True).data,
-        }
-
-        return CustomResponse(
-            data=response_data,
-            message_en="Volunteer statistics retrieved successfully.",
-            message_ar="تم استرجاع إحصائيات المتطوع بنجاح.",
-        )
-
-
-class VolunteerStatisticsListView(generics.ListAPIView):
-    # Explicitly set permission to AllowAny
-    permission_classes = [AllowAny]
-    pagination_class = CustomPagination
-    serializer_class = VolunteerStatisticsSerializer
-
-    def get_queryset(self):
-        year = self.request.query_params.get("year")
-        user_id = self.request.query_params.get("user_id")
-        user_type = self.request.query_params.get("user_type")
-
-        queryset = VolunteerStatistics.objects.select_related("user", "badge")
-
-        # Filter by year if provided
-        if year:
-            queryset = queryset.filter(year=year)
-
-        # Filter by user if provided
-        if user_id:
-            queryset = queryset.filter(user_id=user_id)
-        # If user is authenticated and no user_id provided, filter by the authenticated user
-        elif self.request.user.is_authenticated:
-            queryset = queryset.filter(user=self.request.user)
-
-        # Filter by user type if provided
-        if user_type:
-            queryset = queryset.filter(user__user_type=user_type)
-
-        return queryset.order_by("-year", "-volunteer_hours")
-
-    def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
-        page = self.paginate_queryset(queryset)
-
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
-
-        serializer = self.get_serializer(queryset, many=True)
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Statistics retrieved successfully.",
-            message_ar="تم استرجاع الإحصائيات بنجاح.",
-            status_code=200,
-        )
-
-
-class TopVolunteersView(generics.ListAPIView):
-    # Remove IsAuthenticated permission to allow public access
-    pagination_class = CustomPagination
-    serializer_class = TopVolunteerSerializer
-
-    def get_queryset(self):
-        year = self.request.query_params.get("year")
-        user_type = self.request.query_params.get("user_type")
-
-        queryset = VolunteerStatistics.objects.select_related("user", "badge")
-
-        # Filter by year if provided
-        if year:
-            queryset = queryset.filter(year=year)
-
-        # Filter by user type if provided
-        if user_type:
-            queryset = queryset.filter(user__user_type=user_type)
-
-        # Annotate with ranks and order by hours - avoid conflict with the model's rank field
-        queryset = queryset.annotate(
-            computed_rank=Window(expression=DenseRank(), order_by=F("volunteer_hours").desc())
-        ).order_by("-volunteer_hours")
-
-        return queryset
-
-    def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
-        serializer = self.get_serializer(queryset, many=True)
-
-        return CustomResponse(
-            data=serializer.data,
-            message_en="Top volunteers retrieved successfully.",
-            message_ar="تم استرجاع أفضل المتطوعين بنجاح.",
-            status_code=200,
-        )
-
-
-class VolunteerStatisticsSummaryView(generics.RetrieveAPIView):
-    # Remove IsAuthenticated permission to allow public access
-    serializer_class = VolunteerStatisticsSerializer
-
-    def get_object(self):
-        user_id = self.request.query_params.get("user_id")
-
-        # If user is authenticated and no user_id is provided, use the authenticated user
-        if not user_id and self.request.user.is_authenticated:
-            user_id = self.request.user.id
-
-        if not user_id:
-            raise ValidationError("User ID is required for unauthenticated requests")
-
-        return VolunteerStatistics.objects.filter(user_id=user_id).first()
-
-    def retrieve(self, request, *args, **kwargs):
-        instance = self.get_object()
-        if not instance:
-            return CustomResponse(
-                data={},
-                message_en="No statistics found for the specified year.",
-                message_ar="لم يتم العثور على إحصائيات للسنة المحددة.",
-                status_code=404,
-            )
-
-        # Get all-time statistics
-        all_time_stats = VolunteerStatistics.objects.filter(user=request.user).aggregate(
-            total_hours=Sum("volunteer_hours"),
-            total_opportunities=Sum("opportunities_participated"),
-            total_organized=Sum("opportunities_organized"),
-            total_certificates=Sum("certificates_earned"),
-        )
-
-        response_data = {
-            "current_year": self.get_serializer(instance).data,
-            "all_time": {
-                "total_hours": all_time_stats["total_hours"] or 0,
-                "total_opportunities": all_time_stats["total_opportunities"] or 0,
-                "total_organized": all_time_stats["total_organized"] or 0,
-                "total_certificates": all_time_stats["total_certificates"] or 0,
-            },
-        }
-
-        return CustomResponse(
-            data=response_data,
-            message_en="Statistics summary retrieved successfully.",
-            message_ar="تم استرجاع ملخص الإحصائيات بنجاح.",
-            status_code=200,
-        )
 
 
 class AvailableVolunteersListView(generics.ListAPIView):
@@ -714,4 +497,177 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 message_ar="حدث خطأ غير متوقع",
                 errors={"error": {"en": str(e), "ar": str(e)}},
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class VolunteerStatisticsListView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    pagination_class = None  # No pagination needed for summary
+    serializer_class = VolunteerStatisticsSummaryListSerializer
+
+    def list(self, request, *args, **kwargs):
+        # Get year-wise total volunteer hours
+        yearly_totals = (
+            VolunteerStatistics.objects.values("year")
+            .annotate(total_hours=Sum("volunteer_hours"))
+            .order_by("year")
+        )
+        # Format as list of dicts
+        year_list = [
+            {"year": y["year"], "total_hours": y["total_hours"] or 0} for y in yearly_totals
+        ]
+
+        # Grand total hours
+        grand_total = sum(y["total_hours"] or 0 for y in yearly_totals)
+
+        response_data = {
+            "results": year_list,  # For compatibility, same as yearly_hours
+            "yearly_hours": year_list,
+            "grand_total_hours": grand_total,
+        }
+        summary_serializer = VolunteerStatisticsSummaryListSerializer(response_data)
+        return CustomResponse(
+            data=summary_serializer.data,
+            message_en="Yearly volunteer hours summary retrieved successfully.",
+            message_ar="تم استرجاع ملخص ساعات التطوع السنوي بنجاح.",
+            status_code=200,
+        )
+
+
+class TopVolunteersView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        current_year = datetime.now().year
+
+        # 1. Top Individuals (volunteers)
+        volunteer_qs = VolunteerStatistics.objects.filter(
+            year=current_year, user__user_type="volunteer"
+        ).select_related("user")
+        # Top 10 by volunteering hours
+        top_volunteers_by_hours = sorted(
+            volunteer_qs, key=lambda v: v.volunteer_hours or 0, reverse=True
+        )[:10]
+        # Top 10 by organizing hours
+        top_volunteers_by_organizing = sorted(
+            volunteer_qs, key=lambda v: v.opportunities_organized or 0, reverse=True
+        )[:10]
+        individuals_data = [
+            {
+                "user_id": v.user.id,
+                "name": v.user.get_full_name() or v.user.email,
+                "volunteer_hours": int(v.volunteer_hours or 0.0),
+                "organizing_hours": int(v.opportunities_organized or 0),
+                "total_hours": int(
+                    (v.volunteer_hours or 0.0) + (v.opportunities_organized or 0)
+                ),
+                "user": v.user,  # Include user object for profile_pic
+            }
+            for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
+        ]
+        individuals_data = sorted(
+            individuals_data, key=lambda x: x["total_hours"], reverse=True
+        )
+
+        # 2. Volunteer Teams (org_type = Volunteering Team)
+        team_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Volunteering Team"
+        ).first()
+        team_profiles = []
+        if team_type:
+            team_profiles = OrganizationProfile.objects.filter(
+                _organizer_type=team_type
+            ).select_related("user")
+        team_stats = OrganizationStatistics.objects.filter(
+            year=current_year, user__in=[t.user for t in team_profiles]
+        )
+        team_data = [
+            {
+                "organization_id": t.user.id,
+                "organization_name": t.company_name or t.user.get_full_name() or t.user.email,
+                "executed_opportunities": int(
+                    (s.vol_opportunity_organized or 0) + (s.learn_opportunity_organized or 0)
+                ),
+                "user": t.user,  # Include user object for profile_pic
+            }
+            for t in team_profiles
+            for s in team_stats
+            if s.user_id == t.user.id
+        ]
+        team_data = sorted(team_data, key=lambda x: x["executed_opportunities"], reverse=True)[
+            :10
+        ]
+
+        # 3. Companies and Government Entities (org_type = Private or Public)
+        company_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Private"
+        ).first()
+        government_type = MasterChoice.objects.filter(
+            choice_type__name="org_type", value_en="Public"
+        ).first()
+        org_profiles = []
+        if company_type or government_type:
+            org_profiles = OrganizationProfile.objects.filter(
+                _organizer_type__in=[t for t in [company_type, government_type] if t]
+            ).select_related("user")
+        org_stats = OrganizationStatistics.objects.filter(
+            year=current_year, user__in=[o.user for o in org_profiles]
+        )
+        org_data = [
+            {
+                "organization_id": o.user.id,
+                "organization_name": o.company_name or o.user.get_full_name() or o.user.email,
+                "sponsored_count": int(s.sponsored or 0),
+                "user": o.user,  # Include user object for profile_pic
+            }
+            for o in org_profiles
+            for s in org_stats
+            if s.user_id == o.user.id
+        ]
+        org_data = sorted(org_data, key=lambda x: x["sponsored_count"], reverse=True)[:10]
+
+        # Handle pagination or return full data if no pagination parameters are provided
+        paginated_individuals = self.paginate_queryset(individuals_data)
+        paginated_teams = self.paginate_queryset(team_data)
+        paginated_orgs = self.paginate_queryset(org_data)
+
+        if (
+            paginated_individuals is not None
+            or paginated_teams is not None
+            or paginated_orgs is not None
+        ):
+            response_data = {
+                "top_individuals": TopVolunteerIndividualSerializer(
+                    paginated_individuals, many=True
+                ).data
+                if paginated_individuals is not None
+                else [],
+                "top_volunteer_teams": TopVolunteerTeamSerializer(
+                    paginated_teams, many=True
+                ).data
+                if paginated_teams is not None
+                else [],
+                "top_companies_and_government": TopCompanyGovernmentSerializer(
+                    paginated_orgs, many=True
+                ).data
+                if paginated_orgs is not None
+                else [],
+            }
+            return self.get_paginated_response(response_data)
+        else:
+            response_data = {
+                "top_individuals": TopVolunteerIndividualSerializer(
+                    individuals_data, many=True
+                ).data,
+                "top_volunteer_teams": TopVolunteerTeamSerializer(team_data, many=True).data,
+                "top_companies_and_government": TopCompanyGovernmentSerializer(
+                    org_data, many=True
+                ).data,
+            }
+            return CustomResponse(
+                data=response_data,
+                message_en="Top statistics retrieved successfully.",
+                message_ar="تم استرجاع أفضل الإحصائيات بنجاح.",
+                status_code=200,
             )
