@@ -262,6 +262,23 @@ class TopVolunteerIndividualSerializer(serializers.Serializer):
     organizing_hours = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
     total_hours = serializers.SerializerMethodField()
+    gender_display = serializers.SerializerMethodField()
+
+    def get_gender_display(self, obj):
+        try:
+            user = obj.get("user")
+            if user and hasattr(user, "volunteer_profile"):
+                volunteer_profile = user.volunteer_profile
+                if volunteer_profile._gender:
+                    return {
+                        "id": volunteer_profile._gender.id,
+                        "choice_type": volunteer_profile._gender.choice_type.name,
+                        "value_en": volunteer_profile._gender.value_en,
+                        "value_ar": volunteer_profile._gender.value_ar,
+                    }
+            return None
+        except VolunteerProfile.DoesNotExist:
+            return None
 
     def get_total_hours(self, obj):
         return (obj.get("volunteer_hours", 0.0) or 0.0) + (obj.get("organizing_hours", 0) or 0)
