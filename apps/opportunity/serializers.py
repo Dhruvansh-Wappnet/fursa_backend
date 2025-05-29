@@ -638,6 +638,19 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     is_after_completed=is_after_completed,
                 )
 
+        existing_image_ids = request.POST.getlist("existing_image_ids", [])
+
+        if existing_image_ids:
+            new_images = OpportunityImage.objects.filter(
+                id__in=existing_image_ids,
+            )
+            for image in new_images:
+                OpportunityImage.objects.create(
+                    volunteer_opportunity=opportunity,
+                    image=image.image,
+                    is_after_completed=False,
+                )
+
         # Handle opportunity_sponsor_images (only organization_id and position, no image)
         i = 1
         while True:
@@ -680,7 +693,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return opportunity
 
     def update(self, instance, validated_data):
-        print("validated_data: ", validated_data)
         _interests = validated_data.pop("_interests", None)
         interest_names = validated_data.pop("interest_names", None)
 
@@ -1388,6 +1400,19 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         learn_serve_opportunity=opportunity,
                         image=request.FILES[key],
                         is_after_completed=is_after_completed,
+                    )
+
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+
+            if existing_image_ids:
+                new_images = OpportunityImage.objects.filter(
+                    id__in=existing_image_ids,
+                )
+                for image in new_images:
+                    OpportunityImage.objects.create(
+                        learn_serve_opportunity=opportunity,
+                        image=image.image,
+                        is_after_completed=False,
                     )
 
             i = 1

@@ -646,6 +646,18 @@ class EventSerializer(serializers.ModelSerializer):
                         image=request.FILES[key],
                     )
 
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+
+            if existing_image_ids:
+                new_images = EventImage.objects.filter(
+                    id__in=existing_image_ids,
+                )
+                for image in new_images:
+                    EventImage.objects.create(
+                        event=event,
+                        image=image.image,
+                    )
+
             # After handling request.FILES for sponsor images
             sponsor_keys = [
                 key

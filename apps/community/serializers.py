@@ -263,6 +263,7 @@ class PostSerializer(serializers.ModelSerializer):
     likes_count = serializers.SerializerMethodField()
     is_liked = serializers.SerializerMethodField()
     replies_count = serializers.SerializerMethodField()
+    is_creator = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -284,10 +285,17 @@ class PostSerializer(serializers.ModelSerializer):
             "likes_count",
             "is_liked",
             "replies_count",
+            "is_creator",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["user", "created_at", "updated_at", "mentioned_users"]
+
+    def get_is_creator(self, obj):
+        user = self.context["request"].user
+        if user.is_authenticated:
+            return obj.user == user
+        return False
 
     def get_replies_count(self, obj):
         return obj.replies.filter(is_deleted=False).count()
@@ -365,8 +373,13 @@ class PostSerializer(serializers.ModelSerializer):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
+
         if images_data is not None:
-            instance.post_images.all().delete()
+            existing_image_ids = self.context["request"].POST.getlist("existing_image_ids", [])
+
+            # Delete images that are not in the existing_image_ids list
+            instance.post_images.exclude(id__in=existing_image_ids).delete()
+
             for image in images_data:
                 PostImage.objects.create(post=instance, image=image)
         return instance
