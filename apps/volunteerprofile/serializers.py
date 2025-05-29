@@ -8,7 +8,6 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
-from apps.volunteerprofile.models import VolunteerStatistics
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
@@ -243,151 +242,65 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         }
 
 
-class TopVolunteerSerializer(serializers.ModelSerializer):
-    user_name = serializers.SerializerMethodField()
-    user_profile_pic = serializers.SerializerMethodField()
-    user_nickname = serializers.SerializerMethodField()
-    badge_info = serializers.SerializerMethodField()
-    rank = serializers.SerializerMethodField()
-
-    class Meta:
-        model = VolunteerStatistics
-        fields = [
-            "user_name",
-            "user_profile_pic",
-            "user_nickname",
-            "volunteer_hours",
-            "opportunities_participated",
-            "opportunities_organized",
-            "certificates_earned",
-            "rank",
-            "badge",
-            "badge_info",
-        ]
-
-    def get_user_name(self, obj):
-        return obj.user.get_full_name() or obj.user.email
-
-    def get_user_profile_pic(self, obj):
-        if hasattr(obj.user, "volunteer_profile") and obj.user.volunteer_profile.profile_pic:
-            return obj.user.volunteer_profile.profile_pic.url
-        return None
-
-    def get_user_nickname(self, obj):
-        if hasattr(obj.user, "volunteer_profile"):
-            return obj.user.volunteer_profile.nickname
-        return None
-
-    def get_rank(self, obj):
-        return getattr(obj, "computed_rank", obj.rank)
-
-    def get_badge_info(self, obj):
-        if not obj.badge:
-            return None
-
-        badge_details = {
-            "GOLD": {
-                "color": "#FFD700",
-                "icon": "gold-medal",
-                "description": "Top performer with 100+ volunteer hours",
-            },
-            "SILVER": {
-                "color": "#C0C0C0",
-                "icon": "silver-medal",
-                "description": "Outstanding volunteer with 50+ hours",
-            },
-            "BRONZE": {
-                "color": "#CD7F32",
-                "icon": "bronze-medal",
-                "description": "Active volunteer with 20+ hours",
-            },
-        }
-
-        return badge_details.get(obj.badge, None)
-
-
 class BadgeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Badge
         fields = ["id", "name", "description", "min_hours", "max_hours", "priority"]
 
 
-class VolunteerStatisticsSerializer(serializers.ModelSerializer):
-    user_details = serializers.SerializerMethodField()
-    badge = BadgeSerializer(read_only=True)
-    badge_details = serializers.SerializerMethodField()
-
-    class Meta:
-        model = VolunteerStatistics
-        fields = [
-            "id",
-            "user_details",
-            "year",
-            "volunteer_hours",
-            "opportunities_participated",
-            "opportunities_organized",
-            "certificates_earned",
-            "badge",
-            "badge_details",
-            "rank",
-        ]
-
-    def get_user_details(self, obj):
-        user = obj.user
-        profile = getattr(user, "volunteer_profile", None) or getattr(
-            user, "organization_profile", None
-        )
-
-        details = {
-            "id": user.id,
-            "email": user.email,
-            "user_type": user.user_type,
-            "profile_picture": None,
-            "nickname": None,
-        }
-
-        if profile:
-            # Check which type of profile image field is available (profile_picture or profile_pic)
-            if hasattr(profile, "profile_picture") and profile.profile_picture:
-                details["profile_picture"] = profile.profile_picture.url
-            elif hasattr(profile, "profile_pic") and profile.profile_pic:
-                details["profile_picture"] = profile.profile_pic.url
-
-            details["nickname"] = profile.nickname if hasattr(profile, "nickname") else None
-
-        return details
-
-    def get_badge_details(self, obj):
-        if not obj.badge:
-            return None
-
-        # Hard-coded badge details since they're not in the database
-        badge_details = {
-            "GOLD": {
-                "color": "#FFD700",
-                "icon": "gold-medal",
-                "description": "Top performer with 100+ volunteer hours",
-            },
-            "SILVER": {
-                "color": "#C0C0C0",
-                "icon": "silver-medal",
-                "description": "Outstanding volunteer with 50+ hours",
-            },
-            "BRONZE": {
-                "color": "#CD7F32",
-                "icon": "bronze-medal",
-                "description": "Active volunteer with 20+ hours",
-            },
-        }
-
-        # Use the badge name as the key if it exists in the mapping
-        return badge_details.get(obj.badge.name, None)
+class VolunteerStatisticsSummaryListSerializer(serializers.Serializer):
+    yearly_hours = serializers.ListField(
+        child=serializers.DictField(child=serializers.IntegerField())
+    )
+    grand_total_hours = serializers.IntegerField()
 
 
-class VolunteerStatsSummarySerializer(serializers.Serializer):
-    total_hours = serializers.FloatField()
+class TopVolunteerHoursSerializer(serializers.Serializer):
+    user_id = serializers.IntegerField()
+    name = serializers.CharField()
+    volunteer_hours = serializers.FloatField()
+    profile_pic = serializers.CharField(allow_null=True)
+
+    @staticmethod
+    def get_profile_pic(user, request=None):
+        if user.profile_pic:
+            if request:
+                return request.build_absolute_uri(user.profile_pic.url)
+            return user.profile_pic.url
+        elif user.social_profile_pic_url:
+            return user.social_profile_pic_url
+        return None
+
+
+class TopOrganizationOpportunitySerializer(serializers.Serializer):
+    organization_id = serializers.IntegerField()
+    organization_name = serializers.CharField()
     total_opportunities = serializers.IntegerField()
-    total_certificates = serializers.IntegerField()
-    total_organized = serializers.IntegerField()
-    yearly_stats = VolunteerStatisticsSerializer(many=True)
-    top_volunteers = TopVolunteerSerializer(many=True)
+    profile_pic = serializers.CharField(allow_null=True)
+
+    @staticmethod
+    def get_profile_pic(user, request=None):
+        if user.profile_pic:
+            if request:
+                return request.build_absolute_uri(user.profile_pic.url)
+            return user.profile_pic.url
+        elif user.social_profile_pic_url:
+            return user.social_profile_pic_url
+        return None
+
+
+class TopOrganizationSponsoredSerializer(serializers.Serializer):
+    organization_id = serializers.IntegerField()
+    organization_name = serializers.CharField()
+    sponsored_count = serializers.IntegerField()
+    profile_pic = serializers.CharField(allow_null=True)
+
+    @staticmethod
+    def get_profile_pic(user, request=None):
+        if user.profile_pic:
+            if request:
+                return request.build_absolute_uri(user.profile_pic.url)
+            return user.profile_pic.url
+        elif user.social_profile_pic_url:
+            return user.social_profile_pic_url
+        return None
