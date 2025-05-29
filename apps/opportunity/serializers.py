@@ -704,7 +704,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             manual_interest_names.append(interest_data)
             i += 1
 
-        # Use manual_interest_names if available, otherwise fall back to validated_data
         interest_names = manual_interest_names
 
         retranslate = (
@@ -824,41 +823,103 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                         is_after_completed=True,
                     )
 
-        # Handle sponsor images similarly
+        # Handle sponsor images and update organization statistics
         if any(
             key.startswith("opportunity_sponsor_images_organization_") for key in request.POST
         ):
-            # Get existing sponsor image IDs that should be kept
-            existing_sponsor_ids = request.POST.getlist("existing_sponsor_image_ids", [])
+            # Extract sponsor-related keys from request.POST
+            sponsor_keys = [
+                key
+                for key in request.POST
+                if key.startswith("opportunity_sponsor_images_organization_")
+            ]
 
-            # Delete sponsor images that are not in the existing_sponsor_ids list
-            instance.opportunity_sponsor_images.exclude(id__in=existing_sponsor_ids).delete()
+            # Collect new sponsor data from the form
+            new_sponsor_data = []
+            for key in sponsor_keys:
+                idx = key.split("_")[-1]
+                organization_id = request.POST.get(
+                    f"opportunity_sponsor_images_organization_{idx}"
+                )
+                position = request.POST.get(f"opportunity_sponsor_images_position_{idx}")
 
-            # Add/update sponsor information
-            i = 1
-            while True:
-                organization_key = f"opportunity_sponsor_images_organization_{i}"
-                position_key = f"opportunity_sponsor_images_position_{i}"
+                if organization_id:  # Ensure organization_id is provided
+                    new_sponsor_data.append(
+                        {
+                            "organization_id": int(organization_id),
+                            "position": int(position) if position else None,
+                        }
+                    )
 
-                organization_id = request.POST.get(organization_key)
-                position = request.POST.get(position_key)
+            # Get existing organization IDs from the opportunity's sponsor images
+            existing_organization_ids = set(
+                instance.opportunity_sponsor_images.values_list("organization_id", flat=True)
+            )
 
-                if not organization_id and not position:
-                    break
+            # Get new organization IDs from form data
+            new_organization_ids = {data["organization_id"] for data in new_sponsor_data}
 
-                sponsor_image_data = {
-                    "volunteer_opportunity": instance,
-                    "image": None,
-                    "organization": OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
-                    "position": int(position) if position else None,
-                }
+            # Identify added and removed organization IDs
+            added_organization_ids = new_organization_ids - existing_organization_ids
+            removed_organization_ids = existing_organization_ids - new_organization_ids
 
-                if sponsor_image_data["organization"] or sponsor_image_data["position"]:
-                    OpportunitySponsorImage.objects.create(**sponsor_image_data)
+            # Update OrganizationStatistics for removed organizations
+            current_year = timezone.now().year
+            for org_id in removed_organization_ids:
+                try:
+                    org_user = OrganizationProfile.objects.get(id=org_id).user
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 0}
+                    )
+                    if (
+                        not created and stats.sponsored > 0
+                    ):  # Ensure sponsored doesn't go negative
+                        stats.sponsored -= 1
+                        stats.save()
+                except OrganizationProfile.DoesNotExist:
+                    continue  # Skip if organization doesn't exist
 
-                i += 1
+            # Update OrganizationStatistics for added organizations
+            for org_id in added_organization_ids:
+                try:
+                    org_user = OrganizationProfile.objects.get(id=org_id).user
+                    stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                    )
+                    if not created:
+                        stats.sponsored += 1
+                        stats.save()
+                except OrganizationProfile.DoesNotExist:
+                    continue  # Skip if organization doesn't exist
+
+            # Update OpportunitySponsorImage records
+            # Instead of deleting all, update existing and create new ones
+            existing_sponsor_images = {
+                img.organization_id: img for img in instance.opportunity_sponsor_images.all()
+            }
+
+            for data in new_sponsor_data:
+                org_id = data["organization_id"]
+                if org_id in existing_sponsor_images:
+                    # Update existing sponsor image
+                    sponsor_image = existing_sponsor_images[org_id]
+                    sponsor_image.position = data["position"]
+                    sponsor_image.save()
+                else:
+                    # Create new sponsor image
+                    OpportunitySponsorImage.objects.create(
+                        volunteer_opportunity=instance,
+                        organization=OrganizationProfile.objects.get(id=org_id),
+                        position=data["position"],
+                        image=None,
+                    )
+
+            # Delete sponsor images for removed organizations
+            instance.opportunity_sponsor_images.filter(
+                organization_id__in=removed_organization_ids
+            ).delete()
+
+            instance.refresh_from_db()
 
         return instance
 
@@ -1499,30 +1560,108 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                             is_after_completed=True,
                         )
 
+            # Handle sponsor images and update organization statistics
             if any(
                 key.startswith("opportunity_sponsor_images_organization_")
                 for key in request.POST
             ):
-                instance.opportunity_sponsor_images.all().delete()
-                i = 1
-                while True:
-                    organization_key = f"opportunity_sponsor_images_organization_{i}"
-                    position_key = f"opportunity_sponsor_images_position_{i}"
-                    organization_id = request.POST.get(organization_key)
-                    position = request.POST.get(position_key)
-                    if not organization_id and not position:
-                        break
-                    sponsor_image_data = {
-                        "learn_serve_opportunity": instance,
-                        "image": None,
-                        "organization": OrganizationProfile.objects.get(id=organization_id)
-                        if organization_id
-                        else None,
-                        "position": int(position) if position else None,
-                    }
-                    if sponsor_image_data["organization"] or sponsor_image_data["position"]:
-                        OpportunitySponsorImage.objects.create(**sponsor_image_data)
-                    i += 1
+                # Extract sponsor-related keys from request.POST
+                sponsor_keys = [
+                    key
+                    for key in request.POST
+                    if key.startswith("opportunity_sponsor_images_organization_")
+                ]
+
+                # Collect new sponsor data from the form
+                new_sponsor_data = []
+                for key in sponsor_keys:
+                    idx = key.split("_")[-1]
+                    organization_id = request.POST.get(
+                        f"opportunity_sponsor_images_organization_{idx}"
+                    )
+                    position = request.POST.get(f"opportunity_sponsor_images_position_{idx}")
+
+                    if organization_id:  # Ensure organization_id is provided
+                        new_sponsor_data.append(
+                            {
+                                "organization_id": int(organization_id),
+                                "position": int(position) if position else None,
+                            }
+                        )
+
+                # Get existing organization IDs from the opportunity's sponsor images
+                existing_organization_ids = set(
+                    instance.opportunity_sponsor_images.values_list(
+                        "organization_id", flat=True
+                    )
+                )
+
+                # Get new organization IDs from form data
+                new_organization_ids = {data["organization_id"] for data in new_sponsor_data}
+
+                # Identify added and removed organization IDs
+                added_organization_ids = new_organization_ids - existing_organization_ids
+                removed_organization_ids = existing_organization_ids - new_organization_ids
+
+                # Update OrganizationStatistics for removed organizations
+                current_year = timezone.now().year
+                for org_id in removed_organization_ids:
+                    try:
+                        org_user = OrganizationProfile.objects.get(id=org_id).user
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 0}
+                        )
+                        if (
+                            not created and stats.sponsored > 0
+                        ):  # Ensure sponsored doesn't go negative
+                            stats.sponsored -= 1
+                            stats.save()
+                    except OrganizationProfile.DoesNotExist:
+                        continue  # Skip if organization doesn't exist
+
+                # Update OrganizationStatistics for added organizations
+                for org_id in added_organization_ids:
+                    try:
+                        org_user = OrganizationProfile.objects.get(id=org_id).user
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                        )
+                        if not created:
+                            stats.sponsored += 1
+                            stats.save()
+                    except OrganizationProfile.DoesNotExist:
+                        continue  # Skip if organization doesn't exist
+
+                # Update OpportunitySponsorImage records
+                # Instead of deleting all, update existing and create new ones
+                existing_sponsor_images = {
+                    img.organization_id: img
+                    for img in instance.opportunity_sponsor_images.all()
+                }
+
+                for data in new_sponsor_data:
+                    org_id = data["organization_id"]
+                    if org_id in existing_sponsor_images:
+                        # Update existing sponsor image
+                        sponsor_image = existing_sponsor_images[org_id]
+                        sponsor_image.position = data["position"]
+                        sponsor_image.save()
+                    else:
+                        # Create new sponsor image
+                        OpportunitySponsorImage.objects.create(
+                            learn_serve_opportunity=instance,
+                            organization=OrganizationProfile.objects.get(id=org_id),
+                            position=data["position"],
+                            image=None,
+                        )
+
+                # Delete sponsor images for removed organizations
+                instance.opportunity_sponsor_images.filter(
+                    organization_id__in=removed_organization_ids
+                ).delete()
+
+                instance.refresh_from_db()
+
             return instance
 
         except ValidationError as e:  # noqa
