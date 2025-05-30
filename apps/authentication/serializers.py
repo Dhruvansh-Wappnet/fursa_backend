@@ -979,22 +979,22 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
 
     def get_total_volunteer_hours(self, obj):
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_volunteer_hours:
-            return obj.volunteer_profile.total_volunteer_hours
+            return round(obj.volunteer_profile.total_volunteer_hours, 2)
         return None
 
     def get_total_opportunities(self, obj):
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_opportunities:
-            return obj.volunteer_profile.total_opportunities
+            return round(obj.volunteer_profile.total_opportunities, 2)
         return None
 
     def get_total_certificates(self, obj):
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_certificates:
-            return obj.volunteer_profile.total_certificates
+            return round(obj.volunteer_profile.total_certificates, 2)
         return None
 
     def get_opportunities_organized(self, obj):
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.opportunities_organized:
-            return obj.volunteer_profile.opportunities_organized
+            return round(obj.volunteer_profile.opportunities_organized, 2)
         return None
 
 
@@ -1112,7 +1112,8 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             total = obj.organization_statistics.aggregate(
                 total_hours=Sum("organization_hours")
             )["total_hours"]
-            return total or 0  # Return the sum or 0 if none exist
+            # round to 2 after decimal
+            return round(total, 2) if total else 0  # Return the sum or 0 if none exist
         except AttributeError:
             return 0  # Fallback if no statistics exist
 
@@ -1121,7 +1122,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             total = obj.organization_statistics.aggregate(
                 total_opps=Sum("vol_opportunity_organized")
             )["total_opps"]
-            return total or 0
+            return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
@@ -1130,7 +1131,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             total = obj.organization_statistics.aggregate(
                 total_learn_opps=Sum("learn_opportunity_organized")
             )["total_learn_opps"]
-            return total or 0
+            return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
@@ -1139,7 +1140,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             total = obj.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))[
                 "total_sponsored"
             ]
-            return total or 0
+            return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
