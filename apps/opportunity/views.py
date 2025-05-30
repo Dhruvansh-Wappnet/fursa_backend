@@ -2543,7 +2543,7 @@ class ListAllOpportunities(APIView):
                 page = paginator.paginate_queryset(combined_data, request, view=self)
                 if page is not None:
                     return paginator.get_paginated_response(page)
-            except Exception as e: #noqa
+            except Exception as e:  # noqa
                 pass
 
         return CustomResponse(
@@ -3150,7 +3150,7 @@ class UpdateAttendanceView(generics.UpdateAPIView):
 class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
     queryset = OpportunityFeedback.objects.filter(is_deleted=False)
     serializer_class = OpportunityFeedbackSerializer
-    pagination_class = CustomPagination
+    pagination_class = None  # Disable pagination entirely
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -3167,6 +3167,17 @@ class OpportunityFeedbackViewSet(viewsets.ModelViewSet):
                 learn_serve_opportunity=opportunity_id, is_deleted=False
             )
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        serializer = self.get_serializer(queryset, many=True)
+        return CustomResponse(
+            message_en="Data retrieved successfully",
+            message_ar="تم استرجاع البيانات بنجاح",
+            data=serializer.data,
+            meta={"timestamp": timezone.now().isoformat()},
+            status_code=status.HTTP_200_OK,
+        )
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

@@ -334,8 +334,10 @@ class EventViewSet(viewsets.ModelViewSet):
             data = serializer.data
 
             # need to increase one count for the event retrieve
-            instance.view_count += 1
-            instance.save()
+            if request.user != instance.created_by.user and request.user.is_authenticated:
+                # Only increment view count if the user is not the creator
+                instance.view_count += 1
+                instance.save()
 
             # Calculate registration statistics
             if instance.registration_required and instance.participants_needed > 0:

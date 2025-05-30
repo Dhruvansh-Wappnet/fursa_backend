@@ -506,19 +506,28 @@ class VolunteerStatisticsListView(generics.ListAPIView):
     serializer_class = VolunteerStatisticsSummaryListSerializer
 
     def list(self, request, *args, **kwargs):
+        # Get the current year
+        current_year = datetime.now().year
+        # Generate list of the last 7 years (current year and previous 6 years)
+        years = list(range(current_year - 6, current_year + 1))
+
         # Get year-wise total volunteer hours
         yearly_totals = (
             VolunteerStatistics.objects.values("year")
             .annotate(total_hours=Sum("volunteer_hours"))
             .order_by("year")
         )
-        # Format as list of dicts
+
+        # Create a dictionary for quick lookup of total_hours by year
+        yearly_totals_dict = {y["year"]: y["total_hours"] or 0 for y in yearly_totals}
+
+        # Format as list of dicts, ensuring all 7 years are included
         year_list = [
-            {"year": y["year"], "total_hours": y["total_hours"] or 0} for y in yearly_totals
+            {"year": year, "total_hours": yearly_totals_dict.get(year, 0)} for year in years
         ]
 
         # Grand total hours
-        grand_total = sum(y["total_hours"] or 0 for y in yearly_totals)
+        grand_total = sum(y["total_hours"] for y in year_list)
 
         response_data = {
             "results": year_list,  # For compatibility, same as yearly_hours
