@@ -1,10 +1,22 @@
-# apps/volunteer/tasks.py
+# apps/opportunity/tasks.py
 from __future__ import annotations
 
+import logging
+import os
+import tempfile
+import time
+import uuid
 from datetime import timedelta
 
 from celery import shared_task
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.template.loader import render_to_string
 from django.utils import timezone
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
@@ -19,6 +31,7 @@ from apps.notification.models import UserNotification
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 # Volunteer Opportunity Tasks
+logger = logging.getLogger(__name__)
 
 
 @shared_task
@@ -53,6 +66,13 @@ def update_opportunity_status():
         if opp.opportunity_status != new_status:
             opp.opportunity_status = new_status
             opp.save()
+
+            # Call certificate generation if status is COMPLETED
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                logger.info(
+                    f"Opportunity {opp.id} marked as COMPLETED, generating certificates."
+                )
+                generate_certificates_for_completed_learnserve_opportunities.delay()
 
     # Update Events
     events = Event.objects.all()
@@ -370,55 +390,109 @@ def send_completion_notification():
             )
 
 
-# @shared_task
-# def update_volunteer_statistics():
-#     """Task to update volunteer statistics for all users"""
-#     current_year = timezone.now().year
+@shared_task
+def generate_certificates_for_completed_learnserve_opportunities():
+    """Generate certificates for users of completed LearnServe opportunities."""
+    completed_opportunities = LearnServeOpportunity.objects.filter(
+        opportunity_status=OpportunityStatusChoices.COMPLETED
+    )
 
-#     # Get all volunteer registrations grouped by user and year
-#     registrations = VolunteerOpportunityRegistration.objects.filter(
-#         is_deleted=False,
-#         opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED
-#     ).values('user').annotate(
-#         total_hours=Sum('opportunity__volunteer_hours_per_day'),
-#         total_opportunities=Count('id'),
-#         current_year_hours=Sum(
-#             'opportunity__volunteer_hours_per_day',
-#             filter=models.Q(opportunity__end_date__year=current_year)
-#         )
-#     )
+    logger.info(
+        f"Generating certificates for {completed_opportunities.count()} completed LearnServe opportunities."
+    )
 
-#     # Get opportunities organized by users
-#     opportunities_created = VolunteerOpportunity.objects.filter(
-#         is_deleted=False,
-#         opportunity_status=OpportunityStatusChoices.COMPLETED
-#     ).values('created_by').annotate(
-#         opportunities_organized=Count('id')
-#     )
+    for opportunity in completed_opportunities:
+        # Check if the _learning_type value_en (converted to lowercase) is 'internship' or 'courses'
+        if (
+            opportunity._certificate_type
+            and opportunity._certificate_type.value_en.lower() == "forsa certificate"
+        ) and (
+            opportunity._learning_type
+            and opportunity._learning_type.value_en.lower() in ["internship", "courses"]
+        ):
+            registrations = LearnServeOpportunityRegistration.objects.filter(
+                opportunity=opportunity, is_attended=True, is_certified=False
+            )
 
-#     # Update volunteer profiles
-#     for reg in registrations:
-#         profile = VolunteerProfile.objects.get(user_id=reg['user'])
-#         profile.total_volunteer_hours = reg['total_hours'] or 0
-#         profile.total_opportunities = reg['total_opportunities']
-#         profile.current_year_hours = reg['current_year_hours'] or 0
-#         profile.save()
+            for registration in registrations:
+                try:
+                    # Prepare dynamic data for the certificate
+                    organizer_profile = getattr(
+                        opportunity.created_by, "organizer_profile", None
+                    )
+                    context = {
+                        "name": registration.user.get_full_name(),
+                        "course": opportunity.title_en,
+                        "start_date": opportunity.start_date.strftime("%Y-%m-%d"),
+                        "end_date": opportunity.end_date.strftime("%Y-%m-%d"),
+                        "instructor": opportunity.created_by.get_full_name(),
+                        "instructor_title": getattr(
+                            opportunity.created_by, "title", "Instructor"
+                        ),
+                        "organization_name": getattr(
+                            organizer_profile, "organization_name", "Organization"
+                        ),
+                    }
 
-#     # Update opportunities organized
-#     for opp in opportunities_created:
-#         try:
-#             profile = VolunteerProfile.objects.get(user_id=opp['created_by'])
-#             profile.opportunities_organized = opp['opportunities_organized']
-#             profile.save()
-#         except VolunteerProfile.DoesNotExist:
-#             continue
+                    # Render HTML for the certificate
+                    html_string = render_to_string("Certificate/cerificate.html", context)
+                    with tempfile.NamedTemporaryFile(
+                        suffix=".html", delete=False, mode="w", encoding="utf-8"
+                    ) as temp_html:
+                        temp_html.write(html_string)
+                        temp_html_path = temp_html.name
 
-#     # Update rankings based on current year hours
-#     volunteers = VolunteerProfile.objects.filter(
-#         current_year_hours__gt=0
-#     ).order_by('-current_year_hours')
+                    # Setup headless Chrome
+                    chrome_options = Options()
+                    chrome_options.add_argument("--headless")
+                    chrome_options.add_argument("--disable-gpu")
+                    chrome_options.add_argument("--window-size=1200,990")
+                    chrome_options.add_argument("--force-device-scale-factor=1")
 
-#     # Update ranks
-#     for rank, profile in enumerate(volunteers, 1):
-#         profile.current_rank = rank
-#         profile.save()  # This will trigger badge calculation in save method
+                    driver = webdriver.Chrome(options=chrome_options)
+                    driver.get(f"file://{temp_html_path}")
+
+                    # Wait to ensure rendering
+                    time.sleep(1)
+
+                    # Optional: Ensure no scroll/margin
+                    driver.execute_script(
+                        """
+                        document.body.style.margin = '0';
+                        document.body.style.padding = '0';
+                        document.body.style.overflow = 'hidden';
+                    """
+                    )
+
+                    # Find the certificate container
+                    element = driver.find_element(By.CLASS_NAME, "certificate-container")
+
+                    # Take screenshot of the exact element only
+                    image_data = element.screenshot_as_png
+
+                    # Clean up
+                    driver.quit()
+                    os.remove(temp_html_path)
+
+                    # Save image
+                    filename = f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
+                    file_path = os.path.join(
+                        settings.STORAGE_PATH,
+                        "learn_serve_certificates",
+                        str(opportunity.id),
+                        filename,
+                    )
+                    image_file = ContentFile(image_data)
+                    default_storage.save(file_path, image_file)
+
+                    # Generate download URL
+                    download_url = default_storage.url(file_path)
+
+                    # Store the generated certificate image URL in the registration
+                    registration.certificate_image = download_url
+                    registration.is_certified = True
+                    registration.save()
+
+                except Exception as e:
+                    # Log error for debugging
+                    print(f"Error generating certificate for user {registration.user.id}: {e}")
