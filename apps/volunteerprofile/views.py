@@ -586,7 +586,7 @@ class TopVolunteersView(generics.ListAPIView):
         team_profiles = []
         if team_type:
             team_profiles = OrganizationProfile.objects.filter(
-                _organizer_type=team_type
+                _organizer_type=team_type, organization_status="approved"
             ).select_related("user")
         team_stats = OrganizationStatistics.objects.filter(
             year=current_year, user__in=[t.user for t in team_profiles]
@@ -618,8 +618,11 @@ class TopVolunteersView(generics.ListAPIView):
         org_profiles = []
         if company_type or government_type:
             org_profiles = OrganizationProfile.objects.filter(
-                _organizer_type__in=[t for t in [company_type, government_type] if t]
+                organization_status="approved",
+                _organizer_type__in=[t for t in [company_type, government_type] if t],
             ).select_related("user")
+
+            print(f"Found {org_profiles.count()} organization profiles.")
         org_stats = OrganizationStatistics.objects.filter(
             year=current_year, user__in=[o.user for o in org_profiles]
         )
