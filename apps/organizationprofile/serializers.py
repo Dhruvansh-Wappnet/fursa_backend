@@ -134,23 +134,26 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         stats = obj.user.organization_statistics.aggregate(
             total_hours=Sum("organization_hours")
         )
+        # round to 2 decimal places
+        if stats["total_hours"]:
+            return round(stats["total_hours"], 2)
         return stats["total_hours"] or 0
 
     def get_learn_opportunity_organized(self, obj):
         stats = obj.user.organization_statistics.aggregate(
             total_learn=Sum("learn_opportunity_organized")
         )
-        return stats["total_learn"] or 0
+        return round(stats["total_learn"], 2) if stats["total_learn"] else 0
 
     def get_vol_opportunity_organized(self, obj):
         stats = obj.user.organization_statistics.aggregate(
             total_vol=Sum("vol_opportunity_organized")
         )
-        return stats["total_vol"] or 0
+        return round(stats["total_vol"], 2) if stats["total_vol"] else 0
 
     def get_sponsored_count(self, obj):
         stats = obj.user.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))
-        return stats["total_sponsored"] or 0
+        return round(stats["total_sponsored"], 2) if stats["total_sponsored"] else 0
 
     def get_is_volunteer_team(self, obj):
         """Return True if the organization is a volunteer team."""

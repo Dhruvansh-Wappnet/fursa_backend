@@ -4,6 +4,7 @@ import random
 
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.db.models import Sum
 from django.utils.timezone import now
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
@@ -896,6 +897,10 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
     occupation = serializers.SerializerMethodField()
     experience = serializers.SerializerMethodField()
     current_badge = serializers.SerializerMethodField()
+    total_volunteer_hours = serializers.SerializerMethodField()
+    total_opportunities = serializers.SerializerMethodField()
+    total_certificates = serializers.SerializerMethodField()
+    opportunities_organized = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -916,6 +921,10 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
             "linkedin_link",
             "facebook_link",
             "twitter_link",
+            "total_volunteer_hours",
+            "total_opportunities",
+            "total_certificates",
+            "opportunities_organized",
         ]
 
     def get_full_name(self, obj):
@@ -968,6 +977,26 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
             }
         return None
 
+    def get_total_volunteer_hours(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_volunteer_hours:
+            return round(obj.volunteer_profile.total_volunteer_hours, 2)
+        return None
+
+    def get_total_opportunities(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_opportunities:
+            return round(obj.volunteer_profile.total_opportunities, 2)
+        return None
+
+    def get_total_certificates(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_certificates:
+            return round(obj.volunteer_profile.total_certificates, 2)
+        return None
+
+    def get_opportunities_organized(self, obj):
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.opportunities_organized:
+            return round(obj.volunteer_profile.opportunities_organized, 2)
+        return None
+
 
 class OrganizationPublicSerializer(serializers.ModelSerializer):
     company_name = serializers.SerializerMethodField()
@@ -987,6 +1016,10 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
     organization_status = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
     sector_display = serializers.SerializerMethodField()
+    organization_hours = serializers.SerializerMethodField()
+    vol_opportunity_organized = serializers.SerializerMethodField()
+    learn_opportunity_organized = serializers.SerializerMethodField()
+    sponsored = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -1009,6 +1042,10 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "linkedin_link",
             "facebook_link",
             "twitter_link",
+            "organization_hours",
+            "vol_opportunity_organized",
+            "learn_opportunity_organized",
+            "sponsored",
         ]
 
     def get_sector_display(self, obj):
@@ -1069,6 +1106,43 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
         if hasattr(obj, "organizer_profile"):
             return obj.organizer_profile.organization_status
         return None
+
+    def get_organization_hours(self, obj):
+        try:
+            total = obj.organization_statistics.aggregate(
+                total_hours=Sum("organization_hours")
+            )["total_hours"]
+            # round to 2 after decimal
+            return round(total, 2) if total else 0  # Return the sum or 0 if none exist
+        except AttributeError:
+            return 0  # Fallback if no statistics exist
+
+    def get_vol_opportunity_organized(self, obj):
+        try:
+            total = obj.organization_statistics.aggregate(
+                total_opps=Sum("vol_opportunity_organized")
+            )["total_opps"]
+            return round(total, 2) if total else 0
+        except AttributeError:
+            return 0
+
+    def get_learn_opportunity_organized(self, obj):
+        try:
+            total = obj.organization_statistics.aggregate(
+                total_learn_opps=Sum("learn_opportunity_organized")
+            )["total_learn_opps"]
+            return round(total, 2) if total else 0
+        except AttributeError:
+            return 0
+
+    def get_sponsored(self, obj):
+        try:
+            total = obj.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))[
+                "total_sponsored"
+            ]
+            return round(total, 2) if total else 0
+        except AttributeError:
+            return 0
 
 
 class PublicProfileSerializer(serializers.ModelSerializer):

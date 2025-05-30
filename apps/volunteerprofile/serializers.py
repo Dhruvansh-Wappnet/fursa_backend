@@ -234,10 +234,10 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
                 # "badge": obj.current_badge,
             },
             "all_time": {
-                "total_hours": obj.total_volunteer_hours,
-                "total_opportunities": obj.total_opportunities,
-                "total_certificates": obj.total_certificates,
-                "opportunities_organized": obj.opportunities_organized,
+                "total_hours": round(obj.total_volunteer_hours, 2),
+                "total_opportunities": round(obj.total_opportunities, 2),
+                "total_certificates": round(obj.total_certificates, 2),
+                "opportunities_organized": round(obj.opportunities_organized, 2),
             },
         }
 
