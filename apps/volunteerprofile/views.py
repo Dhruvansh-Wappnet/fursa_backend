@@ -530,11 +530,24 @@ class VolunteerStatisticsListView(generics.ListAPIView):
         # Grand total hours
         grand_total = sum(y["total_hours"] for y in year_list)
 
+        # sum of all volunteer opportunities with status completed
+        volunteer_opportunities_completed = VolunteerOpportunity.objects.filter(
+            opportunity_status="completed", is_deleted=False
+        ).count()
+
+        # sum of all learn and serve opportunities with status completed
+        learn_serve_opportunities_completed = LearnServeOpportunity.objects.filter(
+            opportunity_status="completed", is_deleted=False
+        ).count()
+
         response_data = {
             "results": year_list,  # For compatibility, same as yearly_hours
             "yearly_hours": year_list,
             "grand_total_hours": grand_total,
+            "volunteer_opportunities_completed": volunteer_opportunities_completed,
+            "learn_serve_opportunities_completed": learn_serve_opportunities_completed,
         }
+
         summary_serializer = VolunteerStatisticsSummaryListSerializer(response_data)
         return CustomResponse(
             data=summary_serializer.data,

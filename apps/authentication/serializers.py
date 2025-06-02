@@ -169,7 +169,38 @@ class UserSerializer(serializers.ModelSerializer):
                     break
                 rand_digit = str(random.randint(100, 999))
             attrs["username"] = username
+        password = attrs.get("password")
+        if password:
+            if len(password) < 8:
+                raise ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Password must be at least 8 characters long.",
+                            "ar": "يجب أن تكون كلمة المرور مكونة من 8 أحرف على الأقل.",
+                        }
+                    }
+                )
+            if not any(char.isupper() for char in password) or not any(
+                char.isdigit() for char in password
+            ):
+                raise ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Password must contain at least one uppercase letter and one number.",
+                            "ar": "يجب أن تحتوي كلمة المرور على حرف كبير واحد على الأقل ورقم واحد.",
+                        }
+                    }
+                )
         return super().validate(attrs)
+
+    def is_valid_password(self, password):
+        if len(password) < 8:
+            return False
+        if not any(char.isupper() for char in password):
+            return False
+        if not any(char.isdigit() for char in password):
+            return False
+        return True
 
     def create(self, validated_data):
         user_type = validated_data.pop("user_type", None)
@@ -361,6 +392,27 @@ class ChangePasswordSerializer(BaseEmailSerializer):
                     }
                 }
             )
+        if password:
+            if len(password) < 8:
+                raise ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Password must be at least 8 characters long.",
+                            "ar": "يجب أن تكون كلمة المرور مكونة من 8 أحرف على الأقل.",
+                        }
+                    }
+                )
+            if not any(char.isupper() for char in password) or not any(
+                char.isdigit() for char in password
+            ):
+                raise ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": "Password must contain at least one uppercase letter and one number.",
+                            "ar": "يجب أن تحتوي كلمة المرور على حرف كبير واحد على الأقل ورقم واحد.",
+                        }
+                    }
+                )
         if old_password:
             if user.check_password(old_password):
                 user.set_password(password)
@@ -388,6 +440,15 @@ class ChangePasswordSerializer(BaseEmailSerializer):
         user.set_password(password)
         user.save()
         return attrs
+
+    def is_valid_password(self, password):
+        if len(password) < 8:
+            return False
+        if not any(char.isupper() for char in password):
+            return False
+        if not any(char.isdigit() for char in password):
+            return False
+        return True
 
 
 class VerifyAccountOTPSerializer(serializers.Serializer):
