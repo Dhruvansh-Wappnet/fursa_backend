@@ -10,6 +10,7 @@ from .views import DeleteAllTimeSlotsView
 from .views import DeleteOpportunityImageView
 from .views import FeedbackLikeView
 from .views import GetOpportunityDetails
+from .views import ImageDownloadURLView
 from .views import LearnServeOpportunityRegistrationListView
 from .views import LearnServeOpportunityRegistrationView
 from .views import LearnServeOpportunityTimeSlotViewSet
@@ -154,4 +155,5 @@ urlpatterns = [
         AdminOpportunityDeletionActionView.as_view(),
         name="admin-opportunity-deletion-action",
     ),
+    path("download-url/", ImageDownloadURLView.as_view(), name="image-download-url"),
 ]

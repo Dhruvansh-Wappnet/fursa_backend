@@ -4,7 +4,9 @@ import os
 from datetime import datetime
 from datetime import timedelta
 from io import BytesIO
+from urllib.parse import quote
 
+import boto3
 import openpyxl
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -18,6 +20,7 @@ from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Concat
+from django.http import Http404
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -4237,3 +4240,42 @@ class AdminOpportunityDeletionActionView(APIView):
                 message_ar=f"حدث خطأ: {str(e)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class ImageDownloadURLView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        image_id = request.GET.get("image_id")
+        if not image_id:
+            return JsonResponse({"error": "Missing image ID"}, status=400)
+
+        try:
+            obj = OpportunityImage.objects.get(id=image_id)
+            image_field = obj.image  # Adjust this field name if needed
+        except OpportunityImage.DoesNotExist:
+            raise Http404("Image not found")
+
+        key = image_field.name  # Relative key in S3 bucket
+        filename = key.split("/")[-1]
+        encoded_filename = quote(filename)
+
+        s3 = boto3.client(
+            "s3",
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            region_name=settings.AWS_S3_REGION_NAME,
+            endpoint_url=settings.AWS_S3_ENDPOINT_URL,
+        )
+
+        presigned_url = s3.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
+                "Key": key,
+                "ResponseContentDisposition": f'attachment; filename="{encoded_filename}"',
+            },
+            ExpiresIn=3600,
+        )
+
+        return JsonResponse({"url": presigned_url})

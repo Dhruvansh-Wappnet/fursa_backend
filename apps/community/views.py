@@ -555,7 +555,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.created_by != request.user:
+        if instance.user != request.user:
             return CustomResponse(
                 message_en="You do not have permission to delete this reply.",
                 message_ar="ليس لديك إذن لحذف هذا الرد.",
