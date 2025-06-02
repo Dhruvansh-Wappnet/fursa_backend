@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
 
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
@@ -529,11 +530,24 @@ class VolunteerStatisticsListView(generics.ListAPIView):
         # Grand total hours
         grand_total = sum(y["total_hours"] for y in year_list)
 
+        # sum of all volunteer opportunities with status completed
+        volunteer_opportunities_completed = VolunteerOpportunity.objects.filter(
+            opportunity_status="completed", is_deleted=False
+        ).count()
+
+        # sum of all learn and serve opportunities with status completed
+        learn_serve_opportunities_completed = LearnServeOpportunity.objects.filter(
+            opportunity_status="completed", is_deleted=False
+        ).count()
+
         response_data = {
             "results": year_list,  # For compatibility, same as yearly_hours
             "yearly_hours": year_list,
             "grand_total_hours": grand_total,
+            "volunteer_opportunities_completed": volunteer_opportunities_completed,
+            "learn_serve_opportunities_completed": learn_serve_opportunities_completed,
         }
+
         summary_serializer = VolunteerStatisticsSummaryListSerializer(response_data)
         return CustomResponse(
             data=summary_serializer.data,
@@ -683,3 +697,40 @@ class TopVolunteersView(generics.ListAPIView):
                 message_ar="تم استرجاع أفضل الإحصائيات بنجاح.",
                 status_code=200,
             )
+
+
+class UserCertificateView(APIView):
+    """
+    API View to retrieve certificates for any user based on user_id query parameter.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        user_id = request.query_params.get("user_id")
+        if not user_id:
+            return CustomResponse(
+                message_en="User ID is required.",
+                message_ar="معرف المستخدم مطلوب.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = VolunteerProfile.objects.get(user_id=user_id, is_deleted=False).user
+        except VolunteerProfile.DoesNotExist:
+            return CustomResponse(
+                message_en="User not found or profile is deleted.",
+                message_ar="لم يتم العثور على المستخدم أو تم حذف الملف الشخصي.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        certificates = LearnServeOpportunityRegistration.objects.filter(
+            user=user, is_certified=True
+        ).values("certificate_image", "opportunity__title_en", "opportunity__title_ar")
+
+        return CustomResponse(
+            message_en="Certificates retrieved successfully.",
+            message_ar="تم استرجاع الشهادات بنجاح.",
+            data=certificates,
+            status_code=status.HTTP_200_OK,
+        )

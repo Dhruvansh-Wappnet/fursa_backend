@@ -149,6 +149,7 @@ class ReplySerializer(serializers.ModelSerializer):
     likes_count = serializers.SerializerMethodField()
     is_liked = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
+    is_creator = serializers.SerializerMethodField()
 
     class Meta:
         model = Reply
@@ -166,10 +167,17 @@ class ReplySerializer(serializers.ModelSerializer):
             "mentioned_users",
             "likes_count",
             "is_liked",
+            "is_creator",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["user", "created_at", "updated_at", "mentioned_users"]
+
+    def get_is_creator(self, obj):
+        user = self.context["request"].user
+        if user.is_authenticated:
+            return obj.user == user
+        return False
 
     def get_child_replies(self, obj):
         active_child_replies = obj.child_replies.filter(is_deleted=False)
@@ -240,10 +248,16 @@ class ReplySerializer(serializers.ModelSerializer):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
+
+        existing_image_ids = self.context["request"].POST.getlist("existing_image_ids", [])
+
+        # Delete images that are not in the existing_image_ids list
+        instance.images.exclude(id__in=existing_image_ids).delete()
+
         if images_data is not None:
-            instance.images.all().delete()
             for image in images_data:
                 ReplyImage.objects.create(reply=instance, image=image)
+
         return instance
 
 
@@ -374,12 +388,12 @@ class PostSerializer(serializers.ModelSerializer):
             setattr(instance, attr, value)
         instance.save()
 
+        existing_image_ids = self.context["request"].POST.getlist("existing_image_ids", [])
+
+        # Delete images that are not in the existing_image_ids list
+        instance.post_images.exclude(id__in=existing_image_ids).delete()
+
         if images_data is not None:
-            existing_image_ids = self.context["request"].POST.getlist("existing_image_ids", [])
-
-            # Delete images that are not in the existing_image_ids list
-            instance.post_images.exclude(id__in=existing_image_ids).delete()
-
             for image in images_data:
                 PostImage.objects.create(post=instance, image=image)
         return instance

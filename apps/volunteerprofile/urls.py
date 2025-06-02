@@ -4,6 +4,7 @@ from django.urls import path
 
 from .views import AvailableVolunteersListView
 from .views import TopVolunteersView
+from .views import UserCertificateView
 from .views import VolunteerProfileView
 from .views import VolunteerQRCodeView
 from .views import VolunteerStatisticsListView
@@ -22,4 +23,5 @@ urlpatterns = [
         AvailableVolunteersListView.as_view(),
         name="available-volunteers",
     ),
+    path("user-certificates/", UserCertificateView.as_view(), name="user-certificates"),
 ]

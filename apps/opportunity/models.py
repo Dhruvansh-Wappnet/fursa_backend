@@ -19,6 +19,12 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
 
+def get_certificate_path(instance, filename):
+    import uuid
+
+    return os.path.join(settings.STORAGE_PATH, "certificates", str(uuid.uuid4()), filename)
+
+
 def get_opportunity_license_path(instance, filename):
     import uuid
 
@@ -413,6 +419,11 @@ class LearnServeOpportunityRegistration(BaseModel):
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
+
+    certificate_image = models.ImageField(
+        upload_to=get_certificate_path, max_length=255, null=True, blank=True
+    )
+
     is_certified = models.BooleanField(default=False)
     is_attended = models.BooleanField(default=False)
 

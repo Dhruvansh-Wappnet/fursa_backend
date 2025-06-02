@@ -253,6 +253,8 @@ class VolunteerStatisticsSummaryListSerializer(serializers.Serializer):
         child=serializers.DictField(child=serializers.IntegerField())
     )
     grand_total_hours = serializers.IntegerField()
+    learn_serve_opportunities_completed = serializers.IntegerField()
+    volunteer_opportunities_completed = serializers.IntegerField()
 
 
 class TopVolunteerIndividualSerializer(serializers.Serializer):
@@ -264,11 +266,11 @@ class TopVolunteerIndividualSerializer(serializers.Serializer):
     total_hours = serializers.SerializerMethodField()
     gender_display = serializers.SerializerMethodField()
     is_public = serializers.SerializerMethodField()
-    user_type  = serializers.SerializerMethodField()
-    
+    user_type = serializers.SerializerMethodField()
+
     def get_user_type(self, obj):
         return "volunteer"
-    
+
     def get_is_public(self, obj):
         user = obj.get("user")
         if user and hasattr(user, "volunteer_profile"):
@@ -308,8 +310,8 @@ class TopVolunteerTeamSerializer(serializers.Serializer):
     organization_name = serializers.CharField()
     executed_opportunities = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
-    user_type  = serializers.SerializerMethodField()
-    
+    user_type = serializers.SerializerMethodField()
+
     def get_user_type(self, obj):
         return "organization"
 
@@ -327,8 +329,8 @@ class TopCompanyGovernmentSerializer(serializers.Serializer):
     organization_name = serializers.CharField()
     sponsored_count = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
-    user_type  = serializers.SerializerMethodField()
-    
+    user_type = serializers.SerializerMethodField()
+
     def get_user_type(self, obj):
         return "organization"
 

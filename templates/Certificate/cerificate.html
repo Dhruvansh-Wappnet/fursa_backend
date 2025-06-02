@@ -1,0 +1,157 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Certificate of Attendant</title>
+    <style>
+        @font-face {
+            font-family: 'Radley';
+            src: url('{% static "fonts/Radley-Regular.ttf" %}') format('truetype');
+            font-weight: 400;
+            font-style: normal;
+        }
+
+        @font-face {
+            font-family: 'Open Sans';
+            src: url('{% static "fonts/OpenSans-Regular.ttf" %}') format('truetype');
+            font-weight: 400;
+            font-style: normal;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        .radley-regular {
+            font-family: "Radley", serif;
+            font-weight: 400;
+            font-style: normal;
+        }
+
+        html,
+        body {
+            height: 100%;
+            font-family: "Open Sans", sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .certificate-container {
+            background-image: url('https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/A.png');
+            background-size: cover;
+            background-position: center;
+            width: 1000px;
+            height: 700px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .certificate-content {
+            text-align: center;
+            color: white;
+            width: 80%;
+            padding-bottom: 50px;
+            max-width: 800px;
+            padding-top: 50px;
+        }
+
+        .certificate-content h2 {
+            font-size: 60px;
+            font-weight: normal;
+            margin: 0;
+            font-family: "Radley", serif;
+        }
+
+        .certificate-content h1 {
+            margin: -15px 0 50px;
+            font-size: 76px;
+            font-family: "Radley", serif;
+        }
+
+        .presented {
+            color: #FC9555;
+            font-size: 28px;
+            margin-bottom: 5px;
+            padding-bottom: 30px;
+        }
+
+        .name {
+            color: #d6f14a;
+            font-size: 70px;
+            margin: 0;
+            border-bottom: 3px solid #FC9555;
+            display: inline-block;
+            padding-bottom: 5px;
+        }
+
+        .description {
+            margin-top: 64px;
+            font-size: 29px;
+            line-height: 1.6;
+        }
+
+        .instructor-section img {
+            width: 200px;
+        }
+
+        .instructor-section {
+            margin-top: 20px;
+            text-align: right;
+            padding-right: 40px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+        }
+
+        .instructor-section p {
+            margin: 0;
+            font-weight: bold;
+            font-size: 30px;
+        }
+
+        .instructor-section span {
+            color: #70B4C2;
+            font-size: 30px;
+            font-weight: 600;
+        }
+
+        .text-center {
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="certificate-container">
+        <div class="certificate-content">
+            <h2 class="radley-regular">Certificate Of</h2>
+            <h1 class="radley-regular">ATTENDANT</h1>
+            <p class="presented">This certificate is presented to:</p>
+            <h3 class="name">{{ name }}</h3>
+            <p class="description">
+                As a participant in the course<br />
+                "{{ course }}"<br />
+                {{ start_date }} &nbsp;-&nbsp; {{ end_date }}
+            </p>
+            <div class="instructor-section">
+                <div><img
+                        src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/logo.svg" />
+                </div>
+                <div class="text-center">
+                    <p>{{ instructor }}</p>
+                    <span>{{ instructor_title }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>
