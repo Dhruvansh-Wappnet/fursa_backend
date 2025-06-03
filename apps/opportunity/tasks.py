@@ -448,6 +448,11 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     chrome_options.add_argument("--disable-gpu")
                     chrome_options.add_argument("--window-size=1200,990")
                     chrome_options.add_argument("--force-device-scale-factor=1")
+                    chrome_options.add_argument("--no-sandbox")  # Bypass OS security model
+                    chrome_options.add_argument(
+                        "--disable-dev-shm-usage"
+                    )  # Overcome limited resource problems
+                    chrome_options.add_argument("executable_path=/usr/bin/chromium-browser")
 
                     driver = webdriver.Chrome(options=chrome_options)
                     driver.get(f"file://{temp_html_path}")
