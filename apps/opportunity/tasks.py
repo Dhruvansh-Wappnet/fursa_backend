@@ -18,6 +18,8 @@ from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
@@ -488,6 +490,14 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     logger.info(f"Taking screenshot for user {registration.user.id}")
 
                     # Find the certificate container
+                    # element = driver.find_element(By.CLASS_NAME, "certificate-container")
+
+                    WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located(
+                            (By.CLASS_NAME, "certificate-container")
+                        )
+                    )
+
                     element = driver.find_element(By.CLASS_NAME, "certificate-container")
 
                     logger.info(f"Found certificate element for user {registration.user.id}")
