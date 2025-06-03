@@ -4247,35 +4247,21 @@ class ImageDownloadURLView(APIView):
 
     def get(self, request, *args, **kwargs):
         image_id = request.GET.get("image_id")
+
         if not image_id:
             return JsonResponse({"error": "Missing image ID"}, status=400)
 
         try:
             obj = OpportunityImage.objects.get(id=image_id)
-            image_field = obj.image  # Adjust this field name if needed
         except OpportunityImage.DoesNotExist:
             raise Http404("Image not found")
 
-        key = image_field.name  # Relative key in S3 bucket
-        filename = key.split("/")[-1]
-        encoded_filename = quote(filename)
+        image_field = obj.image  # Adjust field name if different
+        image_path = image_field.name
 
-        s3 = boto3.client(
-            "s3",
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_S3_REGION_NAME,
-            endpoint_url=settings.AWS_S3_ENDPOINT_URL,
-        )
+        try:
+            download_url = default_storage.url(image_path)
+        except Exception as e:
+            return JsonResponse({"error": "Failed to generate download URL"}, status=500)
 
-        presigned_url = s3.generate_presigned_url(
-            "get_object",
-            Params={
-                "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
-                "Key": key,
-                "ResponseContentDisposition": f'attachment; filename="{encoded_filename}"',
-            },
-            ExpiresIn=3600,
-        )
-
-        return JsonResponse({"url": presigned_url})
+        return JsonResponse({"url": download_url})
