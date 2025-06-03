@@ -16,6 +16,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 
 from .constants import OpportunityStatusChoices
@@ -443,26 +444,34 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         temp_html_path = temp_html.name
 
                     # Setup headless Chrome
+                    # chrome_options = Options()
+                    # chrome_options.add_argument("--headless")
+                    # chrome_options.add_argument("--disable-gpu")
+                    # chrome_options.add_argument("--window-size=1200,990")
+                    # chrome_options.add_argument("--force-device-scale-factor=1")
+                    # chrome_options.add_argument("--no-sandbox")  # Bypass OS security model
+                    # chrome_options.add_argument("--disable-dev-shm-usage")
+                    # chrome_options.add_argument("executable_path=/usr/bin/chromium-browser")
+
+                    # driver = webdriver.Chrome(options=chrome_options)
+
                     chrome_options = Options()
                     chrome_options.add_argument("--headless")
                     chrome_options.add_argument("--disable-gpu")
                     chrome_options.add_argument("--window-size=1200,990")
                     chrome_options.add_argument("--force-device-scale-factor=1")
-                    chrome_options.add_argument("--no-sandbox")  # Bypass OS security model
+                    chrome_options.add_argument("--no-sandbox")
                     chrome_options.add_argument("--disable-dev-shm-usage")
-                    chrome_options.add_argument("executable_path=/usr/bin/chromium-browser")
+                    service = Service("/usr/bin/chromedriver")  # correct path to chromedriver
+                    driver = webdriver.Chrome(service=service, options=chrome_options)
 
-                    driver = webdriver.Chrome(options=chrome_options)
-                    
                     logger.info(
                         f"Loading certificate HTML for user {registration.user.id} from {temp_html_path}"
                     )
 
                     driver.get(f"file://{temp_html_path}")
-                    
-                    logger.info(
-                        f"Certificate HTML loaded for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Certificate HTML loaded for user {registration.user.id}")
 
                     # Wait to ensure rendering
                     time.sleep(1)
@@ -475,61 +484,49 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         document.body.style.overflow = 'hidden';
                     """
                     )
-                    
-                    logger.info(
-                        f"Taking screenshot for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Taking screenshot for user {registration.user.id}")
 
                     # Find the certificate container
                     element = driver.find_element(By.CLASS_NAME, "certificate-container")
-                    
-                    logger.info(
-                        f"Found certificate element for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Found certificate element for user {registration.user.id}")
 
                     # Take screenshot of the exact element only
                     image_data = element.screenshot_as_png
-                    
-                    logger.info(
-                        f"Screenshot taken for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Screenshot taken for user {registration.user.id}")
 
                     # Clean up
                     driver.quit()
-                    
-                    logger.info(
-                        f"Driver quit for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Driver quit for user {registration.user.id}")
                     os.remove(temp_html_path)
-                    
-                    logger.info(
-                        f"Temporary HTML file removed for user {registration.user.id}"
-                    )
+
+                    logger.info(f"Temporary HTML file removed for user {registration.user.id}")
 
                     # Save image
                     filename = f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
-                    
+
                     logger.info(
                         f"Saving certificate image for user {registration.user.id} as {filename}"
                     )
-                    
+
                     file_path = os.path.join(
                         settings.STORAGE_PATH,
                         "learn_serve_certificates",
                         str(opportunity.id),
                         filename,
                     )
-                    
-                    logger.info(
-                        f"File path for certificate image: {file_path}"
-                    )
-                    
+
+                    logger.info(f"File path for certificate image: {file_path}")
+
                     image_file = ContentFile(image_data)
                     default_storage.save(file_path, image_file)
 
                     # Generate download URL
                     download_url = default_storage.url(file_path)
-                    
+
                     logger.info(
                         f"Certificate image URL generated for user {registration.user.id}: {download_url}"
                     )
@@ -538,7 +535,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     registration.certificate_image = download_url
                     registration.is_certified = True
                     registration.save()
-                    
+
                     logger.info(
                         f"Certificate generated and saved for user {registration.user.id}"
                     )
