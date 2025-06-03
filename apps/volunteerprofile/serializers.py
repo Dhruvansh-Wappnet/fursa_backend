@@ -255,6 +255,7 @@ class VolunteerStatisticsSummaryListSerializer(serializers.Serializer):
     grand_total_hours = serializers.IntegerField()
     learn_serve_opportunities_completed = serializers.IntegerField()
     volunteer_opportunities_completed = serializers.IntegerField()
+    relief_trips = serializers.IntegerField()
 
 
 class TopVolunteerIndividualSerializer(serializers.Serializer):
