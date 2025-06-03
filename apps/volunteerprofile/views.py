@@ -540,12 +540,17 @@ class VolunteerStatisticsListView(generics.ListAPIView):
             opportunity_status="completed", is_deleted=False
         ).count()
 
+        relief_trips = VolunteerOpportunity.objects.filter(
+            is_relief=True, is_deleted=False
+        ).count()
+
         response_data = {
             "results": year_list,  # For compatibility, same as yearly_hours
             "yearly_hours": year_list,
             "grand_total_hours": grand_total,
             "volunteer_opportunities_completed": volunteer_opportunities_completed,
             "learn_serve_opportunities_completed": learn_serve_opportunities_completed,
+            "relief_trips": relief_trips,
         }
 
         summary_serializer = VolunteerStatisticsSummaryListSerializer(response_data)
