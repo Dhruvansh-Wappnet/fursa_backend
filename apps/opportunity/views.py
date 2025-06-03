@@ -4,9 +4,8 @@ import os
 from datetime import datetime
 from datetime import timedelta
 from io import BytesIO
-from urllib.parse import quote
+from mimetypes import guess_type
 
-import boto3
 import openpyxl
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -20,7 +19,9 @@ from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Concat
+from django.http import FileResponse
 from django.http import Http404
+from django.http import HttpResponse
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -4254,14 +4255,22 @@ class ImageDownloadURLView(APIView):
         try:
             obj = OpportunityImage.objects.get(id=image_id)
         except OpportunityImage.DoesNotExist:
-            raise Http404("Image not found")
+            return JsonResponse({"error": "Image not found"}, status=404)
 
-        image_field = obj.image  # Adjust field name if different
-        image_path = image_field.name
+        image_path = obj.image.name
 
-        try:
-            download_url = default_storage.url(image_path)
-        except Exception as e:
-            return JsonResponse({"error": "Failed to generate download URL"}, status=500)
+        # if not default_storage.exists(image_path):
+        #     print(f"File does not exist at: {image_path}")
+        #     return JsonResponse({"error": "Image file not found"}, status=404)
 
-        return JsonResponse({"url": download_url})
+        # Open the file from storage
+        file = default_storage.open(image_path, "rb")
+        content_type, _ = guess_type(image_path)
+        if not content_type:
+            content_type = "application/octet-stream"
+
+        # Create response with Content-Disposition: attachment
+        response = HttpResponse(file, content_type=content_type)
+        filename = image_path.split("/")[-1]  # Extract filename
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
