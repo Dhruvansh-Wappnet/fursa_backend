@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import tempfile
-import time
 import uuid
 from datetime import timedelta
 
@@ -14,13 +14,12 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.template.loader import render_to_string
 from django.utils import timezone
-from selenium import webdriver
-from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium import webdriver  # noqa
+from selenium.common.exceptions import TimeoutException  # noqa
+from selenium.webdriver.chrome.options import Options  # noqa
+from selenium.webdriver.common.by import By  # noqa
+from selenium.webdriver.support import expected_conditions as EC  # noqa
+from selenium.webdriver.support.ui import WebDriverWait  # noqa
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
@@ -33,6 +32,7 @@ from apps.event.models import EventRegistration
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.organizationprofile.constants import OrganizationStatusChoices
+
 
 # Volunteer Opportunity Tasks
 logger = logging.getLogger(__name__)
@@ -394,7 +394,6 @@ def send_completion_notification():
             )
 
 
-@shared_task
 # def generate_certificates_for_completed_learnserve_opportunities():
 #     """Generate certificates for users of completed LearnServe opportunities."""
 #     completed_opportunities = LearnServeOpportunity.objects.filter(
@@ -553,8 +552,12 @@ def send_completion_notification():
 #                     print(f"Error generating certificate for user {registration.user.id}: {e}")
 
 
+logger = logging.getLogger(__name__)
+
+
+@shared_task
 def generate_certificates_for_completed_learnserve_opportunities():
-    """Generate certificates for users of completed LearnServe opportunities."""
+    """Generate PNG certificates for users of completed LearnServe opportunities using wkhtmltoimage."""
     completed_opportunities = LearnServeOpportunity.objects.filter(
         opportunity_status=OpportunityStatusChoices.COMPLETED
     )
@@ -562,6 +565,20 @@ def generate_certificates_for_completed_learnserve_opportunities():
     logger.info(
         f"Generating certificates for {completed_opportunities.count()} completed LearnServe opportunities."
     )
+
+    # Configuration for wkhtmltoimage
+    wkhtmltoimage_options = [
+        "--width",
+        "1000",
+        "--height",
+        "700",
+        "--quality",
+        "100",
+        "--format",
+        "png",
+        "--enable-local-file-access",
+        "--disable-smart-width",
+    ]
 
     for opportunity in completed_opportunities:
         if (
@@ -594,71 +611,17 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         ),
                     }
 
-                    html_string = render_to_string("Certificate/cerificate.html", context)
+                    # Render the HTML template
+                    html_string = render_to_string("Certificate/certificate.html", context)
 
+                    # Save HTML to a temporary file
                     with tempfile.NamedTemporaryFile(
                         suffix=".html", delete=False, mode="w", encoding="utf-8"
                     ) as temp_html:
                         temp_html.write(html_string)
                         temp_html_path = temp_html.name
 
-                    chrome_options = Options()
-                    chrome_options.add_argument("--headless")
-                    chrome_options.add_argument("--disable-gpu")
-                    chrome_options.add_argument("--window-size=1200,990")
-                    chrome_options.add_argument("--force-device-scale-factor=1")
-                    chrome_options.add_argument("--no-sandbox")
-                    chrome_options.add_argument("--disable-dev-shm-usage")
-                    service = Service("/usr/bin/chromedriver")
-                    driver = webdriver.Chrome(service=service, options=chrome_options)
-
-                    logger.info(
-                        f"Loading certificate HTML for user {registration.user.id} from {temp_html_path}"
-                    )
-                    driver.get(f"file://{temp_html_path}")
-
-                    # Wait for document readiness
-                    WebDriverWait(driver, 10).until(
-                        lambda d: d.execute_script("return document.readyState") == "complete"
-                    )
-
-                    logger.info(f"Certificate HTML loaded for user {registration.user.id}")
-
-                    time.sleep(1)
-
-                    driver.execute_script(
-                        """
-                        document.body.style.margin = '0';
-                        document.body.style.padding = '0';
-                        document.body.style.overflow = 'hidden';
-                    """
-                    )
-
-                    logger.info(f"Taking screenshot for user {registration.user.id}")
-
-                    try:
-                        WebDriverWait(driver, 10).until(
-                            EC.presence_of_element_located(
-                                (By.CLASS_NAME, "certificate-container")
-                            )
-                        )
-                        element = driver.find_element(By.CLASS_NAME, "certificate-container")
-                    except TimeoutException:
-                        logger.error(
-                            f".certificate-container not found for user {registration.user.id}"
-                        )
-                        logger.debug(driver.page_source)
-                        driver.quit()
-                        os.remove(temp_html_path)
-                        continue
-
-                    logger.info(f"Found certificate element for user {registration.user.id}")
-
-                    image_data = element.screenshot_as_png
-
-                    driver.quit()
-                    os.remove(temp_html_path)
-
+                    # Define output PNG path
                     filename = f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
                     file_path = os.path.join(
                         settings.STORAGE_PATH,
@@ -666,12 +629,29 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         str(opportunity.id),
                         filename,
                     )
+                    temp_png_path = temp_html_path.replace(".html", ".png")
 
-                    image_file = ContentFile(image_data)
-                    default_storage.save(file_path, image_file)
+                    # Run wkhtmltoimage command
+                    logger.info(
+                        f"Generating PNG for user {registration.user.id} at {temp_png_path}"
+                    )
+                    subprocess.run(
+                        ["wkhtmltoimage"]
+                        + wkhtmltoimage_options
+                        + [temp_html_path, temp_png_path],
+                        check=True,
+                        capture_output=True,
+                    )
 
+                    # Save the PNG to storage
+                    with open(temp_png_path, "rb") as f:
+                        image_file = ContentFile(f.read())
+                        default_storage.save(file_path, image_file)
+
+                    # Get the download URL
                     download_url = default_storage.url(file_path)
 
+                    # Update registration
                     registration.certificate_image = download_url
                     registration.is_certified = True
                     registration.save()
@@ -680,7 +660,27 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         f"Certificate generated and saved for user {registration.user.id}"
                     )
 
+                    # Clean up temporary files
+                    os.remove(temp_html_path)
+                    os.remove(temp_png_path)
+
+                except subprocess.CalledProcessError as e:
+                    logger.exception(
+                        f"wkhtmltoimage failed for user {registration.user.id}: {e.stderr.decode()}"
+                    )
+                    # Clean up temporary files in case of error
+                    if os.path.exists(temp_html_path):
+                        os.remove(temp_html_path)
+                    if os.path.exists(temp_png_path):
+                        os.remove(temp_png_path)
+                    continue
                 except Exception as e:
                     logger.exception(
-                        f"Error generating certificate for user {registration.user.id}"
+                        f"Error generating certificate for user {registration.user.id}: {str(e)}"
                     )
+                    # Clean up temporary files
+                    if os.path.exists(temp_html_path):
+                        os.remove(temp_html_path)
+                    if os.path.exists(temp_png_path):
+                        os.remove(temp_png_path)
+                    continue
