@@ -785,17 +785,66 @@ class EventSerializer(serializers.ModelSerializer):
             interest_names = validated_data.pop("interest_names", None)
             new_attendance_type = validated_data.get("attendance_type", None)
 
-            if new_attendance_type:
-                attendance_value = MasterChoice.objects.get(
-                    id=new_attendance_type,
-                ).value_en
-
             if (
                 instance.attendance_type.value_en == "Fixed Date Entry"
-                and attendance_value != "Fixed Date Entry"
+                and new_attendance_type.value_en != "Fixed Date Entry"
             ):
                 # Delete all associated timeslots
                 instance.event_time_slots.all().delete()
+
+            if (
+                instance.attendance_type.value_en != "Fixed Date Entry"
+                and new_attendance_type.value_en == "Fixed Date Entry"
+            ):
+                timeslots = validated_data.pop("timeslots", [])
+
+                # Fetch timeslots from request.POST manually
+                request = self.context["request"]
+                manual_timeslots = []
+                i = 0
+                while True:
+                    date_key = f"timeslots[{i}][date]"
+                    start_time_key = f"timeslots[{i}][start_time]"
+                    end_time_key = f"timeslots[{i}][end_time]"
+                    participants_needed_key = f"timeslots[{i}][participants_needed]"
+
+                    if date_key not in request.POST:
+                        break  # No more timeslot entries
+
+                    timeslot_data = {
+                        "date": request.POST.get(date_key, "").strip(),
+                        "start_time": request.POST.get(start_time_key, "").strip(),
+                        "end_time": request.POST.get(end_time_key, "").strip(),
+                        "participants_needed": request.POST.get(
+                            participants_needed_key, ""
+                        ).strip(),
+                    }
+                    manual_timeslots.append(timeslot_data)
+                    i += 1
+
+                # Use manual_timeslots if available, otherwise fall back to validated_data
+                timeslots = manual_timeslots or timeslots
+
+                # Create timeslots
+                if timeslots:
+                    for slot_data in timeslots:
+                        # Convert participants_needed to integer (if provided)
+                        participants_needed = slot_data.get("participants_needed", 0)
+
+                        # Use get_or_create to avoid duplicates
+                        timeslot, created = EventTimeSlot.objects.get_or_create(
+                            event=instance,
+                            date=slot_data.get("date"),
+                            start_time=slot_data.get("start_time"),
+                            end_time=slot_data.get("end_time"),
+                            defaults={
+                                "participants_needed": participants_needed,
+                            },
+                        )
+                        if not created:
+                            # Update participants_needed if the timeslot already exists
+                            timeslot.participants_needed = participants_needed
+                            timeslot.save()
 
             # Fetch interest_names from request.POST manually
             request = self.context["request"]
