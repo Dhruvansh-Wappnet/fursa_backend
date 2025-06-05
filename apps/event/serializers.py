@@ -791,10 +791,12 @@ class EventSerializer(serializers.ModelSerializer):
             new_attendance_type = validated_data.get("attendance_type", None)
 
             if (
-                instance.attendance_type.value_en == "Fixed Date Entry"
+                instance.attendance_type
+                and instance.attendance_type.value_en == "Fixed Date Entry"
+                and new_attendance_type
                 and new_attendance_type.value_en != "Fixed Date Entry"
             ):
-                # Delete all associated timeslots
+                # If changing to Fixed Date Entry, delete all existing timeslots
                 instance.event_time_slots.all().delete()
 
             if new_attendance_type and new_attendance_type.value_en == "Fixed Date Entry":
