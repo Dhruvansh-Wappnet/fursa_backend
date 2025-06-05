@@ -19,11 +19,10 @@ from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Concat
-from django.http import FileResponse
-from django.http import Http404
 from django.http import HttpResponse
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
+from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
@@ -4274,3 +4273,21 @@ class ImageDownloadURLView(APIView):
         filename = image_path.split("/")[-1]  # Extract filename
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
+
+def certificate_preview(request, registration_id):
+    registration = get_object_or_404(LearnServeOpportunityRegistration, id=registration_id)
+    opportunity = registration.opportunity
+    organizer_profile = getattr(opportunity.created_by, "organizer_profile", None)
+
+    context = {
+        "name": registration.user.get_full_name(),
+        "course": opportunity.title_en,
+        "start_date": opportunity.start_date.strftime("%Y-%m-%d"),
+        "end_date": opportunity.end_date.strftime("%Y-%m-%d"),
+        "instructor": opportunity.created_by.get_full_name(),
+        "instructor_title": getattr(opportunity.created_by, "title", "Instructor"),
+        "organization_name": getattr(organizer_profile, "organization_name", "Organization"),
+    }
+
+    return render(request, "Certificate/certificate.html", context)
