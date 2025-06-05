@@ -19,11 +19,10 @@ from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Concat
-from django.http import FileResponse
-from django.http import Http404
 from django.http import HttpResponse
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
+from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
@@ -4272,5 +4271,73 @@ class ImageDownloadURLView(APIView):
         # Create response with Content-Disposition: attachment
         response = HttpResponse(file, content_type=content_type)
         filename = image_path.split("/")[-1]  # Extract filename
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+def certificate_preview(request, registration_id):
+    registration = get_object_or_404(LearnServeOpportunityRegistration, id=registration_id)
+    opportunity = registration.opportunity
+    organizer_profile = getattr(opportunity.created_by, "organizer_profile", None)
+
+    context = {
+        "name": registration.user.get_full_name(),
+        "course": opportunity.title_en,
+        "start_date": opportunity.start_date.strftime("%Y-%m-%d"),
+        "end_date": opportunity.end_date.strftime("%Y-%m-%d"),
+        "instructor": opportunity.created_by.get_full_name(),
+        "instructor_title": getattr(opportunity.created_by, "title", "Instructor"),
+        "organization_name": getattr(organizer_profile, "organization_name", "Organization"),
+    }
+
+    return render(request, "Certificate/certificate.html", context)
+
+
+class CertificateDownloadURLView(APIView):
+    permission_classes = [AllowAny]  # Adjust permissions as needed
+
+    def get(self, request, *args, **kwargs):
+        registration_id = request.GET.get("registration_id")
+
+        # Validate registration_id
+        if not registration_id:
+            return JsonResponse({"error": "Missing registration ID"}, status=400)
+
+        # Retrieve the LearnServeOpportunityRegistration object
+        try:
+            obj = LearnServeOpportunityRegistration.objects.get(id=registration_id)
+        except LearnServeOpportunityRegistration.DoesNotExist:
+            return JsonResponse({"error": "Registration not found"}, status=404)
+
+        # Check if the certificate exists
+        if not obj.certificate_image:
+            return JsonResponse(
+                {"error": "No certificate available for this registration"}, status=404
+            )
+
+        # Get the certificate image path
+        certificate_path = obj.certificate_image.name
+        print(f"Serving certificate_path: {certificate_path}")  # Debug: Log the path
+
+        # Check if the file exists in the storage backend (optional, uncomment if needed)
+        # if not default_storage.exists(certificate_path):
+        #     print(f"File does not exist at: {certificate_path}")
+        #     return JsonResponse({"error": "Certificate file not found"}, status=404)
+
+        # Open the file from storage
+        try:
+            file = default_storage.open(certificate_path, "rb")
+        except Exception as e:
+            print(f"Error opening file: {str(e)}")
+            return JsonResponse({"error": "Failed to open certificate file"}, status=500)
+
+        # Determine the content type
+        content_type, _ = guess_type(certificate_path)
+        if not content_type:
+            content_type = "application/octet-stream"
+
+        # Create response with Content-Disposition: attachment
+        response = HttpResponse(file, content_type=content_type)
+        filename = certificate_path.split("/")[-1]  # Extract filename (e.g., certificate.jpg)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response

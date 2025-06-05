@@ -5,6 +5,8 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import AdminOpportunityDeletionActionView
+from .views import certificate_preview
+from .views import CertificateDownloadURLView
 from .views import DeleteAllRolesView
 from .views import DeleteAllTimeSlotsView
 from .views import DeleteOpportunityImageView
@@ -156,4 +158,14 @@ urlpatterns = [
         name="admin-opportunity-deletion-action",
     ),
     path("download-url/", ImageDownloadURLView.as_view(), name="image-download-url"),
+    path(
+        "certificate/preview/<int:registration_id>/",
+        certificate_preview,
+        name="certificate_preview",
+    ),
+    path(
+        "download-certificate/",
+        CertificateDownloadURLView.as_view(),
+        name="download-certificate",
+    ),
 ]
