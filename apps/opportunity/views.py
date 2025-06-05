@@ -4291,3 +4291,53 @@ def certificate_preview(request, registration_id):
     }
 
     return render(request, "Certificate/certificate.html", context)
+
+
+class CertificateDownloadURLView(APIView):
+    permission_classes = [AllowAny]  # Adjust permissions as needed
+
+    def get(self, request, *args, **kwargs):
+        registration_id = request.GET.get("registration_id")
+
+        # Validate registration_id
+        if not registration_id:
+            return JsonResponse({"error": "Missing registration ID"}, status=400)
+
+        # Retrieve the LearnServeOpportunityRegistration object
+        try:
+            obj = LearnServeOpportunityRegistration.objects.get(id=registration_id)
+        except LearnServeOpportunityRegistration.DoesNotExist:
+            return JsonResponse({"error": "Registration not found"}, status=404)
+
+        # Check if the certificate exists
+        if not obj.certificate_image:
+            return JsonResponse(
+                {"error": "No certificate available for this registration"}, status=404
+            )
+
+        # Get the certificate image path
+        certificate_path = obj.certificate_image.name
+        print(f"Serving certificate_path: {certificate_path}")  # Debug: Log the path
+
+        # Check if the file exists in the storage backend (optional, uncomment if needed)
+        # if not default_storage.exists(certificate_path):
+        #     print(f"File does not exist at: {certificate_path}")
+        #     return JsonResponse({"error": "Certificate file not found"}, status=404)
+
+        # Open the file from storage
+        try:
+            file = default_storage.open(certificate_path, "rb")
+        except Exception as e:
+            print(f"Error opening file: {str(e)}")
+            return JsonResponse({"error": "Failed to open certificate file"}, status=500)
+
+        # Determine the content type
+        content_type, _ = guess_type(certificate_path)
+        if not content_type:
+            content_type = "application/octet-stream"
+
+        # Create response with Content-Disposition: attachment
+        response = HttpResponse(file, content_type=content_type)
+        filename = certificate_path.split("/")[-1]  # Extract filename (e.g., certificate.jpg)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
