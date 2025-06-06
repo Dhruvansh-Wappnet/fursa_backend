@@ -2300,7 +2300,7 @@ class EventTimeSlotViewSet(viewsets.ModelViewSet):
         for time_slot in time_slots:
             # Count registrations for this event
             registrations_count = EventRegistration.objects.filter(
-                event=time_slot.event, is_deleted=False
+                event=time_slot.event, time_slot=time_slot, is_deleted=False
             ).count()
 
             # Add time slot to result if it has capacity

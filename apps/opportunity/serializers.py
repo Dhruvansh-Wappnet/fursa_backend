@@ -254,6 +254,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     created_by = CustomUserSerializer(read_only=True)
     total_roles = serializers.SerializerMethodField(read_only=True)
     all_registered_user = serializers.SerializerMethodField(read_only=True)
+    opportunity_id = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True
+    )  # For update operations
 
     class Meta:
         model = VolunteerOpportunity
@@ -307,6 +310,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "is_kuwaitis",
             "total_roles",
             "all_registered_user",
+            "opportunity_id",
         ]
         read_only_fields = [
             "id",
@@ -323,6 +327,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "location_ar",
             "total_roles",
             "all_registered_user",
+            "opportunity_id",
         ]
 
     def get_all_registered_user(self, obj):
@@ -523,6 +528,16 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
 
         self.validate_user_type(user)
         validated_data["created_by"] = user
+
+        opportunity_id = validated_data.pop("opportunity_id", None)
+
+        if opportunity_id:
+            opportunity_license = VolunteerOpportunity.objects.get(
+                id=opportunity_id
+            ).license_image
+            if opportunity_license:
+                validated_data.pop("license_image", None)
+                validated_data["license_image"] = opportunity_license
 
         opportunity = VolunteerOpportunity.objects.create(**validated_data)
 
