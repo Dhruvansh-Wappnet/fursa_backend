@@ -740,6 +740,7 @@ class UserCertificateView(APIView):
 
         certificates = [
             {
+                "registration_id": c.id,
                 "certificate_image": request.build_absolute_uri(c.certificate_image.url)
                 if c.certificate_image
                 else None,
