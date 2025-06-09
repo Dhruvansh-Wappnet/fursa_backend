@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from mimetypes import guess_type
 
 from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.db.models import Sum
+from django.http import HttpResponse
+from django.http import JsonResponse
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -149,6 +152,7 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
         qr_code_path = volunteer_profile.qr_code.name
 
         # Ensure full_name is constructed safely
+        volunteer_id = volunteer_profile.id
         first_name = volunteer_profile.user.first_name or ""
         last_name = volunteer_profile.user.last_name or ""
         full_name = f"{first_name} {last_name}".strip()
@@ -163,6 +167,7 @@ class VolunteerQRCodeView(generics.RetrieveAPIView):
                 message_en="QR code details fetched successfully.",
                 message_ar="تم جلب تفاصيل رمز الاستجابة السريعة بنجاح.",
                 data={
+                    "volunteer_id": volunteer_id,
                     "qr_code_url": qr_code_url,
                     "name": full_name,
                     "manual_id": manual_id,
@@ -750,3 +755,36 @@ class UserCertificateView(APIView):
             data=certificates,
             status_code=status.HTTP_200_OK,
         )
+
+
+class QRCodeDownloadView(APIView):
+    # permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        volunteer_id = request.GET.get("volunteer_id")
+
+        if not volunteer_id:
+            return JsonResponse({"error": "Missing Volunteer ID"}, status=400)
+
+        try:
+            obj = VolunteerProfile.objects.get(id=volunteer_id)
+        except VolunteerProfile.DoesNotExist:
+            return JsonResponse({"error": "Volunteer profile not found"}, status=404)
+
+        qr_path = obj.qr_code.name
+
+        # if not default_storage.exists(image_path):
+        #     print(f"File does not exist at: {image_path}")
+        #     return JsonResponse({"error": "Image file not found"}, status=404)
+
+        # Open the file from storage
+        file = default_storage.open(qr_path, "rb")
+        content_type, _ = guess_type(qr_path)
+        if not content_type:
+            content_type = "application/octet-stream"
+
+        # Create response with Content-Disposition: attachment
+        response = HttpResponse(file, content_type=content_type)
+        filename = qr_path.split("/")[-1]  # Extract filename
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
