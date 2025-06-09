@@ -4333,7 +4333,7 @@ def certificate_preview(request, registration_id):
 
 
 class CertificateDownloadURLView(APIView):
-    permission_classes = [AllowAny]  # Adjust permissions as needed
+    # permission_classes = [AllowAny]  # Adjust permissions as needed
 
     def get(self, request, *args, **kwargs):
         registration_id = request.GET.get("registration_id")
