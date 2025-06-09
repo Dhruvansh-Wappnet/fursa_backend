@@ -211,7 +211,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             if opportunity_status in [
                 choice[0] for choice in OpportunityStatusChoices.choices
             ]:
-                opportunities = opportunities.filter(opportunity_status=opportunity_status)
+                queryset = queryset.filter(opportunity_status=opportunity_status)
             else:
                 return CustomResponse(
                     message_en=f"Invalid status value: {opportunity_status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
@@ -582,7 +582,13 @@ class ListOpportunities(APIView):
                 id=opportunity_type, choice_type__name="filter-type"
             ).value_en
             if opportunity != "Volunteer":
-                return opportunities.none()
+                opportunities = opportunities.none()
+                return CustomResponse(
+                    data=[],
+                    message_en=f"No opportunities available for type: {opportunity}",
+                    message_ar=f"لا توجد فرص متاحة لنوع: {opportunity}",
+                    status_code=status.HTTP_200_OK,
+                )
 
         # Apply filters
         search = request.query_params.get("search")
@@ -2408,7 +2414,6 @@ class ListAllOpportunities(APIView):
     def get(self, request):
         # Get user_id from query parameters, if provided
         user_id = request.query_params.get("user_id", None)
-        print(f"User ID from query params: {user_id}")
         search_term = request.query_params.get("search", "").lower()
         opportunity_type = request.query_params.get("opportunity_type", "").lower()
         filter_type = request.query_params.get("filter_type", "").lower()
