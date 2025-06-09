@@ -961,6 +961,222 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return representation
 
 
+class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
+    opportunity_start_date = serializers.DateField(
+        source="opportunity.start_date", read_only=True
+    )
+    opportunity_end_date = serializers.DateField(source="opportunity.end_date", read_only=True)
+    opportunity_start_time = serializers.TimeField(
+        source="opportunity.start_time", read_only=True
+    )
+    opportunity_end_time = serializers.TimeField(source="opportunity.end_time", read_only=True)
+
+    class Meta:
+        model = LearnServeOpportuntiyTimeSlot
+        fields = [
+            "id",
+            "opportunity",
+            "date",
+            "start_time",
+            "end_time",
+            "participants_needed",
+            "created_at",
+            "updated_at",
+            "opportunity_start_date",
+            "opportunity_end_date",
+            "opportunity_start_time",
+            "opportunity_end_time",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        # Remove unique_together validator to handle it manually with better error messages
+        validators = []
+
+    def validate(self, data):
+        try:
+            # Get the opportunity instance
+            opportunity = data.get("opportunity")
+
+            # Check if opportunity exists
+            if not opportunity:
+                raise serializers.ValidationError(
+                    {
+                        "opportunity": {
+                            "en": "Opportunity is required.",
+                            "ar": "الفرصة مطلوبة.",
+                        }
+                    }
+                )
+
+            # Validate date
+            if not data.get("date"):
+                raise serializers.ValidationError(
+                    {
+                        "date": {
+                            "en": f"Date is required. Please provide a date between {opportunity.start_date} and {opportunity.end_date}.",
+                            "ar": f"التاريخ مطلوب. يرجى تقديم تاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
+                        }
+                    }
+                )
+
+            # Validate date is within opportunity's start_date and end_date
+            if data.get("date"):
+                if not (opportunity.start_date <= data["date"] <= opportunity.end_date):
+                    raise serializers.ValidationError(
+                        {
+                            "date": {
+                                "en": f"Date must be between {opportunity.start_date} and {opportunity.end_date}.",
+                                "ar": f"يجب أن يكون التاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
+                            }
+                        }
+                    )
+
+            # Validate start_time and end_time
+            start_time = data.get("start_time")
+            end_time = data.get("end_time")
+
+            # Check if both start_time and end_time are provided
+            if not start_time:
+                raise serializers.ValidationError(
+                    {
+                        "start_time": {
+                            "en": f"Start time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
+                            "ar": f"وقت البدء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
+                        }
+                    }
+                )
+
+            if not end_time:
+                raise serializers.ValidationError(
+                    {
+                        "end_time": {
+                            "en": f"End time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
+                            "ar": f"وقت الانتهاء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
+                        }
+                    }
+                )
+
+            # Validate time is within opportunity's start_time and end_time
+            if start_time and end_time and opportunity.start_time and opportunity.end_time:
+                if not (
+                    opportunity.start_time <= start_time <= end_time <= opportunity.end_time
+                ):
+                    raise serializers.ValidationError(
+                        {
+                            "time": {
+                                "en": f"Time slot must be within {opportunity.start_time} and {opportunity.end_time}.",
+                                "ar": f"يجب أن تكون الفترة الزمنية بين {opportunity.start_time} و{opportunity.end_time}.",
+                            }
+                        }
+                    )
+                if start_time > end_time:
+                    raise serializers.ValidationError(
+                        {
+                            "time": {
+                                "en": "Start time must be before end time.",
+                                "ar": "يجب أن يكون وقت البدء قبل وقت الانتهاء.",
+                            }
+                        }
+                    )
+
+            # Check for duplicate time slots
+            date = data.get("date")
+            instance = self.instance
+
+            # Set up duplicate query
+            duplicate_query = LearnServeOpportuntiyTimeSlot.objects.filter(
+                opportunity=opportunity,
+                date=date,
+                start_time=start_time,
+                end_time=end_time,
+                is_deleted=False,
+            )
+
+            if instance:
+                duplicate_query = duplicate_query.exclude(id=instance.id)
+
+            # Check if time slot with the same date, start_time, and end_time exists
+            if duplicate_query.exists():
+                raise ValidationError(
+                    {
+                        "time_slot": {
+                            "en": f"A time slot with date '{date}' and time '{start_time} - {end_time}' already exists for this opportunity.",
+                            "ar": f"يوجد بالفعل فترة زمنية بتاريخ '{date}' ووقت '{start_time} - {end_time}' لهذه الفرصة.",
+                        }
+                    }
+                )
+
+            # Validate participants_needed
+            participants = data.get("participants_needed")
+            if participants:
+                # Calculate total participants already allocated for this opportunity
+                existing_time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
+                    opportunity=opportunity, is_deleted=False
+                ).exclude(id=self.instance.id if self.instance else None)
+                total_existing_participants = sum(
+                    slot.participants_needed for slot in existing_time_slots
+                )
+
+                # Total participants including the new/updated one
+                total_proposed = total_existing_participants + participants
+
+                # Check if it exceeds the opportunity's limit
+                if total_proposed > opportunity.participants_needed:
+                    remaining = opportunity.participants_needed - total_existing_participants
+                    raise serializers.ValidationError(
+                        {
+                            "participants_needed": {
+                                "en": f"Participants needed cannot exceed the opportunity's total participants_needed. Only {remaining} participants remaining for this opportunity.",
+                                "ar": f"لا يمكن أن يتجاوز عدد المشاركين المطلوبين إجمالي المشاركين المطلوبين للفرصة. فقط {remaining} مشاركين متبقين لهذه الفرصة.",
+                            }
+                        }
+                    )
+
+            return data
+        except serializers.ValidationError as e:
+            print(f"Validation error: {e}")  # Log the error for debugging
+            raise  # Re-raise to be caught by viewset
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+    def create(self, validated_data):
+        try:
+            # 1. Check if user is the opportunity creator (will be handled in view)
+            return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+    def update(self, instance, validated_data):
+        try:
+            # 1. Check if user is the opportunity creator (will be handled in view)
+            for attr, value in validated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+            return instance
+        except Exception as e:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": str(e),
+                        "ar": str(e),
+                    }
+                }
+            )
+
+
 class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     opportunity_images = OpportunityImageSerializer(many=True, read_only=True)
     opportunity_sponsor_images = OpportunitySponsorImageSerializer(many=True, read_only=True)
@@ -1025,6 +1241,17 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     is_attended = serializers.SerializerMethodField(read_only=True)
     created_by = CustomUserSerializer(read_only=True)
 
+    timeslots_display = LearnServeOpportunityTimeSlotSerializer(
+        many=True, read_only=True, source="time_slots"
+    )
+    # Write field for timeslots
+    timeslots = serializers.ListField(
+        child=serializers.DictField(),
+        write_only=True,
+        required=False,
+        default=[],
+    )
+
     class Meta:
         model = LearnServeOpportunity
         fields = [
@@ -1074,6 +1301,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "_interests",
             "interest_display",
             "is_kuwaitis",
+            "timeslots",
+            "timeslots_display",
         ]
         read_only_fields = [
             "id",
@@ -1292,6 +1521,37 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             _interests = validated_data.pop("_interests", None)
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", [])
+            timeslots = validated_data.pop("timeslots", [])
+
+            learning_type = validated_data.get("learning_type", None)
+
+            if learning_type and learning_type.value_en.lower() == "consultations":
+                # Fetch timeslots from request.POST manually
+                request = self.context["request"]
+                manual_timeslots = []
+                i = 0
+                while True:
+                    date_key = f"timeslots[{i}][date]"
+                    start_time_key = f"timeslots[{i}][start_time]"
+                    end_time_key = f"timeslots[{i}][end_time]"
+                    participants_needed_key = f"timeslots[{i}][participants_needed]"
+
+                    if date_key not in request.POST:
+                        break  # No more timeslot entries
+
+                    timeslot_data = {
+                        "date": request.POST.get(date_key, "").strip(),
+                        "start_time": request.POST.get(start_time_key, "").strip(),
+                        "end_time": request.POST.get(end_time_key, "").strip(),
+                        "participants_needed": request.POST.get(
+                            participants_needed_key, ""
+                        ).strip(),
+                    }
+                    manual_timeslots.append(timeslot_data)
+                    i += 1
+
+                # Use manual_timeslots if available, otherwise fall back to validated_data
+                timeslots = manual_timeslots or timeslots
 
             # Fetch interest_names from request.POST manually
             request = self.context["request"]
@@ -1323,6 +1583,31 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             validated_data["created_by"] = user
 
             opportunity = LearnServeOpportunity.objects.create(**validated_data)
+
+            # Create timeslots
+            if (
+                timeslots
+                and learning_type
+                and learning_type.value_en.lower() == "consultations"
+            ):
+                for slot_data in timeslots:
+                    # Convert participants_needed to integer (if provided)
+                    participants_needed = slot_data.get("participants_needed", 0)
+
+                    # Use get_or_create to avoid duplicates
+                    timeslot, created = LearnServeOpportuntiyTimeSlot.objects.get_or_create(
+                        opportunity=opportunity,
+                        date=slot_data.get("date"),
+                        start_time=slot_data.get("start_time"),
+                        end_time=slot_data.get("end_time"),
+                        defaults={
+                            "participants_needed": participants_needed,
+                        },
+                    )
+                    if not created:
+                        # Update participants_needed if the timeslot already exists
+                        timeslot.participants_needed = participants_needed
+                        timeslot.save()
 
             if user.user_type == "volunteer":
                 user.volunteer_profile.opportunities_organized += 1
@@ -1490,6 +1775,106 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         }
                     }
                 )
+
+            new_learning_type = validated_data.get("learning_type", None)
+
+            if (
+                instance.learning_type
+                and instance.learning_type.value_en.lower() == "consultations"
+                and new_learning_type
+                and new_learning_type.value_en.lower() != "consultations"
+            ):
+                # If changing to Fixed Date Entry, delete all existing timeslots
+                instance.time_slots.all().delete()
+
+            if new_learning_type and new_learning_type.value_en.lower() == "consultations":
+                # Fetch timeslots from validated_data (new or existing timeslots)
+                timeslots = validated_data.pop(
+                    "timeslots", []
+                )  # Expecting timeslots[{i}][id], etc.
+
+                # Fetch timeslots from request.POST manually as a fallback
+                request = self.context["request"]
+                manual_timeslots = []
+                i = 0
+                while True:
+                    id_key = f"timeslots[{i}][id]"
+                    date_key = f"timeslots[{i}][date]"
+                    start_time_key = f"timeslots[{i}][start_time]"
+                    end_time_key = f"timeslots[{i}][end_time]"
+                    participants_needed_key = f"timeslots[{i}][participants_needed]"
+
+                    if date_key not in request.POST:
+                        break  # No more timeslot entries
+
+                    timeslot_data = {
+                        "id": request.POST.get(id_key, "").strip() or None,
+                        "date": request.POST.get(date_key, "").strip(),
+                        "start_time": request.POST.get(start_time_key, "").strip(),
+                        "end_time": request.POST.get(end_time_key, "").strip(),
+                        "participants_needed": request.POST.get(
+                            participants_needed_key, ""
+                        ).strip(),
+                    }
+                    manual_timeslots.append(timeslot_data)
+                    i += 1
+
+                # Use manual_timeslots if available, otherwise fall back to validated_data
+                timeslots = manual_timeslots or timeslots
+
+                # Track existing timeslot IDs to detect deletions
+                existing_timeslot_ids = set(instance.time_slots.values_list("id", flat=True))
+                submitted_timeslot_ids = {
+                    int(slot["id"])
+                    for slot in timeslots
+                    if slot.get("id") and slot["id"].isdigit()
+                }
+
+                # Delete timeslots that are no longer included
+                timeslots_to_delete = existing_timeslot_ids - submitted_timeslot_ids
+                if timeslots_to_delete:
+                    instance.time_slots.filter(id__in=timeslots_to_delete).delete()
+
+                # Process timeslots (create or update)
+                if timeslots:
+                    for slot_data in timeslots:
+                        participants_needed = (
+                            int(slot_data.get("participants_needed", 0))
+                            if slot_data.get("participants_needed", "").strip().isdigit()
+                            else 0
+                        )
+
+                        if slot_data.get("id") and slot_data["id"].strip().isdigit():
+                            # Update existing timeslot
+                            try:
+                                timeslot = instance.event_time_slots.get(
+                                    id=int(slot_data["id"])
+                                )
+                                timeslot.date = slot_data.get("date")
+                                timeslot.start_time = slot_data.get("start_time")
+                                timeslot.end_time = slot_data.get("end_time")
+                                timeslot.participants_needed = participants_needed
+                                timeslot.save()
+                            except LearnServeOpportuntiyTimeSlot.DoesNotExist:
+                                # If the ID doesn't exist, treat it as a new timeslot
+                                LearnServeOpportuntiyTimeSlot.objects.create(
+                                    event=instance,
+                                    date=slot_data.get("date"),
+                                    start_time=slot_data.get("start_time"),
+                                    end_time=slot_data.get("end_time"),
+                                    participants_needed=participants_needed,
+                                )
+                        else:
+                            # Create new timeslot
+                            LearnServeOpportuntiyTimeSlot.objects.get_or_create(
+                                event=instance,
+                                date=slot_data.get("date"),
+                                start_time=slot_data.get("start_time"),
+                                end_time=slot_data.get("end_time"),
+                                defaults={
+                                    "participants_needed": participants_needed,
+                                },
+                            )
 
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
@@ -2672,222 +3057,6 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
             )
 
         return data
-
-
-class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
-    opportunity_start_date = serializers.DateField(
-        source="opportunity.start_date", read_only=True
-    )
-    opportunity_end_date = serializers.DateField(source="opportunity.end_date", read_only=True)
-    opportunity_start_time = serializers.TimeField(
-        source="opportunity.start_time", read_only=True
-    )
-    opportunity_end_time = serializers.TimeField(source="opportunity.end_time", read_only=True)
-
-    class Meta:
-        model = LearnServeOpportuntiyTimeSlot
-        fields = [
-            "id",
-            "opportunity",
-            "date",
-            "start_time",
-            "end_time",
-            "participants_needed",
-            "created_at",
-            "updated_at",
-            "opportunity_start_date",
-            "opportunity_end_date",
-            "opportunity_start_time",
-            "opportunity_end_time",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
-        # Remove unique_together validator to handle it manually with better error messages
-        validators = []
-
-    def validate(self, data):
-        try:
-            # Get the opportunity instance
-            opportunity = data.get("opportunity")
-
-            # Check if opportunity exists
-            if not opportunity:
-                raise serializers.ValidationError(
-                    {
-                        "opportunity": {
-                            "en": "Opportunity is required.",
-                            "ar": "الفرصة مطلوبة.",
-                        }
-                    }
-                )
-
-            # Validate date
-            if not data.get("date"):
-                raise serializers.ValidationError(
-                    {
-                        "date": {
-                            "en": f"Date is required. Please provide a date between {opportunity.start_date} and {opportunity.end_date}.",
-                            "ar": f"التاريخ مطلوب. يرجى تقديم تاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
-                        }
-                    }
-                )
-
-            # Validate date is within opportunity's start_date and end_date
-            if data.get("date"):
-                if not (opportunity.start_date <= data["date"] <= opportunity.end_date):
-                    raise serializers.ValidationError(
-                        {
-                            "date": {
-                                "en": f"Date must be between {opportunity.start_date} and {opportunity.end_date}.",
-                                "ar": f"يجب أن يكون التاريخ بين {opportunity.start_date} و{opportunity.end_date}.",
-                            }
-                        }
-                    )
-
-            # Validate start_time and end_time
-            start_time = data.get("start_time")
-            end_time = data.get("end_time")
-
-            # Check if both start_time and end_time are provided
-            if not start_time:
-                raise serializers.ValidationError(
-                    {
-                        "start_time": {
-                            "en": f"Start time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
-                            "ar": f"وقت البدء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
-                        }
-                    }
-                )
-
-            if not end_time:
-                raise serializers.ValidationError(
-                    {
-                        "end_time": {
-                            "en": f"End time is required. Please provide a time between {opportunity.start_time} and {opportunity.end_time}.",
-                            "ar": f"وقت الانتهاء مطلوب. يرجى تقديم وقت بين {opportunity.start_time} و{opportunity.end_time}.",
-                        }
-                    }
-                )
-
-            # Validate time is within opportunity's start_time and end_time
-            if start_time and end_time and opportunity.start_time and opportunity.end_time:
-                if not (
-                    opportunity.start_time <= start_time <= end_time <= opportunity.end_time
-                ):
-                    raise serializers.ValidationError(
-                        {
-                            "time": {
-                                "en": f"Time slot must be within {opportunity.start_time} and {opportunity.end_time}.",
-                                "ar": f"يجب أن تكون الفترة الزمنية بين {opportunity.start_time} و{opportunity.end_time}.",
-                            }
-                        }
-                    )
-                if start_time > end_time:
-                    raise serializers.ValidationError(
-                        {
-                            "time": {
-                                "en": "Start time must be before end time.",
-                                "ar": "يجب أن يكون وقت البدء قبل وقت الانتهاء.",
-                            }
-                        }
-                    )
-
-            # Check for duplicate time slots
-            date = data.get("date")
-            instance = self.instance
-
-            # Set up duplicate query
-            duplicate_query = LearnServeOpportuntiyTimeSlot.objects.filter(
-                opportunity=opportunity,
-                date=date,
-                start_time=start_time,
-                end_time=end_time,
-                is_deleted=False,
-            )
-
-            if instance:
-                duplicate_query = duplicate_query.exclude(id=instance.id)
-
-            # Check if time slot with the same date, start_time, and end_time exists
-            if duplicate_query.exists():
-                raise ValidationError(
-                    {
-                        "time_slot": {
-                            "en": f"A time slot with date '{date}' and time '{start_time} - {end_time}' already exists for this opportunity.",
-                            "ar": f"يوجد بالفعل فترة زمنية بتاريخ '{date}' ووقت '{start_time} - {end_time}' لهذه الفرصة.",
-                        }
-                    }
-                )
-
-            # Validate participants_needed
-            participants = data.get("participants_needed")
-            if participants:
-                # Calculate total participants already allocated for this opportunity
-                existing_time_slots = LearnServeOpportuntiyTimeSlot.objects.filter(
-                    opportunity=opportunity, is_deleted=False
-                ).exclude(id=self.instance.id if self.instance else None)
-                total_existing_participants = sum(
-                    slot.participants_needed for slot in existing_time_slots
-                )
-
-                # Total participants including the new/updated one
-                total_proposed = total_existing_participants + participants
-
-                # Check if it exceeds the opportunity's limit
-                if total_proposed > opportunity.participants_needed:
-                    remaining = opportunity.participants_needed - total_existing_participants
-                    raise serializers.ValidationError(
-                        {
-                            "participants_needed": {
-                                "en": f"Participants needed cannot exceed the opportunity's total participants_needed. Only {remaining} participants remaining for this opportunity.",
-                                "ar": f"لا يمكن أن يتجاوز عدد المشاركين المطلوبين إجمالي المشاركين المطلوبين للفرصة. فقط {remaining} مشاركين متبقين لهذه الفرصة.",
-                            }
-                        }
-                    )
-
-            return data
-        except serializers.ValidationError as e:
-            print(f"Validation error: {e}")  # Log the error for debugging
-            raise  # Re-raise to be caught by viewset
-        except Exception as e:
-            raise serializers.ValidationError(
-                {
-                    "non_field_errors": {
-                        "en": str(e),
-                        "ar": str(e),
-                    }
-                }
-            )
-
-    def create(self, validated_data):
-        try:
-            # 1. Check if user is the opportunity creator (will be handled in view)
-            return LearnServeOpportuntiyTimeSlot.objects.create(**validated_data)
-        except Exception as e:
-            raise serializers.ValidationError(
-                {
-                    "non_field_errors": {
-                        "en": str(e),
-                        "ar": str(e),
-                    }
-                }
-            )
-
-    def update(self, instance, validated_data):
-        try:
-            # 1. Check if user is the opportunity creator (will be handled in view)
-            for attr, value in validated_data.items():
-                setattr(instance, attr, value)
-            instance.save()
-            return instance
-        except Exception as e:
-            raise serializers.ValidationError(
-                {
-                    "non_field_errors": {
-                        "en": str(e),
-                        "ar": str(e),
-                    }
-                }
-            )
 
 
 def calculate_age(birth_year):

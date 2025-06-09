@@ -653,6 +653,14 @@ class EventSerializer(serializers.ModelSerializer):
             source_lang = validated_data.get("primary_language", "en")
             translated_data = translate_event_data(validated_data, source_lang)
 
+            event_id = validated_data.pop("event_id", None)
+
+            if event_id:
+                event_license = Event.objects.get(id=event_id).license_image
+                if event_license:
+                    validated_data.pop("license_image", None)
+                    validated_data["license_image"] = event_license
+
             # Create the event with all validated data, including created_by
             event = Event.objects.create(**translated_data)
 
