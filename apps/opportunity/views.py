@@ -72,6 +72,7 @@ from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
+from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.event.models import Event
@@ -104,7 +105,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         start_date = self.request.query_params.get("start_date")
         end_date = self.request.query_params.get("end_date")
         opportunity_type = self.request.query_params.get("type")
-        learning_type = self.request.query_params.get("learning_type")
+        learning_type = self.request.query_params.get("learning_type")  # noqa
         tags = self.request.query_params.getlist("tags")
         match_my_interests = self.request.query_params.get("match_my_interests")
         search = self.request.query_params.get("search")
@@ -113,7 +114,19 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         min_age = self.request.query_params.get("min_age")
         max_age = self.request.query_params.get("max_age")
         nationality = self.request.query_params.get("opportunity_nationality")
-        format = self.request.query_params.get("format_type")
+        format = self.request.query_params.get("format_type")  # noqa
+        in_person = self.request.query_params.get("in_person")
+        online = self.request.query_params.get("online")
+        opportunity_status = self.request.query_params.get("status")
+
+        if opportunity_type:
+            opportunity = MasterChoice.objects.get(
+                id=opportunity_type, choice_type__name="filter-type"
+            ).value_en
+            if opportunity == "Volunteer":
+                return queryset.none()
+            else:
+                queryset = queryset.filter(_learning_type__value_en=opportunity)
 
         # Apply search filter
         if search:
@@ -128,15 +141,21 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(end_date__lte=end_date)
 
         # Learning type filter - filter based on _learning_type field
-        if learning_type:
-            queryset = queryset.filter(_learning_type=learning_type)
-        # For backward compatibility, also support 'type' parameter
-        elif opportunity_type:
-            queryset = queryset.filter(_learning_type=opportunity_type)
+        # if learning_type:
+        #     queryset = queryset.filter(_learning_type=learning_type)
+        # # For backward compatibility, also support 'type' parameter
+        # elif opportunity_type:
+        #     queryset = queryset.filter(_learning_type=opportunity_type)
 
         # Format filter for in-person or online
-        if format:
-            queryset = queryset.filter(models.Q(_format__value_en=format))
+        # if format:
+        #     queryset = queryset.filter(models.Q(_format__value_en=format))
+
+        if in_person:
+            queryset = queryset.filter(_format__value_en="In-person")
+
+        if online:
+            queryset = queryset.filter(_format__value_en="Online")
 
         # Tags/Interests filter
         if tags:
@@ -171,7 +190,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(opportunity_nationality=nationality)
 
         # Match my interests filter - Apply when user is authenticated
-        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+        if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
                     user_interest_ids = list(
@@ -187,6 +206,18 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     import traceback
 
                     traceback.print_exc()
+
+        if opportunity_status:
+            if opportunity_status in [
+                choice[0] for choice in OpportunityStatusChoices.choices
+            ]:
+                opportunities = opportunities.filter(opportunity_status=opportunity_status)
+            else:
+                return CustomResponse(
+                    message_en=f"Invalid status value: {opportunity_status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    message_ar=f"قيمة الحالة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
 
         # Annotate opportunities with a flag for future/past due_date
         today = now().date()
@@ -543,7 +574,15 @@ class ListOpportunities(APIView):
             is_public=True, approval_status="approved", is_deleted=False
         ).order_by("due_date")
 
+        opportunity_type = self.request.query_params.get("type")
+
         # Debug original queryset size
+        if opportunity_type:
+            opportunity = MasterChoice.objects.get(
+                id=opportunity_type, choice_type__name="filter-type"
+            ).value_en
+            if opportunity != "Volunteer":
+                return opportunities.none()
 
         # Apply filters
         search = request.query_params.get("search")
@@ -605,26 +644,26 @@ class ListOpportunities(APIView):
         # Relief filter
         is_relief = request.query_params.get("is_relief")
         if is_relief is not None:
-            is_relief_bool = is_relief.lower() in ["true", "1", "yes"]
+            is_relief_bool = is_relief.lower() in ["true", "false"]
             opportunities = opportunities.filter(is_relief=is_relief_bool)
 
         # Urgent filter (corrected field name)
         urgent = request.query_params.get("is_urgent")
         if urgent is not None:
-            urgent_bool = urgent.lower() in ["true", "1", "yes"]
+            urgent_bool = urgent.lower() in ["true", "false"]
             opportunities = opportunities.filter(is_urgent=urgent_bool)
 
         # Special needs filter (corrected field name)
         special_needs = request.query_params.get("is_supports_disabled")
         if special_needs is not None:
-            special_needs_bool = special_needs.lower() in ["true", "1", "yes"]
+            special_needs_bool = special_needs.lower() in ["true", "false"]
             opportunities = opportunities.filter(is_supports_disabled=special_needs_bool)
 
         # Match my interests filter - Fixed with correct field names
         match_my_interests = request.query_params.get("match_my_interests")
 
         # First check if the parameter exists and is true
-        if match_my_interests and match_my_interests.lower() in ["true", "1", "yes"]:
+        if match_my_interests and match_my_interests.lower() in ["true"]:
             # Then check if user is authenticated
             if request.user.is_authenticated:
                 # Get user's interests from the _interests field directly
