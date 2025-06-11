@@ -177,7 +177,7 @@ def check_and_ban_non_attending_users():
                 .count()
             )
 
-            if non_attended_count > 1:
+            if non_attended_count > 5:
                 # Ban the user
                 user.is_banned = True
                 user.manually_banned = False
@@ -265,6 +265,7 @@ def unban_users_after_one_month():
     """
     Task to check users who are banned non-manually and have been banned for over one month.
     Automatically unbans them by setting is_banned=False and manually_banned=True.
+    Sends email and notification to unbanned users.
     """
     try:
         # Define the current time in Asia/Dubai
@@ -285,6 +286,33 @@ def unban_users_after_one_month():
             logger.info(
                 f"User {user.email} automatically unbanned after one month. "
                 f"Banned time: {user.banned_time}"
+            )
+
+            # Prepare context for user email template
+            user_context = {"user": user}
+
+            # Render user HTML email template
+            user_subject = "Account Unbanned"
+            user_html_message = render_to_string(
+                "community/user_unban_email.html", user_context
+            )
+            user_plain_message = strip_tags(user_html_message)  # Fallback plain text
+
+            # Send email to the unbanned user
+            send_email_task.delay(
+                subject=user_subject,
+                plain_message=user_plain_message,
+                recipient_list=[user.email],
+                html_message=user_html_message,
+            )
+
+            # Create notification for the unbanned user
+            create_notification_for_users(
+                title_en="Account Unbanned",
+                title_ar="تم رفع الحظر عن الحساب",
+                message_en="Your account has been unbanned. You can now access the platform again.",
+                message_ar="تم رفع الحظر عن حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى.",
+                user_ids=[user.id],
             )
 
         logger.info(f"Processed {users_to_unban.count()} users for automatic unbanning.")

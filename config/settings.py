@@ -263,7 +263,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "unban_users_after_one_month": {
         "task": "apps.authentication.tasks.unban_users_after_one_month",
-        "schedule": crontab(hour=1, minute=0),  # Runs at 1 midnight every day
+        "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
     },
 }
 
