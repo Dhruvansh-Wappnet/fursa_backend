@@ -194,6 +194,19 @@ class ReplySerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, data):
+        request = self.context.get("request")
+        user = request.user
+
+        if user.is_banned:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                        "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                    }
+                }
+            )
+
         if not data.get("text_en") and not data.get("text_ar") and not data.get("images"):
             raise serializers.ValidationError(
                 {
@@ -325,6 +338,19 @@ class PostSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, data):
+        request = self.context.get("request")
+        user = request.user
+
+        if user.is_banned:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                        "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                    }
+                }
+            )
+
         if not data.get("title_en") and not data.get("title_ar"):
             raise serializers.ValidationError(
                 {

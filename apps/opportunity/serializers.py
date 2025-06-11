@@ -391,6 +391,17 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
             volunteer_profile = getattr(user, "volunteer_profile", None)
+
+            if user.is_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                            "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                        }
+                    }
+                )
+
             if not volunteer_profile or not volunteer_profile.is_verified:
                 raise ValidationError(
                     {
@@ -1465,6 +1476,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
             try:
+                if user.is_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                                "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
                 volunteer_profile = user.volunteer_profile
                 if not volunteer_profile.is_verified:
                     raise serializers.ValidationError(
@@ -2519,6 +2540,16 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             opportunity = data.get("opportunity")
 
             if request.method == "POST":
+                if user.is_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                                "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
                 # 1. Check if user is a volunteer
                 if user.user_type != "volunteer":
                     raise ValidationError(
@@ -3101,6 +3132,17 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             time_slot = None
 
             # 1. Check if user is a volunteer
+
+            if user.is_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                            "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                        }
+                    }
+                )
+
             if user.user_type != UserType.VOLUNTEERS:
                 raise serializers.ValidationError(
                     {

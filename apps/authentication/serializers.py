@@ -87,6 +87,7 @@ class UserSerializer(serializers.ModelSerializer):
             "longitude",
             "nationality",
             "manual_id",
+            "is_banned",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -657,6 +658,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     organization_id = serializers.IntegerField(write_only=True, required=False)
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
     is_verified = serializers.SerializerMethodField(read_only=True)
+    is_banned = serializers.BooleanField(read_only=True)
     nickname = serializers.CharField(required=False, allow_blank=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
@@ -711,6 +713,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "documents",
             "volunteer_is_verified",
             "is_verified",
+            "is_banned",
             "latitude",
             "longitude",
             "nationality",

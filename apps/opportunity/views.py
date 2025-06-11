@@ -3334,7 +3334,7 @@ class VolunteerAttendanceView(APIView):
             opportunity = VolunteerOpportunity.objects.get(id=opportunity_id, is_deleted=False)
 
             # Check if user has permission to manage attendance for this opportunity
-            if not request.user.is_staff and opportunity.created_by != request.user:
+            if opportunity.created_by != request.user:
                 return CustomResponse(
                     message_en="You don't have permission to manage attendance for this opportunity.",
                     message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",

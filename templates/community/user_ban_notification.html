@@ -1,0 +1,20 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hello {{ user.first_name|default:"User" }},</p>
+<p>Your account has been temporarily banned due to non-attendance at <strong>{{ non_attended_count }}</strong> volunteer
+    opportunities.</p>
+
+<div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+    <p><strong>Ban Details:</strong></p>
+    <ul style="text-align: left; padding-left: 20px;">
+        <li>Email: {{ user.email }}</li>
+        <li>Missed Opportunities: {{ non_attended_count }}</li>
+        <li>Status: Temporarily Banned</li>
+        <li>Duration: Your account will be automatically unbanned after 1 month</li>
+    </ul>
+</div>
+
+<p>We value your participation and look forward to your return after the ban period.</p>
+<p>Best regards,<br>The Volunteer Team</p>
+{% endblock %}

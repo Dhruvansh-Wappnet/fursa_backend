@@ -1,0 +1,10 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hello {{ user.first_name|default:"User" }},</p>
+<p>Your account has been banned for the following reason:</p>
+<p><strong>{{ reason }}</strong></p>
+
+<p>If you have any questions, please contact support.</p>
+<p>Best regards,<br>The Volunteer Team</p>
+{% endblock %}
