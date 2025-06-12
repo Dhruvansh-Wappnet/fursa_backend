@@ -19,6 +19,7 @@ from rest_framework.permissions import IsAuthenticated
 from .models import Like
 from .models import Post
 from .models import Reply
+from .serializers import detect_forbidden_words
 from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from apps.authentication.models import CustomUser as User
@@ -159,7 +160,8 @@ class PostViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = self.queryset.prefetch_related(
+        queryset = self.queryset.filter(is_displayed=True)  # Filter by is_displayed
+        queryset = queryset.prefetch_related(
             models.Prefetch(
                 "replies", queryset=Reply.objects.filter(is_deleted=False, parent__isnull=True)
             )
@@ -234,11 +236,75 @@ class PostViewSet(viewsets.ModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
-        text_en = self.request.data.get("idea_text_en", "")
-        text_ar = self.request.data.get("idea_text_ar", "")
-        instance = serializer.save(user=self.request.user)
-        mentioned_users = extract_mentions(text_en, text_ar)
-        create_notifications_for_mentions(text_en, text_ar, self.request.user, instance)
+        # Extract title and idea text from the request data
+        title_en = self.request.data.get("title_en", "")
+        title_ar = self.request.data.get("title_ar", "")
+        idea_text_en = self.request.data.get("idea_text_en", "")
+        idea_text_ar = self.request.data.get("idea_text_ar", "")
+
+        # Detect forbidden words in both title and idea text
+        detected_words = detect_forbidden_words(title_en, title_ar, idea_text_en, idea_text_ar)
+
+        if detected_words:
+            is_displayed = False  # Set to False if forbidden words are detected
+            # Notify user and admins
+            user = self.request.user
+            admins = User.objects.filter(is_staff=True, is_active=True)
+            admin_emails = [admin.email for admin in admins]
+
+            # Prepare notification and email content
+            forbidden_words_str = ", ".join(detected_words)
+            post_title = title_en or title_ar or "Untitled Post"
+            notification_title_en = "Forbidden words detected in your post"
+            notification_title_ar = "تم اكتشاف كلمات محظورة في منشورك"
+            notification_message_en = f"The following forbidden words were detected in your post titled '{post_title}': {forbidden_words_str}. The post will not be displayed."
+            notification_message_ar = f"تم اكتشاف الكلمات المحظورة التالية في منشورك بعنوان '{post_title}': {forbidden_words_str}. لن يتم عرض المنشور."
+
+            # Create notifications
+            create_notification_for_users(
+                title_en=notification_title_en,
+                title_ar=notification_title_ar,
+                message_en=notification_message_en,
+                message_ar=notification_message_ar,
+                user_ids=[user.id] + [admin.id for admin in admins],
+            )
+
+            # Send emails to the user
+            user_subject = "Forbidden Words Detected in Your Post"
+            user_html_message = render_to_string(
+                "community/forbidden_words_user_email.html",
+                {"user": user, "detected_words": detected_words, "post_title": post_title},
+            )
+            user_plain_message = strip_tags(user_html_message)
+            send_advanced_email_task.delay(
+                user_subject,
+                user_plain_message,
+                [user.email],
+                html_message=user_html_message,
+            )
+
+            # Send emails to admins
+            admin_subject = "Forbidden Words Detected in a User's Post"
+            admin_html_message = render_to_string(
+                "community/forbidden_words_admin_email.html",
+                {"user": user, "detected_words": detected_words, "post_title": post_title},
+            )
+            admin_plain_message = strip_tags(admin_html_message)
+            send_advanced_email_task.delay(
+                admin_subject,
+                admin_plain_message,
+                admin_emails,
+                html_message=admin_html_message,
+            )
+
+        # Save the post with the appropriate `is_displayed` value
+        instance = serializer.save(user=self.request.user, is_displayed=is_displayed)
+        idea_text_en = self.request.data.get("idea_text_en", "")
+        idea_text_ar = self.request.data.get("idea_text_ar", "")
+        mentioned_users = extract_mentions(idea_text_en, idea_text_ar)
+        create_notifications_for_mentions(
+            idea_text_en, idea_text_ar, self.request.user, instance
+        )
         return instance, mentioned_users
 
     def create(self, request, *args, **kwargs):
@@ -406,7 +472,7 @@ class PostViewSet(viewsets.ModelViewSet):
 class ReplyViewSet(viewsets.ModelViewSet):
     serializer_class = ReplySerializer
     pagination_class = CustomPagination
-    queryset = Reply.objects.filter(parent__isnull=True, is_deleted=False)
+    queryset = Reply.objects.filter(parent__isnull=True)
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -414,13 +480,16 @@ class ReplyViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def get_queryset(self):
-        queryset = self.queryset
+        queryset = self.queryset.filter(is_displayed=True)  # Filter by is_displayed
         post_id = self.request.query_params.get("post_id")
         if post_id:
             queryset = queryset.filter(post_id=post_id)
-        return queryset.prefetch_related(
+
+        # Prefetch child replies, including those with deleted parents
+        queryset = queryset.prefetch_related(
             models.Prefetch("child_replies", queryset=Reply.objects.filter(is_deleted=False))
         )
+        return queryset
 
     def get_object(self):
         pk = self.kwargs.get("pk")
@@ -437,6 +506,63 @@ class ReplyViewSet(viewsets.ModelViewSet):
         post_id = self.request.data.get("post")
         parent_id = self.request.data.get("parent")
 
+        # Detect forbidden words in reply text
+        detected_words = detect_forbidden_words(None, None, text_en, text_ar)
+        is_displayed = True  # Default to True
+
+        if detected_words:
+            is_displayed = False  # Set to False if forbidden words are detected
+            # Notify user and admins
+            user = self.request.user
+            admins = User.objects.filter(is_staff=True, is_active=True)
+            admin_emails = [admin.email for admin in admins]
+
+            # Prepare notification and email content
+            forbidden_words_str = ", ".join(detected_words)
+            reply_text = text_en or text_ar or "Untitled Reply"
+            notification_title_en = "Forbidden words detected in your reply"
+            notification_title_ar = "تم اكتشاف كلمات محظورة في ردك"
+            notification_message_en = f"The following forbidden words were detected in your reply: {forbidden_words_str}. The reply will not be displayed."
+            notification_message_ar = f"تم اكتشاف الكلمات المحظورة التالية في ردك: {forbidden_words_str}. لن يتم عرض الرد."
+
+            # Create notifications
+            create_notification_for_users(
+                title_en=notification_title_en,
+                title_ar=notification_title_ar,
+                message_en=notification_message_en,
+                message_ar=notification_message_ar,
+                user_ids=[user.id] + [admin.id for admin in admins],
+            )
+
+            # Send emails to the user
+            user_subject = "Forbidden Words Detected in Your Reply"
+            user_html_message = render_to_string(
+                "community/forbidden_words_reply_user_email.html",
+                {"user": user, "detected_words": detected_words, "reply_text": reply_text},
+            )
+            user_plain_message = strip_tags(user_html_message)
+            send_advanced_email_task.delay(
+                user_subject,
+                user_plain_message,
+                [user.email],
+                html_message=user_html_message,
+            )
+
+            # Send emails to admins
+            admin_subject = "Forbidden Words Detected in a User's Reply"
+            admin_html_message = render_to_string(
+                "community/forbidden_words_reply_admin_email.html",
+                {"user": user, "detected_words": detected_words, "reply_text": reply_text},
+            )
+            admin_plain_message = strip_tags(admin_html_message)
+            send_advanced_email_task.delay(
+                admin_subject,
+                admin_plain_message,
+                admin_emails,
+                html_message=admin_html_message,
+            )
+
+        # Save the reply with the appropriate `is_displayed` value
         if parent_id:
             try:
                 parent_reply = Reply.objects.get(id=parent_id, is_deleted=False)
@@ -459,7 +585,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
                     }
                 )
 
-        instance = serializer.save(user=self.request.user)
+        instance = serializer.save(user=self.request.user, is_displayed=is_displayed)
         mentioned_users = extract_mentions(text_en, text_ar)
         create_notifications_for_mentions(text_en, text_ar, self.request.user, instance)
         return instance, mentioned_users
@@ -494,18 +620,29 @@ class ReplyViewSet(viewsets.ModelViewSet):
             serializer = self.get_serializer(page, many=True)
             response_data = serializer.data
             for reply_data, reply in zip(response_data, page):
-                add_mentioned_users_to_replies(reply_data, reply)
+                self.add_all_nested_replies(reply_data, reply)
             return self.get_paginated_response(response_data)
         serializer = self.get_serializer(queryset, many=True)
         response_data = serializer.data
         for reply_data, reply in zip(response_data, queryset):
-            add_mentioned_users_to_replies(reply_data, reply)
+            self.add_all_nested_replies(reply_data, reply)
         return CustomResponse(
             data=response_data,
             message_en="Replies retrieved successfully.",
             message_ar="تم استرجاع الردود بنجاح.",
             status_code=200,
         )
+
+    def add_all_nested_replies(self, reply_data, reply):
+        """
+        Recursively add all nested replies, even if the parent is deleted.
+        """
+        child_replies = Reply.objects.filter(parent=reply)  # Include all child replies
+        reply_data["child_replies"] = ReplySerializer(
+            child_replies, many=True, context={"request": self.request}  # Pass request context
+        ).data
+        for child_data, child_reply in zip(reply_data["child_replies"], child_replies):
+            self.add_all_nested_replies(child_data, child_reply)
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -516,7 +653,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
         if paginated_data is not None:
             serializer = self.get_serializer(paginated_data, many=True)
             paginated_response = serializer.data[0]
-            add_mentioned_users_to_replies(paginated_response, instance)
+            self.add_all_nested_replies(paginated_response, instance)
             return self.get_paginated_response([paginated_response])
         return CustomResponse(
             data=response_data,
@@ -561,17 +698,9 @@ class ReplyViewSet(viewsets.ModelViewSet):
                 message_ar="ليس لديك إذن لحذف هذا الرد.",
                 status_code=403,
             )
+        # Mark the reply as deleted without affecting child replies
         instance.is_deleted = True
         instance.save()
-
-        def soft_delete_child_replies(reply):
-            child_replies = Reply.objects.filter(parent=reply, is_deleted=False)
-            for child in child_replies:
-                child.is_deleted = True
-                child.save()
-                soft_delete_child_replies(child)
-
-        soft_delete_child_replies(instance)
         return CustomResponse(
             message_en="Reply deleted successfully.",
             message_ar="تم حذف الرد بنجاح.",

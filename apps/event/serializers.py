@@ -1197,6 +1197,16 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             event = data.get("event")
             time_slot_id = data.get("time_slot_id")
 
+            if not user.is_verified:
+                raise serializers.ValidationError(
+                    {
+                        "user": {
+                            "en": "You must verify your account before registering for events.",
+                            "ar": "يجب عليك التحقق من حسابك قبل التسجيل في الأحداث.",
+                        }
+                    }
+                )
+
             if request.method == "POST":
                 # 1. Check if user is the event creator
                 if (
