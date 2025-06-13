@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -23,7 +25,7 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
-from apps.opportunity.serializers import CustomUserSerializer  # noqa
+from apps.opportunity.serializers import calculate_age
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
@@ -1197,7 +1199,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             event = data.get("event")
             time_slot_id = data.get("time_slot_id")
 
-            if not user.is_verified:
+            if not user.volunteer_profile.is_verified:
                 raise serializers.ValidationError(
                     {
                         "user": {
@@ -1245,15 +1247,15 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # 4. Check if due date has passed
-                current_datetime = timezone.now()
 
-                # Due date check - convert both to same type for comparison
-                if event.due_date and event.due_date < current_datetime:
+                current_datetime = datetime.now()
+
+                if event.due_date.date() < current_datetime.date():
                     raise serializers.ValidationError(
                         {
                             "event": {
-                                "en": f"Registration is closed. The due date ({event.due_date}) has passed.",
-                                "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date}).",
+                                "en": f"Registration is closed. The due date ({event.due_date.date()}) has passed.",
+                                "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date.date()}).",
                             }
                         }
                     )
@@ -1316,8 +1318,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                                 }
                             }
                         )
-
-                    if event.from_age and volunteer.age < event.from_age:
+                    age = calculate_age(user.birth_year)
+                    print("age: ", age)
+                    if event.from_age and age < event.from_age:
                         raise serializers.ValidationError(
                             {
                                 "age": {
@@ -1327,7 +1330,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                    if event.to_age and volunteer.age > event.to_age:
+                    if event.to_age and age > event.to_age:
                         raise serializers.ValidationError(
                             {
                                 "age": {
@@ -1350,12 +1353,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                    if volunteer.gender != event.gender:
+                    if volunteer._gender != event.gender:
                         raise serializers.ValidationError(
                             {
                                 "gender": {
-                                    "en": "This event is only available for your gender.",
-                                    "ar": "هذا الحدث متاح فقط لجنسك.",
+                                    "en": "This event is only available for a specific gender, and your gender does not match the requirement.",
+                                    "ar": "هذا الحدث متاح فقط لجنس معين، وجنسك لا يتطابق مع المتطلب.",
                                 }
                             }
                         )
