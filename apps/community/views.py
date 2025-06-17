@@ -244,7 +244,7 @@ class PostViewSet(viewsets.ModelViewSet):
 
         # Detect forbidden words in both title and idea text
         detected_words = detect_forbidden_words(title_en, title_ar, idea_text_en, idea_text_ar)
-
+        is_displayed = True  # Default to True unless forbidden words are detected
         if detected_words:
             is_displayed = False  # Set to False if forbidden words are detected
             # Notify user and admins
@@ -318,6 +318,102 @@ class PostViewSet(viewsets.ModelViewSet):
             message_en="Post created successfully.",
             message_ar="تم إنشاء المنشور بنجاح.",
             status_code=201,
+        )
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message_en="You do not have permission to update this post.",
+                message_ar="ليس لديك إذن لتحديث هذا المنشور.",
+                status_code=403,
+            )
+
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        # Extract title and idea text from the request data, fallback to instance values if not provided
+        title_en = request.data.get("title_en", instance.title_en or "")
+        title_ar = request.data.get("title_ar", instance.title_ar or "")
+        idea_text_en = request.data.get("idea_text_en", instance.idea_text_en or "")
+        idea_text_ar = request.data.get("idea_text_ar", instance.idea_text_ar or "")
+
+        # Detect forbidden words in both title and idea text
+        detected_words = detect_forbidden_words(title_en, title_ar, idea_text_en, idea_text_ar)
+
+        is_displayed = instance.is_displayed  # Preserve existing is_displayed value by default
+        if detected_words:
+            is_displayed = False  # Set to False if forbidden words are detected
+            # Notify user and admins
+            user = request.user
+            admins = User.objects.filter(is_staff=True, is_active=True)
+            admin_emails = [admin.email for admin in admins]
+
+            # Prepare notification and email content
+            forbidden_words_str = ", ".join(detected_words)
+            post_title = title_en or title_ar or "Untitled Post"
+            notification_title_en = "Forbidden words detected in your updated post"
+            notification_title_ar = "تم اكتشاف كلمات محظورة في منشورك المحدث"
+            notification_message_en = (
+                f"The following forbidden words were detected in your updated post titled '{post_title}': "
+                f"{forbidden_words_str}. The post will not be displayed."
+            )
+            notification_message_ar = (
+                f"تم اكتشاف الكلمات المحظورة التالية في منشورك المحدث بعنوان '{post_title}': "
+                f"{forbidden_words_str}. لن يتم عرض المنشور."
+            )
+
+            # Create notifications
+            create_notification_for_users(
+                title_en=notification_title_en,
+                title_ar=notification_title_ar,
+                message_en=notification_message_en,
+                message_ar=notification_message_ar,
+                user_ids=[user.id] + [admin.id for admin in admins],
+            )
+
+            # Send emails to the user
+            user_subject = "Forbidden Words Detected in Your Updated Post"
+            user_html_message = render_to_string(
+                "community/forbidden_words_user_email.html",
+                {"user": user, "detected_words": detected_words, "post_title": post_title},
+            )
+            user_plain_message = strip_tags(user_html_message)
+            send_advanced_email_task.delay(
+                user_subject,
+                user_plain_message,
+                [user.email],
+                html_message=user_html_message,
+            )
+
+            # Send emails to admins
+            admin_subject = "Forbidden Words Detected in a User's Updated Post"
+            admin_html_message = render_to_string(
+                "community/forbidden_words_admin_email.html",
+                {"user": user, "detected_words": detected_words, "post_title": post_title},
+            )
+            admin_plain_message = strip_tags(admin_html_message)
+            send_advanced_email_task.delay(
+                admin_subject,
+                admin_plain_message,
+                admin_emails,
+                html_message=admin_html_message,
+            )
+
+        # Update the post with the appropriate `is_displayed` value
+        instance = serializer.save(is_displayed=is_displayed)
+
+        # Handle mentions
+        mentioned_users = extract_mentions(idea_text_en, idea_text_ar)
+        create_notifications_for_mentions(idea_text_en, idea_text_ar, request.user, instance)
+
+        response_data = serializer.data
+        response_data["mentioned_users"] = mentioned_users
+        return CustomResponse(
+            data=response_data,
+            message_en="Post updated successfully.",
+            message_ar="تم تحديث المنشور بنجاح.",
+            status_code=200,
         )
 
     def list(self, request, *args, **kwargs):
@@ -674,13 +770,91 @@ class ReplyViewSet(viewsets.ModelViewSet):
                 status_code=400,
             )
         instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                message_en="You do not have permission to update this reply.",
+                message_ar="ليس لديك إذن لتحديث هذا الرد.",
+                status_code=403,
+            )
+
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        self.perform_update(serializer)
+
+        # Extract text fields from the request data, fallback to instance values if not provided
+        text_en = request.data.get("text_en", instance.text_en or "")
+        text_ar = request.data.get("text_ar", instance.text_ar or "")
+
+        # Detect forbidden words in reply text
+        detected_words = detect_forbidden_words(None, None, text_en, text_ar)
+        is_displayed = instance.is_displayed  # Preserve existing is_displayed value by default
+
+        if detected_words:
+            is_displayed = False  # Set to False if forbidden words are detected
+            # Notify user and admins
+            user = request.user
+            admins = User.objects.filter(is_staff=True, is_active=True)
+            admin_emails = [admin.email for admin in admins]
+
+            # Prepare notification and email content
+            forbidden_words_str = ", ".join(detected_words)
+            reply_text = text_en or text_ar or "Untitled Reply"
+            notification_title_en = "Forbidden words detected in your updated reply"
+            notification_title_ar = "تم اكتشاف كلمات محظورة في ردك المحدث"
+            notification_message_en = (
+                f"The following forbidden words were detected in your updated reply: "
+                f"{forbidden_words_str}. The reply will not be displayed."
+            )
+            notification_message_ar = (
+                f"تم اكتشاف الكلمات المحظورة التالية في ردك المحدث: "
+                f"{forbidden_words_str}. لن يتم عرض الرد."
+            )
+
+            # Create notifications
+            create_notification_for_users(
+                title_en=notification_title_en,
+                title_ar=notification_title_ar,
+                message_en=notification_message_en,
+                message_ar=notification_message_ar,
+                user_ids=[user.id] + [admin.id for admin in admins],
+            )
+
+            # Send emails to the user
+            user_subject = "Forbidden Words Detected in Your Updated Reply"
+            user_html_message = render_to_string(
+                "community/forbidden_words_reply_user_email.html",
+                {"user": user, "detected_words": detected_words, "reply_text": reply_text},
+            )
+            user_plain_message = strip_tags(user_html_message)
+            send_advanced_email_task.delay(
+                user_subject,
+                user_plain_message,
+                [user.email],
+                html_message=user_html_message,
+            )
+
+            # Send emails to admins
+            admin_subject = "Forbidden Words Detected in a User's Updated Reply"
+            admin_html_message = render_to_string(
+                "community/forbidden_words_reply_admin_email.html",
+                {"user": user, "detected_words": detected_words, "reply_text": reply_text},
+            )
+            admin_plain_message = strip_tags(admin_html_message)
+            send_advanced_email_task.delay(
+                admin_subject,
+                admin_plain_message,
+                admin_emails,
+                html_message=admin_html_message,
+            )
+
+        # Update the reply with the appropriate is_displayed value
+        instance = serializer.save(is_displayed=is_displayed)
+
+        # Handle mentions
+        mentioned_users = extract_mentions(text_en, text_ar)
+        create_notifications_for_mentions(text_en, text_ar, request.user, instance)
+
         response_data = serializer.data
-        text_en = request.data.get("text_en", instance.text_en)
-        text_ar = request.data.get("text_ar", instance.text_ar)
-        response_data["mentioned_users"] = extract_mentions(text_en, text_ar)
+        response_data["mentioned_users"] = mentioned_users
         for child_data in response_data["child_replies"]:
             child_reply = Reply.objects.get(id=child_data["id"])
             add_mentioned_users_to_replies(child_data, child_reply)
@@ -688,6 +862,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             data=response_data,
             message_en="Reply updated successfully.",
             message_ar="تم تحديث الرد بنجاح.",
+            status_code=200,
         )
 
     def destroy(self, request, *args, **kwargs):
