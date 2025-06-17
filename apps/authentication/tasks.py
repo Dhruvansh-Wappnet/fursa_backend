@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytz
 from celery import shared_task
+from dateutil.relativedelta import relativedelta
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.core.mail import send_mail
@@ -13,6 +14,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 
 from apps.authentication.models import CustomUser
+from apps.base.models import Config
 from apps.faq.tests import User
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
@@ -155,6 +157,9 @@ def check_and_ban_non_attending_users():
     Sends email using HTML templates and creates notification for both the banned user and all admins.
     """
     try:
+        # Get configuration or fallback
+        config = Config.objects.first()
+        min_required_opportunities = config.number_of_opportunities if config else 5
         # Get all non-banned volunteer users
         users = CustomUser.objects.filter(is_banned=False, user_type="volunteer")
 
@@ -177,7 +182,7 @@ def check_and_ban_non_attending_users():
                 .count()
             )
 
-            if non_attended_count > 5:
+            if non_attended_count >= min_required_opportunities:
                 # Ban the user
                 user.is_banned = True
                 user.manually_banned = False
@@ -263,50 +268,62 @@ def check_and_ban_non_attending_users():
 @shared_task
 def unban_users_after_one_month():
     """
-    Task to check users who are banned non-manually and have been banned for over one month.
-    Automatically unbans them by setting is_banned=False and manually_banned=True.
+    Task to unban users who were banned automatically after a configurable duration.
     Sends email and notification to unbanned users.
     """
     try:
-        # Define the current time in Asia/Dubai
+        # Current time in Dubai timezone
         current_time = timezone.now().astimezone(pytz.timezone("Asia/Dubai"))
-        # Calculate the threshold for one month ago
-        one_month_ago = current_time - timedelta(days=30)
 
-        # Get all users who are banned, not manually banned, and banned for over one month
+        # Fetch config or fallback values
+        config = Config.objects.first()
+        duration = config.time_duration if config else 1
+        unit = config.time_unit if config else "months"
+
+        # Compute dynamic threshold
+        if unit == "days":
+            threshold_time = current_time - timedelta(days=duration)
+        elif unit == "weeks":
+            threshold_time = current_time - timedelta(weeks=duration)
+        elif unit == "months":
+            threshold_time = current_time - relativedelta(months=duration)
+        elif unit == "years":
+            threshold_time = current_time - relativedelta(years=duration)
+        else:
+            # Default fallback: 1 month
+            threshold_time = current_time - relativedelta(months=1)
+
+        # Filter users eligible for automatic unbanning
         users_to_unban = CustomUser.objects.filter(
-            is_banned=True, manually_banned=False, banned_time__lte=one_month_ago
+            is_banned=True,
+            manually_banned=False,
+            banned_time__lte=threshold_time,
         )
 
         for user in users_to_unban:
-            # Unban the user
             user.is_banned = False
-            user.manually_banned = True
+            user.manually_banned = True  # Mark that they were banned automatically
             user.save()
             logger.info(
-                f"User {user.email} automatically unbanned after one month. "
-                f"Banned time: {user.banned_time}"
+                f"User {user.email} automatically unbanned after {duration} {unit}. Banned time: {user.banned_time}"
             )
 
             # Prepare context for user email template
             user_context = {"user": user}
 
-            # Render user HTML email template
-            user_subject = "Account Unbanned"
-            user_html_message = render_to_string(
-                "community/user_unban_email.html", user_context
-            )
-            user_plain_message = strip_tags(user_html_message)  # Fallback plain text
+            # Render and send email
+            subject = "Account Unbanned"
+            html_msg = render_to_string("community/user_unban_email.html", user_context)
+            plain_msg = strip_tags(html_msg)
 
-            # Send email to the unbanned user
             send_email_task.delay(
-                subject=user_subject,
-                plain_message=user_plain_message,
+                subject=subject,
+                plain_message=plain_msg,
                 recipient_list=[user.email],
-                html_message=user_html_message,
+                html_message=html_msg,
             )
 
-            # Create notification for the unbanned user
+            # Create notification
             create_notification_for_users(
                 title_en="Account Unbanned",
                 title_ar="تم رفع الحظر عن الحساب",

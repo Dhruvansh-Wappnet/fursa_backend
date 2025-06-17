@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 import requests
 from django.conf import settings
 from django.http.request import QueryDict
+from django.utils import timezone
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
@@ -28,6 +31,7 @@ from apps.authentication.serializers import ResendOtpSerializer
 from apps.authentication.serializers import SocialAuthSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.serializers import VerifyAccountOTPSerializer
+from apps.base.models import ExpiringToken
 from apps.base.response import CustomResponse
 
 # from apps.authentication.serializers import InterestSerializer
@@ -110,8 +114,18 @@ class LoginViewSet(viewsets.ViewSet):
         user = serializer.validated_data["user"]
 
         # Delete existing token and generate a new one
+        # Token.objects.filter(user=user).delete()
+        # auth_token = Token.objects.create(user=user)
+        keep_logged_in = serializer.validated_data.get("rememberMe", False)
+
         Token.objects.filter(user=user).delete()
-        auth_token = Token.objects.create(user=user)
+        ExpiringToken.objects.filter(user=user).delete()
+        # Set expiry: 1 hour if not kept logged in, 30 days if kept logged in
+        expires_in = timedelta(days=30) if keep_logged_in else timedelta(days=1)
+        expires_at = timezone.now() + expires_in
+
+        # Create new token
+        auth_token = ExpiringToken.objects.create(user=user, expires_at=expires_at)
 
         user_data = UserSerializer(instance=user).data
         user_data["auth_token"] = auth_token.key
@@ -390,9 +404,19 @@ class SocialAuthAPIView(APIView):
                 raise_exception=True
             ):  # Raises a ValidationError if invalid
                 user = serializer.save()
-                token, _ = Token.objects.get_or_create(user=user)  # Get or create token
+                # Delete old tokens from both Token and ExpiringToken
+                Token.objects.filter(user=user).delete()
+                ExpiringToken.objects.filter(
+                    token_ptr_id__in=Token.objects.filter(user=user).values("key")
+                ).delete()
+
+                # Create new 30-day expiring token
+                expires_at = timezone.now() + timedelta(days=30)
+                token = ExpiringToken.objects.create(user=user, expires_at=expires_at)
+
                 user_data = SocialAuthSerializer(user).data
                 user_data["auth_token"] = token.key
+
                 return CustomResponse(
                     data=user_data,
                     message_en="Login successful. Welcome!",

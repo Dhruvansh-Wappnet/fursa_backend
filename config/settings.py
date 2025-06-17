@@ -185,12 +185,14 @@ CORS_ALLOW_HEADERS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "apps.base.authentication.ExpiringTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+AUTH_TOKEN_MODEL = "base.ExpiringToken"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -264,6 +266,10 @@ CELERY_BEAT_SCHEDULE = {
     "unban_users_after_one_month": {
         "task": "apps.authentication.tasks.unban_users_after_one_month",
         "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
+    },
+    "delete_expired_tokens": {
+        "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
+        "schedule": crontab(hour=3, minute=0),  # Every day at 3 AM
     },
 }
 

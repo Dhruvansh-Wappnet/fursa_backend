@@ -1314,6 +1314,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "is_kuwaitis",
             "timeslots",
             "timeslots_display",
+            "license_image",
         ]
         read_only_fields = [
             "id",
@@ -1603,6 +1604,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             self.validate_user_type(user)
             validated_data["created_by"] = user
 
+            opportunity_id = validated_data.pop("opportunity_id", None)
+
+            if opportunity_id:
+                opportunity_license = LearnServeOpportunity.objects.get(
+                    id=opportunity_id
+                ).license_image
+                if opportunity_license:
+                    validated_data.pop("license_image", None)
+                    validated_data["license_image"] = opportunity_license
+
             opportunity = LearnServeOpportunity.objects.create(**validated_data)
 
             # Create timeslots
@@ -1800,8 +1811,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             new_learning_type = validated_data.get("learning_type", None)
 
             if (
-                instance.learning_type
-                and instance.learning_type.value_en.lower() == "consultations"
+                instance._learning_type
+                and instance._learning_type.value_en.lower() == "consultations"
                 and new_learning_type
                 and new_learning_type.value_en.lower() != "consultations"
             ):
@@ -1928,6 +1939,15 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 validated_data = translate_opportunity_data(
                     validated_data, source_lang=instance.primary_language
                 )
+
+            # Handle license_image_removed flag
+            license_image_removed = request.POST.get("license_image_removed") == "true"
+            if license_image_removed:
+                # Explicitly set license_image to None when the flag is true
+                instance.license_image = None
+                # Remove from validated_data if it exists to prevent overwriting with None
+                if "license_image" in validated_data:
+                    del validated_data["license_image"]
 
             # Update instance fields
             for attr, value in validated_data.items():
