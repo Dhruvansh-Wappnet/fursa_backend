@@ -404,6 +404,8 @@ class EventSerializer(serializers.ModelSerializer):
     )
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
 
+    event_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+
     class Meta:
         model = Event
         fields = [
@@ -454,6 +456,7 @@ class EventSerializer(serializers.ModelSerializer):
             "timeslots_display",
             "gender_display",
             "registered_volunteers_count",
+            "event_id",
         ]
         read_only_fields = [
             "id",
@@ -464,6 +467,7 @@ class EventSerializer(serializers.ModelSerializer):
             "rejected_reason",
             "deletion_status",
             "deletion_rejected_reason",
+            "event_id",
         ]
 
     def validate(self, data):
@@ -664,7 +668,7 @@ class EventSerializer(serializers.ModelSerializer):
             interest_names = manual_interest_names or interest_names
 
             source_lang = validated_data.get("primary_language", "en")
-            translated_data = translate_event_data(validated_data, source_lang)
+            validated_data = translate_event_data(validated_data, source_lang)
 
             event_id = validated_data.pop("event_id", None)
 
@@ -675,7 +679,7 @@ class EventSerializer(serializers.ModelSerializer):
                     validated_data["license_image"] = event_license
 
             # Create the event with all validated data, including created_by
-            event = Event.objects.create(**translated_data)
+            event = Event.objects.create(**validated_data)
 
             # Create timeslots
             if (

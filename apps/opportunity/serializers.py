@@ -1262,6 +1262,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         required=False,
         default=[],
     )
+    opportunity_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
     class Meta:
         model = LearnServeOpportunity
@@ -1315,6 +1316,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "timeslots",
             "timeslots_display",
             "license_image",
+            "opportunity_id",
         ]
         read_only_fields = [
             "id",
@@ -1326,6 +1328,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "location_en",
             "location_ar",
+            "opportunity_id",
         ]
 
     def get_interest_display(self, obj):
