@@ -1,0 +1,149 @@
+document.addEventListener("DOMContentLoaded", function () {
+    // Function to get a cookie by name
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== "") {
+            let cookies = document.cookie.split(";");
+            for (let i = 0; i < cookies.length; i++) {
+                let cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + "=")) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    // Create a modal container and inject it into the body if it doesn't exist
+    let modalContainer = document.createElement("div");
+    modalContainer.id = "custom-modal-container";
+    modalContainer.style.display = "none";
+    modalContainer.style.position = "fixed";
+    modalContainer.style.top = "0";
+    modalContainer.style.left = "0";
+    modalContainer.style.width = "100%";
+    modalContainer.style.height = "100%";
+    modalContainer.style.background = "rgba(0, 0, 0, 0.5)";
+    modalContainer.style.zIndex = "9999";
+    modalContainer.style.justifyContent = "center";
+    modalContainer.style.alignItems = "center";
+
+    modalContainer.innerHTML = `
+        <div id="custom-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 2px 8px rgba(0,0,0,0.26);">
+            <h3 id="custom-modal-title" style="margin-top: 0;"></h3>
+            <div id="custom-modal-body" style="margin: 15px 0;"></div>
+            <div id="custom-modal-buttons" style="text-align: right;"></div>
+        </div>
+    `;
+    document.body.appendChild(modalContainer);
+
+    function showModal(title, bodyContent, buttonsHTML) {
+        document.getElementById("custom-modal-title").innerHTML = title;
+        document.getElementById("custom-modal-body").innerHTML = bodyContent;
+        document.getElementById("custom-modal-buttons").innerHTML = buttonsHTML;
+        modalContainer.style.display = "flex";
+    }
+
+    function hideModal() {
+        modalContainer.style.display = "none";
+    }
+
+    // Prevent default form submission or button behavior
+    document.body.addEventListener("click", function (event) {
+        if (event.target.tagName === "BUTTON" || event.target.tagName === "A") {
+            event.preventDefault();
+        }
+
+        if (event.target.classList.contains("ban-user")) {
+            const banUrl = event.target.dataset.banUrl;
+
+            // Show the modal for banning the user
+            showModal(
+                "Ban User",
+                "Please provide a reason for banning this user:",
+                `<textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
+                 <div style="margin-top: 10px; text-align: right;">
+                     <button id="modal-cancel">Cancel</button>
+                     <button id="modal-save" style="margin-right: 10px;">Save</button>
+                 </div>`
+            );
+
+            document.getElementById("modal-save").addEventListener("click", function () {
+                const reason = document.getElementById("modal-ban-reason").value.trim();
+                if (reason === "") {
+                    alert("Ban reason is required.");
+                    return;
+                }
+                fetch(banUrl, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "X-CSRFToken": getCookie("csrftoken"),
+                    },
+                    body: "reason=" + encodeURIComponent(reason),
+                })
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error("Failed to ban user.");
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        hideModal();
+                        location.reload(); // Reload the page after banning
+                    })
+                    .catch(error => {
+                        console.error("Error banning user:", error);
+                        hideModal();
+                        alert("An error occurred while banning the user.");
+                    });
+            });
+
+            document.getElementById("modal-cancel").addEventListener("click", function () {
+                hideModal();
+            });
+        }
+
+        if (event.target.classList.contains("unban-user")) {
+            const unbanUrl = event.target.dataset.unbanUrl;
+
+            // Show the modal for unbanning the user
+            showModal(
+                "Unban User",
+                "Are you sure you want to unban this user?",
+                `<button id="modal-cancel">Cancel</button>
+                 <button id="modal-confirm" style="margin-right: 10px;">Confirm</button>`
+            );
+
+            document.getElementById("modal-confirm").addEventListener("click", function () {
+                fetch(unbanUrl, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": getCookie("csrftoken"),
+                    },
+                })
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error("Failed to unban user.");
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        hideModal();
+                        location.reload(); // Reload the page after unbanning
+                    })
+                    .catch(error => {
+                        console.error("Error unbanning user:", error);
+                        hideModal();
+                        alert("An error occurred while unbanning the user.");
+                    });
+            });
+
+            document.getElementById("modal-cancel").addEventListener("click", function () {
+                hideModal();
+            });
+        }
+    });
+});

@@ -26,6 +26,7 @@ from rest_framework import viewsets
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAdminUser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
@@ -47,6 +48,7 @@ from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
+from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
 
@@ -70,15 +72,206 @@ class EventViewSet(viewsets.ModelViewSet):
         return [permission() for permission in self.permission_classes]
 
     def get_queryset(self):
+        """
+        Optionally restricts the returned events by query parameters and authentication.
+        Filters events by type, status, date range, location, gender, age range, tags,
+        match my interests, free/paid events, and free events with registration.
+        """
         queryset = super().get_queryset()
+
+        # Base filters from original queryset
         org_id = self.request.query_params.get("organization", None)
         if org_id:
             queryset = queryset.filter(created_by__id=org_id)
 
-        # Only filter by approval status for list and retrieve actions
+        # Only filter by approval status for list and retrieve actions for non-staff users
         if self.action in ["list", "retrieve"] and not self.request.user.is_staff:
             queryset = queryset.filter(approval_status=OrganizationStatusChoices.APPROVED)
 
+        # Extract query parameters
+        event_type = self.request.query_params.get("event")
+        event_status = self.request.query_params.get("status")
+        start_date = self.request.query_params.get("start_date")
+        end_date = self.request.query_params.get("end_date")
+        location = self.request.query_params.get("location")
+        gender = self.request.query_params.get("gender")
+        min_age = self.request.query_params.get("min_age")
+        max_age = self.request.query_params.get("max_age")
+        tags = self.request.query_params.getlist("tags")
+        match_my_interests = self.request.query_params.get("match_my_interests")
+        free_event = self.request.query_params.get("free_event")
+        paid_event = self.request.query_params.get("paid_event")
+        free_event_with_registration = self.request.query_params.get(
+            "free_event_with_registration"
+        )
+        search = self.request.query_params.get("search")
+
+        # Event type filter
+        if event_type:
+            try:
+                # Check if a matching MasterChoice exists using the ID
+                event_id = MasterChoice.objects.get(
+                    choice_type__name="event_type",
+                    id=event_type,  # Compare against the ID field
+                )
+                queryset = queryset.filter(event_type=event_id)
+            except MasterChoice.DoesNotExist:
+                # Fetch valid options for event_type
+                valid_options_en = list(
+                    MasterChoice.objects.filter(choice_type__name="event_type").values_list(
+                        "value_en", flat=True
+                    )
+                )
+                valid_options_ar = list(
+                    MasterChoice.objects.filter(choice_type__name="event_type").values_list(
+                        "value_ar", flat=True
+                    )
+                )
+
+                # Log the error for debugging purposes
+                import logging
+
+                logger = logging.getLogger(__name__)
+                logger.error(
+                    f"Invalid event_type: {event_type}. Valid options are IDs: {valid_options_en}"
+                )
+
+                # Return a detailed error response
+                return CustomResponse(
+                    message_en=f"Invalid event type ID: {event_type}. Valid options are: {', '.join(valid_options_en)}",
+                    message_ar=f"معرف نوع الحدث غير صالح: {event_type}. الخيارات الصالحة هي: {', '.join(valid_options_ar)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Event status filter
+        if event_status:
+            if event_status in [choice[0] for choice in OpportunityStatusChoices.choices]:
+                queryset = queryset.filter(event_status=event_status)
+            else:
+                return CustomResponse(
+                    message_en=f"Invalid status value: {event_status}. Valid options are: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    message_ar=f"قيمة الحالة غير صالحة: {event_status}. الخيارات الصالحة هي: {', '.join([choice[0] for choice in OpportunityStatusChoices.choices])}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Date range filter
+        if start_date:
+            try:
+                queryset = queryset.filter(start_date__gte=start_date)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid start_date format. Use YYYY-MM-DD.",
+                    message_ar="تنسيق تاريخ البدء غير صالح. استخدم YYYY-MM-DD.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        if end_date:
+            try:
+                queryset = queryset.filter(end_date__lte=end_date)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid end_date format. Use YYYY-MM-DD.",
+                    message_ar="تنسيق تاريخ الانتهاء غير صالح. استخدم YYYY-MM-DD.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Location filter (search both English and Arabic)
+        if location:
+            queryset = queryset.filter(
+                Q(location_en__icontains=location) | Q(location_ar__icontains=location)
+            )
+
+        # Gender filter
+        if gender and gender != "all":
+            try:
+                # Try to convert to integer as it's likely a foreign key ID
+                gender_id = int(gender)
+                queryset = queryset.filter(gender_id=gender_id)
+            except (ValueError, TypeError):
+                # If not a valid integer, don't apply the filter
+                pass
+
+        # Age range filter
+        if min_age:
+            try:
+                queryset = queryset.filter(from_age__gte=int(min_age))
+                print("queryset: ", queryset)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid min_age value. Must be a number.",
+                    message_ar="قيمة العمر الأدنى غير صالحة. يجب أن تكون رقمًا.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        if max_age:
+            try:
+                queryset = queryset.filter(to_age__lte=int(max_age))
+                print("queryset: ", queryset)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid max_age value. Must be a number.",
+                    message_ar="قيمة العمر الأقصى غير صالحة. يجب أن تكون رقمًا.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Tags/Interests filter
+        if tags:
+            try:
+                queryset = queryset.filter(_interests__value_en__in=tags).distinct()
+            except Exception:
+                return CustomResponse(
+                    message_en="Invalid tags provided.",
+                    message_ar="العلامات المقدمة غير صالحة.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Match my interests filter
+        if match_my_interests and match_my_interests.lower() in ["true"]:
+            if self.request.user.is_authenticated:
+                try:
+                    user_interest_ids = list(
+                        self.request.user._interests.all().values_list("id", flat=True)
+                    )
+                    print("user_interest_ids: ", user_interest_ids)
+                    if user_interest_ids:
+                        queryset = queryset.filter(
+                            _interests__id__in=user_interest_ids
+                        ).distinct()
+                    print("queryset: ", queryset)
+                except Exception as e:  # noqa
+                    import traceback
+
+                    traceback.print_exc()
+                    return CustomResponse(
+                        message_en="Error processing user interests.",
+                        message_ar="خطأ في معالجة اهتمامات المستخدم.",
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    )
+
+        # Free event filter
+        filters = []
+        if free_event and free_event.lower() == "true":
+            filters.append(Q(paid_registration=False))
+
+        if paid_event and paid_event.lower() == "true":
+            filters.append(Q(paid_registration=True))
+
+        if free_event_with_registration and free_event_with_registration.lower() == "true":
+            filters.append(Q(paid_registration=False, registration_required=True))
+
+        # Apply filters with OR logic if there are any
+        if filters:
+            # Combine all filters with OR (using | operator)
+            combined_filter = filters[0]
+            for f in filters[1:]:
+                combined_filter |= f
+            queryset = queryset.filter(combined_filter)
+
+        # Search filter (title in English or Arabic)
+        if search:
+            queryset = queryset.filter(
+                Q(title_en__icontains=search) | Q(title_ar__icontains=search)
+            )
+
+        # Annotate future/past events and order
         today = now().date()
         queryset = queryset.annotate(
             is_future=Case(
@@ -86,9 +279,7 @@ class EventViewSet(viewsets.ModelViewSet):
                 default=Value(1),  # Past
                 output_field=IntegerField(),
             )
-        ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+        ).order_by("is_future", "due_date")
 
         return queryset
 
@@ -1809,9 +2000,12 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
 
     queryset = EventFeedback.objects.filter(is_deleted=False)
     serializer_class = EventFeedbackSerializer
-    permission_classes = [IsAuthenticated]
-    authentication_classes = [TokenAuthentication]
-    pagination_class = CustomPagination  # Add pagination
+    pagination_class = None  # Add pagination
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [AllowAny()]
+        return [IsAuthenticated()]
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -1836,10 +2030,10 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+        # page = self.paginate_queryset(queryset)
+        # if page is not None:
+        #     serializer = self.get_serializer(page, many=True)
+        #     return self.get_paginated_response(serializer.data)
 
         serializer = self.get_serializer(queryset, many=True)
         return CustomResponse(

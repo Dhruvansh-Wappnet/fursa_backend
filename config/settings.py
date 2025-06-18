@@ -185,12 +185,14 @@ CORS_ALLOW_HEADERS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "apps.base.authentication.ExpiringTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+AUTH_TOKEN_MODEL = "base.ExpiringToken"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -227,7 +229,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "update-opportunity-status": {
         "task": "apps.opportunity.tasks.update_opportunity_status",
-        "schedule": crontab(),  # Runs at midnight every day
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
     "send-three-day-reminder": {
         "task": "apps.opportunity.tasks.send_three_day_reminder",
@@ -256,6 +258,18 @@ CELERY_BEAT_SCHEDULE = {
     "check-volunteer-backup-needs": {
         "task": "apps.fursa_friend.tasks.notify_friends_for_volunteer_backup",
         "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    "check-and-ban-non-attending-users": {
+        "task": "apps.authentication.tasks.check_and_ban_non_attending_users",
+        "schedule": crontab(hour=1, minute=0),  # Runs at 1 midnight every day
+    },
+    "unban_users_after_one_month": {
+        "task": "apps.authentication.tasks.unban_users_after_one_month",
+        "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
+    },
+    "delete_expired_tokens": {
+        "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
+        "schedule": crontab(hour=3, minute=0),  # Every day at 3 AM
     },
 }
 

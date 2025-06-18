@@ -143,7 +143,7 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-
+/* base icon */
 /* banner-image */
 
 .nav-item:nth-of-type(3) .fa-circle:before {
@@ -154,7 +154,7 @@ a.nav-link.active p {
 }
 
 
-/* base icon */
+
 .nav-item:nth-of-type(4) .fa-circle:before {
     content: "\f0b0";
     /* Unicode for Home icon */
@@ -163,8 +163,14 @@ a.nav-link.active p {
     font-weight: 900;
     /* Use solid icons */
 }
-
 .nav-item:nth-of-type(5) .fa-circle:before {
+    content: "\f0ad";
+    /* Unicode for Config icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+}
+
+.nav-item:nth-of-type(6) .fa-circle:before {
     content: "\f0ce";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -174,7 +180,7 @@ a.nav-link.active p {
 }
 
 /* forbidden icon */
-.nav-item:nth-of-type(7) .fa-circle:before {
+.nav-item:nth-of-type(8) .fa-circle:before {
     content: "\f05e";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -184,7 +190,7 @@ a.nav-link.active p {
 }
 
 /* Event icon */
-.nav-item:nth-of-type(9) .fa-circle:before {
+.nav-item:nth-of-type(10) .fa-circle:before {
     content: "\f073";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -194,7 +200,7 @@ a.nav-link.active p {
 }
 
 /* Faq icon */
-.nav-item:nth-of-type(11) .fa-circle:before {
+.nav-item:nth-of-type(12) .fa-circle:before {
     content: "\f059";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -204,7 +210,7 @@ a.nav-link.active p {
 }
 
 /* Fursa Friend icon */
-.nav-item:nth-of-type(13) .fa-circle:before {
+.nav-item:nth-of-type(14) .fa-circle:before {
     content: "\f500";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -214,12 +220,12 @@ a.nav-link.active p {
 }
 
 
-ul.nav-sidebar>li:nth-child(14) {
+ul.nav-sidebar>li:nth-child(15) {
     display: none !important;
 }
 
 /* Notification Icon */
-.nav-item:nth-of-type(15) {
+.nav-item:nth-of-type(16) {
     content: "\f0f3";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -230,7 +236,7 @@ ul.nav-sidebar>li:nth-child(14) {
 }
 
 /* Opportunity icon */
-.nav-item:nth-of-type(17) .fa-circle:before {
+.nav-item:nth-of-type(18) .fa-circle:before {
     content: "\f19d";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -239,7 +245,7 @@ ul.nav-sidebar>li:nth-child(14) {
     /* Use solid icons */
 }
 
-.nav-item:nth-of-type(18) .fa-circle:before {
+.nav-item:nth-of-type(19) .fa-circle:before {
     content: "\f4c2";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -249,7 +255,7 @@ ul.nav-sidebar>li:nth-child(14) {
 }
 
 /* Organization icon */
-.nav-item:nth-of-type(20) .fa-circle:before {
+.nav-item:nth-of-type(21) .fa-circle:before {
     content: "\f0e8";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -259,7 +265,7 @@ ul.nav-sidebar>li:nth-child(14) {
 }
 
 /* Sponsor icon */
-.nav-item:nth-of-type(22) .fa-circle:before {
+.nav-item:nth-of-type(23) .fa-circle:before {
     content: "\f4c6";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -269,7 +275,7 @@ ul.nav-sidebar>li:nth-child(14) {
 }
 
 /* User icon */
-.nav-item:nth-of-type(24) .fa-circle:before {
+.nav-item:nth-of-type(25) .fa-circle:before {
     content: "\f509";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -278,7 +284,7 @@ ul.nav-sidebar>li:nth-child(14) {
     /* Use solid icons */
 }
 
-.nav-item:nth-of-type(25) .fa-circle:before {
+.nav-item:nth-of-type(26) .fa-circle:before {
     content: "\f0c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -288,7 +294,7 @@ ul.nav-sidebar>li:nth-child(14) {
 }
 
 /* Volunteer icon */
-.nav-item:nth-of-type(27) .fa-circle:before {
+.nav-item:nth-of-type(28) .fa-circle:before {
     content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";

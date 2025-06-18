@@ -552,6 +552,7 @@ class ListOrganizationsView(APIView):
             # also remove which users have organization type is Volubteer Team
             .exclude(_organizer_type__value_en="Volunteering Team")
             .exclude(user=self.request.user)
+            .exclude(user__is_banned=True)
             .select_related("user")
         )
 

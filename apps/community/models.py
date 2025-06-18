@@ -39,6 +39,7 @@ class Post(BaseModel):
     proposing_idea = models.BooleanField(default=False)
     needs_support = models.BooleanField(default=False)
     is_funding_required = models.BooleanField(default=False)
+    is_displayed = models.BooleanField(default=True)  # New field to control visibility
 
     def __str__(self):
         return self.title_en or self.title_ar or "Untitled Post"
@@ -82,6 +83,7 @@ class Reply(BaseModel):
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="child_replies"
     )
+    is_displayed = models.BooleanField(default=True)  # New field to control visibility
 
     def __str__(self):
         return f"Reply by {self.user} on Post {self.post.id}"

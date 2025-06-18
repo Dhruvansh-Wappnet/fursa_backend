@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -18,12 +20,12 @@ from .models import EventTimeSlot
 from apps.authentication.models import Interest
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
-from apps.authentication.serializers import UserSerializer as CustomUserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
-from apps.opportunity.serializers import CustomUserSerializer  # noqa
+from apps.opportunity.serializers import calculate_age
+from apps.opportunity.serializers import CustomUserSerializer
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
@@ -356,6 +358,7 @@ class EventSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    gender_display = serializers.SerializerMethodField()
 
     _interests = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="event_interest"),
@@ -399,6 +402,9 @@ class EventSerializer(serializers.ModelSerializer):
         required=False,
         default=[],
     )
+    registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
+
+    event_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
     class Meta:
         model = Event
@@ -448,6 +454,9 @@ class EventSerializer(serializers.ModelSerializer):
             "attendance_type_display",
             "timeslots",
             "timeslots_display",
+            "gender_display",
+            "registered_volunteers_count",
+            "event_id",
         ]
         read_only_fields = [
             "id",
@@ -458,6 +467,7 @@ class EventSerializer(serializers.ModelSerializer):
             "rejected_reason",
             "deletion_status",
             "deletion_rejected_reason",
+            "event_id",
         ]
 
     def validate(self, data):
@@ -542,6 +552,13 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+
+    def get_registered_volunteers_count(self, obj):
+        """Count the number of registered volunteers for this opportunity."""
+        return obj.event_registrations.all().count()
+
+    def get_gender_display(self, obj):
+        return MasterChoiceSerializer(obj.gender).data if obj.gender else None
 
     def get_is_registered(self, obj):
         # Check if the user is registered for the event
@@ -651,7 +668,7 @@ class EventSerializer(serializers.ModelSerializer):
             interest_names = manual_interest_names or interest_names
 
             source_lang = validated_data.get("primary_language", "en")
-            translated_data = translate_event_data(validated_data, source_lang)
+            validated_data = translate_event_data(validated_data, source_lang)
 
             event_id = validated_data.pop("event_id", None)
 
@@ -662,7 +679,7 @@ class EventSerializer(serializers.ModelSerializer):
                     validated_data["license_image"] = event_license
 
             # Create the event with all validated data, including created_by
-            event = Event.objects.create(**translated_data)
+            event = Event.objects.create(**validated_data)
 
             # Create timeslots
             if (
@@ -1197,6 +1214,16 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             event = data.get("event")
             time_slot_id = data.get("time_slot_id")
 
+            if not user.volunteer_profile.is_verified:
+                raise serializers.ValidationError(
+                    {
+                        "user": {
+                            "en": "You must verify your account before registering for events.",
+                            "ar": "يجب عليك التحقق من حسابك قبل التسجيل في الأحداث.",
+                        }
+                    }
+                )
+
             if request.method == "POST":
                 # 1. Check if user is the event creator
                 if (
@@ -1235,15 +1262,15 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # 4. Check if due date has passed
-                current_datetime = timezone.now()
 
-                # Due date check - convert both to same type for comparison
-                if event.due_date and event.due_date < current_datetime:
+                current_datetime = datetime.now()
+
+                if event.due_date.date() < current_datetime.date():
                     raise serializers.ValidationError(
                         {
                             "event": {
-                                "en": f"Registration is closed. The due date ({event.due_date}) has passed.",
-                                "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date}).",
+                                "en": f"Registration is closed. The due date ({event.due_date.date()}) has passed.",
+                                "ar": f"انتهى التسجيل. لقد تجاوز الموعد النهائي ({event.due_date.date()}).",
                             }
                         }
                     )
@@ -1306,8 +1333,9 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                                 }
                             }
                         )
-
-                    if event.from_age and volunteer.age < event.from_age:
+                    age = calculate_age(user.birth_year)
+                    print("age: ", age)
+                    if event.from_age and age < event.from_age:
                         raise serializers.ValidationError(
                             {
                                 "age": {
@@ -1317,7 +1345,7 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                    if event.to_age and volunteer.age > event.to_age:
+                    if event.to_age and age > event.to_age:
                         raise serializers.ValidationError(
                             {
                                 "age": {
@@ -1340,12 +1368,12 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                    if volunteer.gender != event.gender:
+                    if volunteer._gender != event.gender:
                         raise serializers.ValidationError(
                             {
                                 "gender": {
-                                    "en": "This event is only available for your gender.",
-                                    "ar": "هذا الحدث متاح فقط لجنسك.",
+                                    "en": "This event is only available for a specific gender, and your gender does not match the requirement.",
+                                    "ar": "هذا الحدث متاح فقط لجنس معين، وجنسك لا يتطابق مع المتطلب.",
                                 }
                             }
                         )
@@ -1452,6 +1480,7 @@ class EventFeedbackSerializer(serializers.ModelSerializer):
     user_liked = serializers.SerializerMethodField(
         read_only=True
     )  # Check if user liked the feedback
+    user_feedback = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = EventFeedback
@@ -1467,17 +1496,25 @@ class EventFeedbackSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "user_liked",  # Check if user liked the feedback
+            "user_feedback",  # Check if user has provided feedback for this event
         ]
         read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    def get_user_feedback(self, obj):
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return False
+        return EventFeedback.objects.filter(user=user, event=obj.event).exists()
 
     def get_total_likes(self, obj):
         # Calculate total likes for the feedback
         return obj.event_likes.filter(is_liked=True).count()
 
     def get_user_liked(self, obj):
-        # Check if the user liked the feedback
-        request = self.context["request"]
-        return obj.event_likes.filter(user=request.user, is_liked=True).exists()
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return False
+        return obj.event_likes.filter(user=user, is_liked=True).exists()
 
     def validate(self, data):
         return data

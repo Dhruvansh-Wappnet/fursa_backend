@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import random
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db.models import Sum
+from django.utils import timezone
 from django.utils.timezone import now
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
@@ -19,8 +21,10 @@ from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
 from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
+from apps.base.models import ExpiringToken
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationDocument
 from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.models import VolunteerProfile
@@ -87,6 +91,7 @@ class UserSerializer(serializers.ModelSerializer):
             "longitude",
             "nationality",
             "manual_id",
+            "is_banned",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -130,13 +135,20 @@ class UserSerializer(serializers.ModelSerializer):
                     if request
                     else instance.profile_pic.url
                 )
-        if instance.user_type != UserType.VOLUNTEERS:
-            ret.pop("is_verified", None)
+        # if instance.user_type != UserType.VOLUNTEERS:
+        #     ret.pop("is_verified", None)
         return ret
 
     def get_is_verified(self, obj):
         if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
             return obj.volunteer_profile.is_verified
+        elif obj.user_type == UserType.ORGANIZATIONS and hasattr(obj, "organizer_profile"):
+            return (
+                True
+                if obj.organizer_profile.organization_status
+                == OrganizationStatusChoices.APPROVED
+                else False
+            )
         return None
 
     def validate(self, attrs):
@@ -305,11 +317,13 @@ class BaseEmailSerializer(serializers.Serializer):
 class LoginSerializer(BaseEmailSerializer):
     password = serializers.CharField(required=True)
     is_opportunity = serializers.BooleanField(required=False)
+    rememberMe = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
         user: User = attrs.get("user")
         password = attrs.get("password")
+        remember_me = attrs.get("rememberMe", False)
         is_opportunity = attrs.get("is_opportunity", False)
         if user.is_social_login:
             raise ValidationError(
@@ -343,6 +357,7 @@ class LoginSerializer(BaseEmailSerializer):
                     }
                 }
             )
+        attrs["rememberMe"] = remember_me
         return attrs
 
 
@@ -525,8 +540,16 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     def verify_registraion_otp(self, user):
         user.is_active = True
         user.save()
+        # Delete old tokens from both tables if any
         Token.objects.filter(user=user).delete()
-        auth_token = Token.objects.create(user=user)
+        ExpiringToken.objects.filter(
+            token_ptr_id__in=Token.objects.filter(user=user).values("key")
+        ).delete()
+
+        # Create new token with expiration logic
+        expires_at = timezone.now() + timedelta(days=30)  # or 7, or config-driven
+        auth_token = ExpiringToken.objects.create(user=user, expires_at=expires_at)
+
         self.token = auth_token.key
 
 
@@ -657,6 +680,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     organization_id = serializers.IntegerField(write_only=True, required=False)
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
     is_verified = serializers.SerializerMethodField(read_only=True)
+    is_banned = serializers.BooleanField(read_only=True)
     nickname = serializers.CharField(required=False, allow_blank=True)
     gender = serializers.PrimaryKeyRelatedField(
         queryset=MasterChoice.objects.filter(choice_type__name="gender"),
@@ -711,6 +735,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "documents",
             "volunteer_is_verified",
             "is_verified",
+            "is_banned",
             "latitude",
             "longitude",
             "nationality",
@@ -777,6 +802,13 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     def get_is_verified(self, obj):
         if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
             return obj.volunteer_profile.is_verified
+        elif obj.user_type == UserType.ORGANIZATIONS and hasattr(obj, "organizer_profile"):
+            return (
+                True
+                if obj.organizer_profile.organization_status
+                == OrganizationStatusChoices.APPROVED
+                else False
+            )
         return None
 
     def get_is_new_user(self, obj):

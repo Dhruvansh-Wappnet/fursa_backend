@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from apps.base.constants import VerificationType as vt
 
@@ -94,3 +95,40 @@ class BannerImage(BaseModel):
 
     def __str__(self):
         return f"Banner Image {self.id}"
+
+
+class Config(BaseModel):
+    """
+    Model to store configuration settings.
+    """
+
+    TIME_UNIT_CHOICES = [
+        ("days", "Days"),
+        ("weeks", "Weeks"),
+        ("months", "Months"),
+        ("years", "Years"),
+    ]
+
+    number_of_opportunities = models.PositiveIntegerField(
+        default=5,
+        help_text="Minimum number of opportunities a volunteer must apply to in order to avoid getting banned.",
+    )
+
+    time_duration = models.PositiveIntegerField(
+        default=7,
+        help_text="Duration after which a banned volunteer is automatically unbanned.",
+    )
+
+    time_unit = models.CharField(
+        max_length=10,
+        choices=TIME_UNIT_CHOICES,
+        default="days",
+        help_text="Unit of time for the unban duration (e.g., days, weeks, months, years).",
+    )
+
+
+class ExpiringToken(Token):
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    def is_expired(self):
+        return self.expires_at and timezone.now() > self.expires_at

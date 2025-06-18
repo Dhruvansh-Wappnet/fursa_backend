@@ -111,6 +111,10 @@ class CustomUser(BaseModel, AbstractUser):
     nationality = models.CharField(choices=NationalityChoices.choices, null=True, blank=True)
     birth_year = models.IntegerField(blank=True, null=True)
 
+    is_banned = models.BooleanField(default=False)
+    banned_time = models.DateTimeField(blank=True, null=True)
+    manually_banned = models.BooleanField(default=True)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]
 

@@ -1,0 +1,9 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hello {{ user.first_name|default:"User" }},</p>
+<p>Your account has been unbanned. You can now access the platform again.</p>
+
+<p>We look forward to your continued participation.</p>
+<p>Best regards,<br>The Volunteer Team</p>
+{% endblock %}

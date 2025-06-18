@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.contrib.auth.models import Group
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 from django.utils.html import format_html
 from rest_framework.authtoken.models import TokenProxy
 
 from .models import BannerImage
 from .models import ChoiceType
+from .models import Config
 from .models import MasterChoice
 
 
@@ -80,3 +83,25 @@ try:
     admin.site.unregister(TokenProxy)
 except admin.sites.NotRegistered:
     pass
+
+
+@admin.register(Config)
+class ConfigAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        # Prevent adding more than one Config instance
+        return not Config.objects.exists()
+
+    def changelist_view(self, request, extra_context=None):
+        # Redirect to the change page if a Config instance exists
+        config = Config.objects.first()
+        if config:
+            return HttpResponseRedirect(reverse("admin:base_config_change", args=[config.id]))
+        return super().changelist_view(request, extra_context)
+
+    def delete_model(self, request, obj):
+        # Optionally prevent deletion
+        pass
+
+    def has_delete_permission(self, request, obj=None):
+        # Disallow deletion from admin
+        return False

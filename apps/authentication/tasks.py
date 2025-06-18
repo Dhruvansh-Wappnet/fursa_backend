@@ -1,13 +1,85 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
+import pytz
 from celery import shared_task
+from dateutil.relativedelta import relativedelta
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.core.mail import send_mail
+from django.template.loader import render_to_string
+from django.utils import timezone
+from django.utils.html import strip_tags
+
+from apps.authentication.models import CustomUser
+from apps.base.models import Config
+from apps.faq.tests import User
+from apps.notification.models import Notification
+from apps.notification.models import UserNotification
+from apps.opportunity.constants import AttendanceStatusChoices
+from apps.opportunity.constants import OpportunityStatusChoices
+from apps.opportunity.models import VolunteerOpportunityAttendance
+from apps.opportunity.models import VolunteerOpportunityRegistration
 
 logger = logging.getLogger(__name__)
+
+
+def create_notification_for_users(
+    title_en: str, title_ar: str, message_en: str, message_ar: str, user_ids: list
+) -> dict:
+    """
+    Creates a notification and assigns it to multiple users.
+
+    Args:
+        title_en (str): English title of the notification.
+        title_ar (str): Arabic title of the notification.
+        message_en (str): English message body of the notification.
+        message_ar (str): Arabic message body of the notification.
+        user_ids (list): List of user IDs to whom the notification should be assigned.
+
+    Returns:
+        dict: Success or error response with the total number of notifications created.
+    """
+    try:
+        if not user_ids:
+            return {"status": "error", "message": "User ID list cannot be empty."}
+
+        # Create the Notification
+        notification = Notification.objects.create(
+            title_en=title_en, title_ar=title_ar, message_en=message_en, message_ar=message_ar
+        )
+
+        # Fetch users based on IDs
+        users = User.objects.filter(id__in=user_ids, is_active=True)
+
+        if not users.exists():
+            return {"status": "error", "message": "No valid users found for the given IDs."}
+
+        # Create UserNotification records
+        user_notifications = [
+            UserNotification(user=user, notification=notification) for user in users
+        ]
+
+        # Bulk create for better performance
+        UserNotification.objects.bulk_create(user_notifications)
+
+        logger.info(f"Notification '{title_en}' assigned to {len(users)} users.")
+
+        return {
+            "status": "success",
+            "message": f"Notification '{title_en}' created successfully.",
+            "total_users_notified": len(users),
+        }
+
+    except Exception as e:
+        logger.error(f"Error creating notification: {str(e)}")
+        return {
+            "status": "error",
+            "message": "Failed to create notification.",
+            "error": str(e),
+        }
 
 
 @shared_task
@@ -74,4 +146,194 @@ def send_advanced_email_task(
         return result
     except Exception as e:
         logger.error(f"Failed to send advanced email to {recipient_list}: {str(e)}")
+        raise
+
+
+@shared_task
+def check_and_ban_non_attending_users():
+    """
+    Task to check users who registered for completed volunteer opportunities but did not attend.
+    Bans users with more than 1 such occurrence by setting is_banned=True.
+    Sends email using HTML templates and creates notification for both the banned user and all admins.
+    """
+    try:
+        # Get configuration or fallback
+        config = Config.objects.first()
+        min_required_opportunities = config.number_of_opportunities if config else 5
+        # Get all non-banned volunteer users
+        users = CustomUser.objects.filter(is_banned=False, user_type="volunteer")
+
+        for user in users:
+            # Count non-attended completed opportunities
+            non_attended_count = (
+                VolunteerOpportunityRegistration.objects.filter(
+                    user=user,
+                    is_deleted=False,
+                    opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
+                    opportunity__is_deleted=False,
+                )
+                .exclude(
+                    id__in=VolunteerOpportunityAttendance.objects.filter(
+                        registration__user=user,
+                        attendance_status=AttendanceStatusChoices.COMPLETED,
+                        is_deleted=False,
+                    ).values("registration_id")
+                )
+                .count()
+            )
+
+            if non_attended_count >= min_required_opportunities:
+                # Ban the user
+                user.is_banned = True
+                user.manually_banned = False
+                user.banned_time = timezone.now().astimezone(pytz.timezone("Asia/Dubai"))
+                user.save()
+                logger.info(
+                    f"User {user.email} banned for missing {non_attended_count} opportunities."
+                )
+
+                # Prepare context for user email template
+                user_context = {
+                    "user": user,
+                    "non_attended_count": non_attended_count,
+                }
+
+                # Render user HTML email template
+                user_subject = "Account Temporarily Banned Due to Non-Attendance"
+                user_html_message = render_to_string(
+                    "community/user_ban_notification.html", user_context
+                )
+                user_plain_message = strip_tags(user_html_message)  # Fallback plain text
+
+                # Send email to the banned user
+                send_email_task.delay(
+                    subject=user_subject,
+                    plain_message=user_plain_message,
+                    recipient_list=[user.email],
+                    html_message=user_html_message,
+                )
+
+                # Create notification for the banned user
+                create_notification_for_users(
+                    title_en="Account Temporarily Banned",
+                    title_ar="تم تعليق الحساب مؤقتًا",
+                    message_en=f"Your account has been temporarily banned due to missing {non_attended_count} volunteer opportunities. The ban will automatically lift after 1 month.",
+                    message_ar=f"تم تعليق حسابك مؤقتًا بسبب تفويت {non_attended_count} فرص تطوعية. سيتم رفع الحظر تلقائيًا بعد شهر واحد.",
+                    user_ids=[user.id],
+                )
+
+                # Get all admin users
+                admins = CustomUser.objects.filter(user_type="admin", is_active=True)
+                admin_ids = [admin.id for admin in admins]
+
+                # Prepare context for admin email template
+                admin_context = {
+                    "banned_user": user,
+                    "non_attended_count": non_attended_count,
+                    "banned_user_full_name": user.get_full_name() or user.email,
+                }
+
+                # Render admin HTML email template
+                admin_subject = f"User {user.email} Temporarily Banned"
+                admin_html_message = render_to_string(
+                    "community/admin_ban_notification.html", admin_context
+                )
+                admin_plain_message = strip_tags(admin_html_message)  # Fallback plain text
+
+                # Send email to all admins
+                admin_emails = [admin.email for admin in admins]
+                if admin_emails:
+                    send_email_task.delay(
+                        subject=admin_subject,
+                        plain_message=admin_plain_message,
+                        recipient_list=admin_emails,
+                        html_message=admin_html_message,
+                    )
+
+                # Create notification for admins
+                if admin_ids:
+                    create_notification_for_users(
+                        title_en=f"User {user.email} Temporarily Banned",
+                        title_ar=f"تم تعليق المستخدم {user.email} مؤقتًا",
+                        message_en=f"The user {user.get_full_name() or user.email} has been temporarily banned for missing {non_attended_count} volunteer opportunities. The ban will automatically lift after 1 month.",
+                        message_ar=f"تم تعليق المستخدم {user.get_full_name() or user.email} مؤقتًا بسبب تفويت {non_attended_count} فرص تطوعية. سيتم رفع الحظر تلقائيًا بعد شهر واحد.",
+                        user_ids=admin_ids,
+                    )
+
+    except Exception as e:
+        logger.error(f"Error in check_and_ban_non_attending_users task: {str(e)}")
+        raise
+
+
+@shared_task
+def unban_users_after_one_month():
+    """
+    Task to unban users who were banned automatically after a configurable duration.
+    Sends email and notification to unbanned users.
+    """
+    try:
+        # Current time in Dubai timezone
+        current_time = timezone.now().astimezone(pytz.timezone("Asia/Dubai"))
+
+        # Fetch config or fallback values
+        config = Config.objects.first()
+        duration = config.time_duration if config else 1
+        unit = config.time_unit if config else "months"
+
+        # Compute dynamic threshold
+        if unit == "days":
+            threshold_time = current_time - timedelta(days=duration)
+        elif unit == "weeks":
+            threshold_time = current_time - timedelta(weeks=duration)
+        elif unit == "months":
+            threshold_time = current_time - relativedelta(months=duration)
+        elif unit == "years":
+            threshold_time = current_time - relativedelta(years=duration)
+        else:
+            # Default fallback: 1 month
+            threshold_time = current_time - relativedelta(months=1)
+
+        # Filter users eligible for automatic unbanning
+        users_to_unban = CustomUser.objects.filter(
+            is_banned=True,
+            manually_banned=False,
+            banned_time__lte=threshold_time,
+        )
+
+        for user in users_to_unban:
+            user.is_banned = False
+            user.manually_banned = True  # Mark that they were banned automatically
+            user.save()
+            logger.info(
+                f"User {user.email} automatically unbanned after {duration} {unit}. Banned time: {user.banned_time}"
+            )
+
+            # Prepare context for user email template
+            user_context = {"user": user}
+
+            # Render and send email
+            subject = "Account Unbanned"
+            html_msg = render_to_string("community/user_unban_email.html", user_context)
+            plain_msg = strip_tags(html_msg)
+
+            send_email_task.delay(
+                subject=subject,
+                plain_message=plain_msg,
+                recipient_list=[user.email],
+                html_message=html_msg,
+            )
+
+            # Create notification
+            create_notification_for_users(
+                title_en="Account Unbanned",
+                title_ar="تم رفع الحظر عن الحساب",
+                message_en="Your account has been unbanned. You can now access the platform again.",
+                message_ar="تم رفع الحظر عن حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى.",
+                user_ids=[user.id],
+            )
+
+        logger.info(f"Processed {users_to_unban.count()} users for automatic unbanning.")
+
+    except Exception as e:
+        logger.error(f"Error in unban_users_after_one_month task: {str(e)}")
         raise

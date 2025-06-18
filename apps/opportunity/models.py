@@ -188,6 +188,9 @@ class LearnServeOpportunity(Opportunity):
         related_name="learnserve_opportunity_interests",
         limit_choices_to={"choice_type__name": "learnserve_opportunity_interest"},
     )
+    license_image = models.ImageField(
+        upload_to=get_opportunity_license_path, null=True, blank=True
+    )
 
     class Meta:
         verbose_name = "LearnServe Opportunity"

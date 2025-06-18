@@ -74,6 +74,48 @@ def filter_forbidden_words(text, language):
     return result_text
 
 
+def detect_forbidden_words(title_en, title_ar, idea_text_en, idea_text_ar):
+    """Detect forbidden words in both English and Arabic titles and idea texts."""
+    forbidden_words = get_forbidden_words()
+    detected_words = []
+
+    # Check forbidden words in English title and idea text
+    if title_en:
+        for word in forbidden_words:
+            if word["word_en"] and re.search(
+                r"\b" + re.escape(word["word_en"]) + r"\b", title_en, flags=re.IGNORECASE
+            ):
+                detected_words.append(word["word_en"])
+    if idea_text_en:
+        for word in forbidden_words:
+            if word["word_en"] and re.search(
+                r"\b" + re.escape(word["word_en"]) + r"\b", idea_text_en, flags=re.IGNORECASE
+            ):
+                detected_words.append(word["word_en"])
+
+    # Check forbidden words in Arabic title and idea text
+    if title_ar:
+        normalized_title_ar = normalize_arabic_text(title_ar)
+        for word in forbidden_words:
+            if word["word_ar_normalized"] and re.search(
+                r"\b" + re.escape(word["word_ar_normalized"]) + r"\b",
+                normalized_title_ar,
+                flags=re.IGNORECASE,
+            ):
+                detected_words.append(word["word_ar"])
+    if idea_text_ar:
+        normalized_idea_text_ar = normalize_arabic_text(idea_text_ar)
+        for word in forbidden_words:
+            if word["word_ar_normalized"] and re.search(
+                r"\b" + re.escape(word["word_ar_normalized"]) + r"\b",
+                normalized_idea_text_ar,
+                flags=re.IGNORECASE,
+            ):
+                detected_words.append(word["word_ar"])
+
+    return detected_words
+
+
 def translate_data(data, source_lang=None):
     if source_lang is None:
         source_lang = data.get("primary_language", LanguageChoices.ENGLISH)
@@ -150,6 +192,7 @@ class ReplySerializer(serializers.ModelSerializer):
     is_liked = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
     is_creator = serializers.SerializerMethodField()
+    parent_is_deleted = serializers.SerializerMethodField()
 
     class Meta:
         model = Reply
@@ -168,10 +211,19 @@ class ReplySerializer(serializers.ModelSerializer):
             "likes_count",
             "is_liked",
             "is_creator",
+            "is_displayed",  # Include the new field
+            "parent_is_deleted",  # Include the new field
             "created_at",
             "updated_at",
+            "is_deleted",
         ]
-        read_only_fields = ["user", "created_at", "updated_at", "mentioned_users"]
+        read_only_fields = [
+            "user",
+            "created_at",
+            "updated_at",
+            "mentioned_users",
+            "is_displayed",
+        ]
 
     def get_is_creator(self, obj):
         user = self.context["request"].user
@@ -193,7 +245,25 @@ class ReplySerializer(serializers.ModelSerializer):
             return like.is_liked if like else False
         return None
 
+    def get_parent_is_deleted(self, obj):
+        if obj.parent:
+            return obj.parent.is_deleted
+        return None
+
     def validate(self, data):
+        request = self.context.get("request")
+        user = request.user
+
+        if user.is_banned:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                        "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                    }
+                }
+            )
+
         if not data.get("text_en") and not data.get("text_ar") and not data.get("images"):
             raise serializers.ValidationError(
                 {
@@ -300,10 +370,17 @@ class PostSerializer(serializers.ModelSerializer):
             "is_liked",
             "replies_count",
             "is_creator",
+            "is_displayed",  # Include the new field
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["user", "created_at", "updated_at", "mentioned_users"]
+        read_only_fields = [
+            "user",
+            "created_at",
+            "updated_at",
+            "mentioned_users",
+            "is_displayed",
+        ]
 
     def get_is_creator(self, obj):
         user = self.context["request"].user
@@ -325,6 +402,19 @@ class PostSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, data):
+        request = self.context.get("request")
+        user = request.user
+
+        if user.is_banned:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                        "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                    }
+                }
+            )
+
         if not data.get("title_en") and not data.get("title_ar"):
             raise serializers.ValidationError(
                 {

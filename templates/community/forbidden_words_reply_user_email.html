@@ -1,0 +1,16 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p style="text-align: center; font-size: 18px; font-weight: bold; color: #333;">Hello {{ user.first_name|default:"User" }},</p>
+<p style="text-align: center; font-size: 16px; color: #555;">The following forbidden words were detected in your reply:</p>
+<div style="display: flex; justify-content: center; align-items: center; flex-direction: column; margin: 20px 0;">
+    <ul style="list-style: none; padding: 0; margin: 0; text-align: center; width: 100%; max-width: 400px;">
+        {% for word in detected_words %}
+        <li style="padding: 5px; border-bottom: 0px solid #ddd; font-size: 16px; color: #333;">{{ word }}</li>
+        {% endfor %}
+    </ul>
+</div>
+<p style="text-align: center; font-size: 16px; color: #555;">As a result, your reply will not be displayed on the platform.</p>
+<p style="text-align: center; font-size: 16px; color: #555;">If you have any questions, please contact support.</p>
+<p style="text-align: center; font-size: 16px; color: #555;">Best regards,<br><strong>The Volunteer Team</strong></p>
+{% endblock %}

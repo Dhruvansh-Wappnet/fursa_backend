@@ -391,6 +391,17 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
             volunteer_profile = getattr(user, "volunteer_profile", None)
+
+            if user.is_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                            "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                        }
+                    }
+                )
+
             if not volunteer_profile or not volunteer_profile.is_verified:
                 raise ValidationError(
                     {
@@ -1251,6 +1262,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         required=False,
         default=[],
     )
+    opportunity_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
     class Meta:
         model = LearnServeOpportunity
@@ -1303,6 +1315,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "is_kuwaitis",
             "timeslots",
             "timeslots_display",
+            "license_image",
+            "opportunity_id",
         ]
         read_only_fields = [
             "id",
@@ -1314,6 +1328,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "location_en",
             "location_ar",
+            "opportunity_id",
         ]
 
     def get_interest_display(self, obj):
@@ -1465,6 +1480,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
             try:
+                if user.is_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                                "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
                 volunteer_profile = user.volunteer_profile
                 if not volunteer_profile.is_verified:
                     raise serializers.ValidationError(
@@ -1581,6 +1606,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             self.validate_user_type(user)
             validated_data["created_by"] = user
+
+            opportunity_id = validated_data.pop("opportunity_id", None)
+
+            if opportunity_id:
+                opportunity_license = LearnServeOpportunity.objects.get(
+                    id=opportunity_id
+                ).license_image
+                if opportunity_license:
+                    validated_data.pop("license_image", None)
+                    validated_data["license_image"] = opportunity_license
 
             opportunity = LearnServeOpportunity.objects.create(**validated_data)
 
@@ -1779,8 +1814,8 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             new_learning_type = validated_data.get("learning_type", None)
 
             if (
-                instance.learning_type
-                and instance.learning_type.value_en.lower() == "consultations"
+                instance._learning_type
+                and instance._learning_type.value_en.lower() == "consultations"
                 and new_learning_type
                 and new_learning_type.value_en.lower() != "consultations"
             ):
@@ -1907,6 +1942,15 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 validated_data = translate_opportunity_data(
                     validated_data, source_lang=instance.primary_language
                 )
+
+            # Handle license_image_removed flag
+            license_image_removed = request.POST.get("license_image_removed") == "true"
+            if license_image_removed:
+                # Explicitly set license_image to None when the flag is true
+                instance.license_image = None
+                # Remove from validated_data if it exists to prevent overwriting with None
+                if "license_image" in validated_data:
+                    del validated_data["license_image"]
 
             # Update instance fields
             for attr, value in validated_data.items():
@@ -2519,6 +2563,16 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             opportunity = data.get("opportunity")
 
             if request.method == "POST":
+                if user.is_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                                "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
                 # 1. Check if user is a volunteer
                 if user.user_type != "volunteer":
                     raise ValidationError(
@@ -3101,6 +3155,17 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             time_slot = None
 
             # 1. Check if user is a volunteer
+
+            if user.is_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
+                            "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                        }
+                    }
+                )
+
             if user.user_type != UserType.VOLUNTEERS:
                 raise serializers.ValidationError(
                     {
