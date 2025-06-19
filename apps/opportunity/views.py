@@ -3301,7 +3301,7 @@ class VolunteerAttendanceView(APIView):
     def post(self, request):
         opportunity_id = request.data.get("opportunity_id")
         volunteer_uuid = request.data.get("volunteer_uuid")
-        attendance_type = request.data.get("attendance_type")  # Optional
+        attendance_type = request.data.get("attendance_type")
 
         # Validate required parameters
         missing_params = []

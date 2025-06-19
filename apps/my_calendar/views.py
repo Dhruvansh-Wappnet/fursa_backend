@@ -12,7 +12,6 @@ from rest_framework.views import APIView
 from .models import MyCalendar
 from .serializers import CalendarItemBaseSerializer
 from .serializers import SimpleItemSerializer
-from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.event.models import Event
 from apps.opportunity.models import LearnServeOpportunity
@@ -26,13 +25,6 @@ class UserCalendarItemsView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
-    pagination_class = CustomPagination
-
-    def get_paginator(self):
-        """
-        Return an instance of the pagination class.
-        """
-        return self.pagination_class()
 
     def get_date_filter_by_range(self, time_range, specified_date=None):
         """
@@ -97,7 +89,6 @@ class UserCalendarItemsView(APIView):
 
         Query parameters:
         - item_type: Optional filter by 'volunteer_opportunity', 'learn_serve_opportunity', or 'event'
-        - paginate: Boolean (default True)
         - is_saved: Boolean (default True) - only applicable for saved items
         - title: Search by title (will search both title_en and title_ar)
         - time_range: 'day', 'week', 'month', 'year'
@@ -108,7 +99,6 @@ class UserCalendarItemsView(APIView):
         user = request.user
         item_type = request.query_params.get("item_type")  # Filter by item type
         is_saved = request.query_params.get("is_saved", "true").lower() == "true"
-        paginate = request.query_params.get("paginate", "true").lower() == "true"
         title = request.query_params.get("search")  # Search in both title_en and title_ar
         time_range = request.query_params.get("time_range")  # 'day', 'week', 'month', 'year'
         date = request.query_params.get("date")
@@ -169,16 +159,7 @@ class UserCalendarItemsView(APIView):
         created_items = self._get_created_items(user, item_type, title, start_date, end_date)
         items_list.extend(created_items)
 
-        # Apply pagination if requested
-        if paginate:
-            paginator = self.get_paginator()
-            page = paginator.paginate_queryset(items_list, request, view=self)
-
-            if page is not None:
-                serializer = SimpleItemSerializer(page, many=True)
-                return paginator.get_paginated_response(serializer.data)
-
-        # If not paginating, serialize all items
+        # Serialize all items
         serializer = SimpleItemSerializer(items_list, many=True)
         return CustomResponse(
             data=serializer.data,
