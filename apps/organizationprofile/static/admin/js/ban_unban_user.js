@@ -61,9 +61,10 @@ document.addEventListener("DOMContentLoaded", function () {
             // Show the modal for banning the user
             showModal(
                 "Ban User",
-                "Please provide a reason for banning this user:",
-                `<textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
-                 <div style="margin-top: 10px; text-align: right;">
+                `Please provide a reason for banning this user:<br>
+                 <textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
+                 <div id="ban-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
+                `<div style="margin-top: 10px; text-align: right;">
                      <button id="modal-cancel">Cancel</button>
                      <button id="modal-save" style="margin-right: 10px;">Save</button>
                  </div>`
@@ -71,10 +72,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
             document.getElementById("modal-save").addEventListener("click", function () {
                 const reason = document.getElementById("modal-ban-reason").value.trim();
+                const errorMessage = document.getElementById("ban-error-message");
+
                 if (reason === "") {
-                    alert("Ban reason is required.");
+                    errorMessage.textContent = "Please provide a ban reason.";
                     return;
                 }
+
+                errorMessage.textContent = ""; // Clear error message
+
                 fetch(banUrl, {
                     method: "POST",
                     headers: {
@@ -96,7 +102,6 @@ document.addEventListener("DOMContentLoaded", function () {
                     .catch(error => {
                         console.error("Error banning user:", error);
                         hideModal();
-                        alert("An error occurred while banning the user.");
                     });
             });
 

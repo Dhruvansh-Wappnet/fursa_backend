@@ -88,9 +88,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 // Show the modal for rejection reason
                 showModal(
                     "Reject Event",
-                    "Please provide a reason for rejection:",
-                    `<textarea id="modal-rejection-reason" rows="4" style="width: 100%;"></textarea>
-                     <div style="margin-top: 10px; text-align: right;">
+                    `Please provide a reason for rejection:<br>
+                     <textarea id="modal-rejection-reason" rows="4" style="width: 100%;"></textarea>
+                     <div id="rejection-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
+                    `<div style="margin-top: 10px; text-align: right;">
                          <button id="modal-cancel">Cancel</button>
                          <button id="modal-save" style="margin-right: 10px;">Save</button>
                      </div>`
@@ -98,10 +99,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 document.getElementById("modal-save").addEventListener("click", function () {
                     const reason = document.getElementById("modal-rejection-reason").value.trim();
+                    const errorMessage = document.getElementById("rejection-error-message");
+
                     if (reason === "") {
-                        alert("Rejection reason is required.");
+                        errorMessage.textContent = "Please provide a rejection reason.";
                         return;
                     }
+
+                    errorMessage.textContent = ""; // Clear error message
+
                     fetch(rejectUrl, {
                         method: "POST",
                         headers: {
