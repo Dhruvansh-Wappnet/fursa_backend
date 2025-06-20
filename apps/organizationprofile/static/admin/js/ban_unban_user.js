@@ -49,21 +49,19 @@ document.addEventListener("DOMContentLoaded", function () {
         modalContainer.style.display = "none";
     }
 
-    // Prevent default form submission or button behavior
+    // Event delegation for ban/unban buttons only
     document.body.addEventListener("click", function (event) {
-        if (event.target.tagName === "BUTTON" || event.target.tagName === "A") {
-            event.preventDefault();
-        }
-
         if (event.target.classList.contains("ban-user")) {
+            event.preventDefault(); // ✅ Only block default for ban button
+
             const banUrl = event.target.dataset.banUrl;
 
-            // Show the modal for banning the user
             showModal(
                 "Ban User",
-                "Please provide a reason for banning this user:",
-                `<textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
-                 <div style="margin-top: 10px; text-align: right;">
+                `Please provide a reason for banning this user:<br>
+                 <textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
+                 <div id="ban-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
+                `<div style="margin-top: 10px; text-align: right;">
                      <button id="modal-cancel">Cancel</button>
                      <button id="modal-save" style="margin-right: 10px;">Save</button>
                  </div>`
@@ -71,10 +69,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
             document.getElementById("modal-save").addEventListener("click", function () {
                 const reason = document.getElementById("modal-ban-reason").value.trim();
+                const errorMessage = document.getElementById("ban-error-message");
+
                 if (reason === "") {
-                    alert("Ban reason is required.");
+                    errorMessage.textContent = "Please provide a ban reason.";
                     return;
                 }
+
+                errorMessage.textContent = ""; // Clear error message
+
                 fetch(banUrl, {
                     method: "POST",
                     headers: {
@@ -84,31 +87,27 @@ document.addEventListener("DOMContentLoaded", function () {
                     body: "reason=" + encodeURIComponent(reason),
                 })
                     .then(response => {
-                        if (!response.ok) {
-                            throw new Error("Failed to ban user.");
-                        }
+                        if (!response.ok) throw new Error("Failed to ban user.");
                         return response.json();
                     })
-                    .then(data => {
+                    .then(() => {
                         hideModal();
-                        location.reload(); // Reload the page after banning
+                        location.reload();
                     })
                     .catch(error => {
                         console.error("Error banning user:", error);
                         hideModal();
-                        alert("An error occurred while banning the user.");
                     });
             });
 
-            document.getElementById("modal-cancel").addEventListener("click", function () {
-                hideModal();
-            });
+            document.getElementById("modal-cancel").addEventListener("click", hideModal);
         }
 
         if (event.target.classList.contains("unban-user")) {
+            event.preventDefault(); // ✅ Only block default for unban button
+
             const unbanUrl = event.target.dataset.unbanUrl;
 
-            // Show the modal for unbanning the user
             showModal(
                 "Unban User",
                 "Are you sure you want to unban this user?",
@@ -125,14 +124,12 @@ document.addEventListener("DOMContentLoaded", function () {
                     },
                 })
                     .then(response => {
-                        if (!response.ok) {
-                            throw new Error("Failed to unban user.");
-                        }
+                        if (!response.ok) throw new Error("Failed to unban user.");
                         return response.json();
                     })
-                    .then(data => {
+                    .then(() => {
                         hideModal();
-                        location.reload(); // Reload the page after unbanning
+                        location.reload();
                     })
                     .catch(error => {
                         console.error("Error unbanning user:", error);
@@ -141,9 +138,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     });
             });
 
-            document.getElementById("modal-cancel").addEventListener("click", function () {
-                hideModal();
-            });
+            document.getElementById("modal-cancel").addEventListener("click", hideModal);
         }
     });
 });

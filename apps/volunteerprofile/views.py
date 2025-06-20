@@ -218,7 +218,9 @@ class AvailableVolunteersListView(generics.ListAPIView):
         try:
             # Get base queryset of verified volunteer profiles
             queryset = VolunteerProfile.objects.filter(
-                is_verified=True, is_deleted=False
+                is_verified=True,
+                is_deleted=False,
+                user__is_banned=False,
             ).select_related("user")
 
             # Handle volunteer opportunities
@@ -654,7 +656,11 @@ class TopVolunteersView(generics.ListAPIView):
             {
                 "organization_id": o.user.id,
                 "organization_name": o.company_name or o.user.get_full_name() or o.user.email,
-                "sponsored_count": int(s.sponsored or 0),
+                "sponsored_count": int(
+                    (s.sponsored or 0)
+                    + (s.vol_opportunity_organized or 0)
+                    + (s.learn_opportunity_organized or 0)
+                ),
                 "user": o.user,  # Include user object for profile_pic
             }
             for o in org_profiles

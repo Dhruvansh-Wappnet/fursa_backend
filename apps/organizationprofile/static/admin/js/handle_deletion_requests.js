@@ -31,8 +31,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
     modalContainer.innerHTML = `
         <div id="deletion-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 4px 8px rgba(0,0,0,0.2);">
-            <h3 id="deletion-modal-title" style="margin-top: 0; color: #333; font-size: 18px; border-bottom: 1px solid #eee; padding-bottom: 10px;"></h3>
-            <div id="deletion-modal-body" style="margin: 15px 0; font-size: 14px; color: #444;"></div>
+            <h3 id="deletion-modal-title" style="margin-top: 0; font-size: 18px; border-bottom: 1px solid #eee; padding-bottom: 10px;"></h3>
+            <div id="deletion-modal-body" style="margin: 15px 0; font-size: 14px;"></div>
             <div id="deletion-modal-buttons" style="text-align: right; margin-top: 20px;"></div>
         </div>
     `;
@@ -58,8 +58,8 @@ document.addEventListener("DOMContentLoaded", function () {
             showModal(
                 "Deletion Request Review",
                 "Do you want to approve or reject this deletion request?",
-                `<button id="modal-reject-deletion" style="background-color: #ba2121; color: #fff; border: none; border-radius: 4px; padding: 8px 15px; font-size: 13px; font-weight: bold; cursor: pointer; margin-left: 10px;">Reject</button>
-                 <button id="modal-approve-deletion" style="background-color: #417690; color: #fff; border: none; border-radius: 4px; padding: 8px 15px; font-size: 13px; font-weight: bold; cursor: pointer;">Approve</button>`
+                `<button id="modal-reject-deletion">Reject</button>
+                 <button id="modal-approve-deletion" style="margin-right: 10px;">Approve</button>`
             );
 
             document.getElementById("modal-approve-deletion").addEventListener("click", function () {
@@ -88,27 +88,33 @@ document.addEventListener("DOMContentLoaded", function () {
                 // Show the modal for rejection reason
                 showModal(
                     "Reject Deletion Request",
-                    "Please provide a reason for rejecting this deletion request:",
-                    `<textarea id="modal-deletion-rejection-reason" rows="4" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; margin-bottom: 10px;"></textarea>
-                     <div style="margin-top: 15px; text-align: right;">
-                         <button id="modal-deletion-cancel" style="background-color: #f8f8f8; color: #333; border: 1px solid #ddd; border-radius: 4px; padding: 8px 15px; font-size: 13px; font-weight: bold; cursor: pointer; margin-left: 10px;">Cancel</button>
-                         <button id="modal-deletion-save" style="background-color: #417690; color: #fff; border: none; border-radius: 4px; padding: 8px 15px; font-size: 13px; font-weight: bold; cursor: pointer;">Save</button>
+                    `Please provide a reason for rejecting this deletion request:<br>
+                     <textarea id="modal-deletion-rejection-reason" rows="4" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; margin-bottom: 10px;"></textarea>
+                     <div id="deletion-rejection-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
+                    `<div style="margin-top: 15px; text-align: right;">
+                         <button id="modal-deletion-cancel">Cancel</button>
+                         <button id="modal-deletion-save" style="margin-right: 10px;">Save</button>
                      </div>`
                 );
 
                 document.getElementById("modal-deletion-save").addEventListener("click", function () {
                     const reason = document.getElementById("modal-deletion-rejection-reason").value.trim();
+                    const errorMessage = document.getElementById("deletion-rejection-error-message");
+
                     if (reason === "") {
-                        alert("Rejection reason is required.");
+                        errorMessage.textContent = "Please provide a rejection reason.";
                         return;
                     }
+
+                    errorMessage.textContent = ""; // Clear error message
+
                     fetch(rejectUrl, {
                         method: "POST",
                         headers: {
-                            "Content-Type": "application/x-www-form-urlencoded", // Use form-urlencoded
+                            "Content-Type": "application/x-www-form-urlencoded",
                             "X-CSRFToken": getCookie("csrftoken"),
                         },
-                        body: "reason=" + encodeURIComponent(reason), // Pass rejection reason as form data
+                        body: "reason=" + encodeURIComponent(reason),
                     })
                         .then(response => {
                             if (!response.ok) {
