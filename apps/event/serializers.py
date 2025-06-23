@@ -24,11 +24,12 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
-from apps.opportunity.serializers import calculate_age
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
+
+# from apps.opportunity.serializers import calculate_age
 
 
 def translate_event_data(data, source_lang="en"):
@@ -1322,38 +1323,37 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                     )
 
                 # 8. Check age restrictions
-                if event.from_age or event.to_age:
-                    volunteer = user.volunteer_profile
-                    if not volunteer:
-                        raise serializers.ValidationError(
-                            {
-                                "age": {
-                                    "en": "You must have a volunteer profile to register for this event.",
-                                    "ar": "يجب أن يكون لديك ملف متطوع للتسجيل في هذا الحدث.",
-                                }
-                            }
-                        )
-                    age = calculate_age(user.birth_year)
-                    print("age: ", age)
-                    if event.from_age and age < event.from_age:
-                        raise serializers.ValidationError(
-                            {
-                                "age": {
-                                    "en": f"You must be at least {event.from_age} years old to register for this event.",
-                                    "ar": f"يجب أن يكون عمرك {event.from_age} سنة على الأقل للتسجيل في هذا الحدث.",
-                                }
-                            }
-                        )
+                # if event.from_age or event.to_age:
+                #     volunteer = user.volunteer_profile
+                #     if not volunteer:
+                #         raise serializers.ValidationError(
+                #             {
+                #                 "age": {
+                #                     "en": "You must have a volunteer profile to register for this event.",
+                #                     "ar": "يجب أن يكون لديك ملف متطوع للتسجيل في هذا الحدث.",
+                #                 }
+                #             }
+                #         )
+                #     age = calculate_age(user.birth_year)
+                #     if event.from_age and age < event.from_age:
+                #         raise serializers.ValidationError(
+                #             {
+                #                 "age": {
+                #                     "en": f"You must be at least {event.from_age} years old to register for this event.",
+                #                     "ar": f"يجب أن يكون عمرك {event.from_age} سنة على الأقل للتسجيل في هذا الحدث.",
+                #                 }
+                #             }
+                #         )
 
-                    if event.to_age and age > event.to_age:
-                        raise serializers.ValidationError(
-                            {
-                                "age": {
-                                    "en": f"You must be at most {event.to_age} years old to register for this event.",
-                                    "ar": f"يجب أن يكون عمرك {event.to_age} سنة على الأكثر للتسجيل في هذا الحدث.",
-                                }
-                            }
-                        )
+                #     if event.to_age and age > event.to_age:
+                #         raise serializers.ValidationError(
+                #             {
+                #                 "age": {
+                #                     "en": f"You must be at most {event.to_age} years old to register for this event.",
+                #                     "ar": f"يجب أن يكون عمرك {event.to_age} سنة على الأكثر للتسجيل في هذا الحدث.",
+                #                 }
+                #             }
+                #         )
 
                 # 9. Check gender restrictions
                 if event.gender:

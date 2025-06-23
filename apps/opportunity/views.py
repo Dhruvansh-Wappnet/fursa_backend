@@ -1239,15 +1239,19 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             required_age_from = opportunity.from_age
             required_age_to = opportunity.to_age
 
+            # Default from_age to 7 if not specified
             if required_age_from is None:
-                raise ValidationError(
-                    {
-                        "opportunity": {
-                            "en": "Minimum required age for this opportunity is not specified.",
-                            "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
-                        }
-                    }
-                )
+                required_age_from = 7
+
+            # if required_age_from is None:
+            #     raise ValidationError(
+            #         {
+            #             "opportunity": {
+            #                 "en": "Minimum required age for this opportunity is not specified.",
+            #                 "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
+            #             }
+            #         }
+            #     )
 
             if required_age_to is None:
                 # If to_age is not specified, check if user_age is above or equal to from_age
@@ -1255,20 +1259,20 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     raise ValidationError(
                         {
                             "age": {
-                                "en": f"User age ({user_age}) is below the minimum required age ({required_age_from}) for this opportunity.",
-                                "ar": f"عمر المستخدم ({user_age}) أقل من الحد الأدنى للعمر المطلوب ({required_age_from}) لهذه الفرصة.",
+                                "en": "Sorry, you cannot register. This opportunity is restricted to a different age group.",
+                                "ar": "عذرًا، لا يمكنك التسجيل. هذه الفرصة مخصصة لفئة عمرية مختلفة.",
                             }
                         }
                     )
             else:
                 # If to_age is specified, check if user_age is within the range
                 if user_age < required_age_from or user_age > required_age_to:
-                    required_age = f"{required_age_from} - {required_age_to}"
+                    # required_age = f"{required_age_from} - {required_age_to}"
                     raise ValidationError(
                         {
                             "age": {
-                                "en": f"User age ({user_age}) does not meet the required age range ({required_age}) for this opportunity.",
-                                "ar": f"عمر المستخدم ({user_age}) لا يتوافق مع النطاق العمري المطلوب ({required_age}) لهذه الفرصة.",
+                                "en": "Sorry, you cannot register. This opportunity is restricted to a different age group.",
+                                "ar": "عذرًا، لا يمكنك التسجيل. هذه الفرصة مخصصة لفئة عمرية مختلفة.",
                             }
                         }
                     )
@@ -3303,6 +3307,12 @@ class VolunteerAttendanceView(APIView):
         volunteer_uuid = request.data.get("volunteer_uuid")
         attendance_type = request.data.get("attendance_type")
 
+        # return CustomResponse(
+        #     message_en="Success",
+        #     message_ar="نجاح",
+        #     status_code=status.HTTP_200_OK,
+        #     )
+
         # Validate required parameters
         missing_params = []
         if not opportunity_id:
@@ -3358,18 +3368,18 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        # # Validate registration
+        # Validate registration
         # try:
         #     registration = VolunteerOpportunityRegistration.objects.get(
         #         opportunity=opportunity, user=volunteer.user, is_deleted=False
         #     )
 
-        #     # if registration.status != OrganizationStatusChoices.APPROVED:
-        #     #     return CustomResponse(
-        #     #         message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
-        #     #         message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
-        #     #         status_code=status.HTTP_400_BAD_REQUEST,
-        #     #     )
+        # if registration.status != OrganizationStatusChoices.APPROVED:
+        #     return CustomResponse(
+        #         message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
+        #         message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
+        #         status_code=status.HTTP_400_BAD_REQUEST,
+        #     )
 
         # except VolunteerOpportunityRegistration.DoesNotExist:
         #     return CustomResponse(
