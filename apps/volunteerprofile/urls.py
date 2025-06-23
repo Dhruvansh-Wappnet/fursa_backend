@@ -6,6 +6,7 @@ from .views import AvailableVolunteersListView
 from .views import QRCodeDownloadView
 from .views import TopVolunteersView
 from .views import UserCertificateView
+from .views import VolunteerDetailView
 from .views import VolunteerProfileView
 from .views import VolunteerQRCodeView
 from .views import VolunteerStatisticsListView
@@ -26,4 +27,5 @@ urlpatterns = [
     ),
     path("user-certificates/", UserCertificateView.as_view(), name="user-certificates"),
     path("download-qr-code/", QRCodeDownloadView.as_view(), name="download-qr-code"),
+    path("volunteer-detail/", VolunteerDetailView.as_view(), name="volunteer-detail"),
 ]

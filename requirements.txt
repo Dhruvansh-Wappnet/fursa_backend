@@ -25,3 +25,4 @@ selenium==4.33.0
 setuptools
 numpy
 python-dateutil==2.8.2
+weasyprint==60.2
