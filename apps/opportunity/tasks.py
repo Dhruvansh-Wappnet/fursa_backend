@@ -723,8 +723,8 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     context = {
                         "name": registration.user.get_full_name(),
                         "course": opportunity.title_en,
-                        "start_date": opportunity.start_date.strftime("%Y-%m-%d"),
-                        "end_date": opportunity.end_date.strftime("%Y-%m-%d"),
+                        "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
+                        "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
                         "instructor": opportunity.created_by.get_full_name(),
                         "instructor_title": getattr(
                             opportunity.created_by, "title", "Instructor"

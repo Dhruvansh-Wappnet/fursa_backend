@@ -33,6 +33,8 @@ from apps.volunteerprofile.serializers import TopVolunteerTeamSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileSerializer
 from apps.volunteerprofile.serializers import VolunteerStatisticsSummaryListSerializer
 
+# from apps.volunteerprofile.serializers import VolunteerDetailViewSerializer
+
 
 class VolunteerProfileView(generics.RetrieveUpdateAPIView):
     """
@@ -795,3 +797,73 @@ class QRCodeDownloadView(APIView):
         filename = qr_path.split("/")[-1]  # Extract filename
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
+
+# class VolunteerDetailView(generics.RetrieveAPIView):
+#     serializer_class = VolunteerDetailViewSerializer
+#     permission_classes = [IsAuthenticated]
+#     pagination_class = CustomPagination
+
+#     def get_object(self):
+#         # Ensure user is a volunteer
+#         if not hasattr(self.request.user, "volunteer_profile"):
+#             raise ValidationError(
+#                 {
+#                     "error": {
+#                         "en": "Only volunteers can access this endpoint",
+#                         "ar": "يمكن للمتطوعين فقط الوصول إلى هذه النقطة",
+#                     }
+#                 }
+#             )
+#         return self.request.user.volunteer_profile
+
+#     def get(self, request, *args, **kwargs):
+#         try:
+#             instance = self.get_object()
+#             serializer = self.get_serializer(instance)
+#             # If download=true, get PDF URL and return in response
+#             if request.query_params.get("download") == "true":
+#                 pdf_response = serializer.get_opportunities(instance)
+#                 if "pdf_url" in pdf_response:
+#                     return CustomResponse(
+#                         message_en="PDF generated successfully.",
+#                         message_ar="تم إنشاء ملف PDF بنجاح.",
+#                         data=pdf_response,
+#                         status_code=status.HTTP_200_OK,
+#                     )
+#                 elif "error" in pdf_response:
+#                     return CustomResponse(
+#                         message_en="Error generating PDF",
+#                         message_ar="خطأ في إنشاء ملف PDF",
+#                         errors={
+#                             "error": {"en": pdf_response["error"], "ar": pdf_response["error"]}
+#                         },
+#                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+#                     )
+
+#             # Otherwise, return normal JSON response
+#             return CustomResponse(
+#                 message_en="Volunteer details retrieved successfully.",
+#                 message_ar="تم استرجاع تفاصيل المتطوع بنجاح.",
+#                 data=serializer.data,
+#                 status_code=status.HTTP_200_OK,
+#             )
+#         except ValidationError as e:
+#             return CustomResponse(
+#                 message_en="Error retrieving volunteer details",
+#                 message_ar="خطأ في استرجاع تفاصيل المتطوع",
+#                 errors=e.detail,
+#                 status_code=status.HTTP_400_BAD_REQUEST,
+#             )
+#         except Exception as e:
+#             return CustomResponse(
+#                 message_en="An unexpected error occurred",
+#                 message_ar="حدث خطأ غير متوقع",
+#                 errors={"error": {"en": str(e), "ar": str(e)}},
+#                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+#             )
+
+#     def get_serializer_context(self):
+#         context = super().get_serializer_context()
+#         context["paginator"] = self.pagination_class()
+#         return context
