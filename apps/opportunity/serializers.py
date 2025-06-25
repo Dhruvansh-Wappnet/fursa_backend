@@ -148,6 +148,7 @@ class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
 class CustomUserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     gender_display = serializers.SerializerMethodField()
+    is_public = serializers.SerializerMethodField()
 
     class Meta:
         model = User  # Assuming CustomUser, not User
@@ -169,8 +170,16 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "facebook_link",
             "twitter_link",
             "gender_display",
+            "is_public",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
+
+    def get_is_public(self, obj):
+        if obj.user_type == UserType.ORGANIZATIONS and hasattr(obj, "organizer_profile"):
+            return True
+        elif obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.is_public
+        return False
 
     def get_gender_display(self, obj):
         try:
@@ -1548,7 +1557,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             interest_names = validated_data.pop("interest_names", [])
             timeslots = validated_data.pop("timeslots", [])
 
-            learning_type = validated_data.get("learning_type", None)
+            learning_type = validated_data.get("_learning_type", None)
 
             if learning_type and learning_type.value_en.lower() == "consultations":
                 # Fetch timeslots from request.POST manually
@@ -1811,7 +1820,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     }
                 )
 
-            new_learning_type = validated_data.get("learning_type", None)
+            new_learning_type = validated_data.get("_learning_type", None)
 
             if (
                 instance._learning_type
@@ -1882,9 +1891,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         if slot_data.get("id") and slot_data["id"].strip().isdigit():
                             # Update existing timeslot
                             try:
-                                timeslot = instance.event_time_slots.get(
-                                    id=int(slot_data["id"])
-                                )
+                                timeslot = instance.time_slots.get(id=int(slot_data["id"]))
                                 timeslot.date = slot_data.get("date")
                                 timeslot.start_time = slot_data.get("start_time")
                                 timeslot.end_time = slot_data.get("end_time")
@@ -1893,7 +1900,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                             except LearnServeOpportuntiyTimeSlot.DoesNotExist:
                                 # If the ID doesn't exist, treat it as a new timeslot
                                 LearnServeOpportuntiyTimeSlot.objects.create(
-                                    event=instance,
+                                    opportunity=instance,
                                     date=slot_data.get("date"),
                                     start_time=slot_data.get("start_time"),
                                     end_time=slot_data.get("end_time"),
@@ -1902,7 +1909,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         else:
                             # Create new timeslot
                             LearnServeOpportuntiyTimeSlot.objects.get_or_create(
-                                event=instance,
+                                opportunity=instance,
                                 date=slot_data.get("date"),
                                 start_time=slot_data.get("start_time"),
                                 end_time=slot_data.get("end_time"),
