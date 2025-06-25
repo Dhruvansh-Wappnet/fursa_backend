@@ -1368,7 +1368,11 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                    if volunteer._gender != event.gender:
+                    volunteer_gender = (
+                        volunteer._gender.value_en.lower() if volunteer._gender else None
+                    )
+
+                    if volunteer_gender != event.gender.value_en.lower():
                         raise serializers.ValidationError(
                             {
                                 "gender": {
