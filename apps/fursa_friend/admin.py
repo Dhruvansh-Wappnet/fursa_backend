@@ -11,6 +11,9 @@ from django.utils.html import strip_tags
 from .models import FursaFriend
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.utils import create_notification_for_users
 
 
@@ -106,11 +109,29 @@ class FursaFriendAdmin(admin.ModelAdmin):
 
             # Email
             subject = title_en
-            html_message = render_to_string(
-                "emails/fursa_friend_added.html",
-                {"user": obj.user, "added_by": request.user},
-            )
-            plain_message = strip_tags(html_message)
+            try:
+                # Try to load dynamic template
+                template = EmailTemplate.objects.get(name="fursa_friend_added", language="en")
+
+                context = {
+                    "user": obj.user,
+                    "added_by": request.user,
+                }
+
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static template
+                subject = "You’ve been added as a friend on Fursa"
+                html_message = render_to_string(
+                    "emails/fursa_friend_added.html",
+                    {"user": obj.user, "added_by": request.user},
+                )
+                plain_message = strip_tags(html_message)
+
+            # Send the email using Celery
             send_email_task.delay(
                 subject, plain_message, [obj.user.email], html_message=html_message
             )

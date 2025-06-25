@@ -5,6 +5,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserCreationForm
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
+from django.template.defaultfilters import strip_tags
 from django.template.loader import render_to_string
 from django.urls import path
 from django.utils.html import format_html
@@ -14,7 +15,11 @@ from .models import CustomUser
 from .models import generate_manual_id
 from .models import UserTypeApproval
 from .tasks import send_email_task as send_mail_task
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.utils import create_notification_for_users  # Import the function
+
 
 # from .models import Interest
 
@@ -183,68 +188,106 @@ class CustomUserAdmin(UserAdmin):
 
     def ban_user_view(self, request, user_id):
         """
-        Handle the ban action for a user.
+        Handle the ban action for a user with dynamic email template support and fallback.
         """
         user = get_object_or_404(CustomUser, pk=user_id)
-        if request.method == "POST":
-            reason = request.POST.get("reason", "")
-            if not reason:
-                return JsonResponse({"error": "Reason is required."}, status=400)
-            user.is_banned = True
-            user.save()
 
-            # Send ban notification email using send_mail_task
-            send_mail_task.delay(
-                subject="Account Banned",
-                plain_message=f"Dear {user.first_name},\n\nYour account has been banned for the following reason:\n\n{reason}\n\nIf you have any questions, please contact support.",
-                recipient_list=[user.email],
-                html_message=render_to_string(
-                    "community/user_ban_email.html", {"user": user, "reason": reason}
-                ),
+        if request.method != "POST":
+            return JsonResponse({"error": "Invalid request method."}, status=405)
+
+        reason = request.POST.get("reason", "").strip()
+        if not reason:
+            return JsonResponse({"error": "Reason is required."}, status=400)
+
+        # Mark the user as banned
+        user.is_banned = True
+        user.save()
+
+        # Email context
+        context = {"user": user, "reason": reason}
+
+        try:
+            # Attempt to fetch dynamic email template
+            template = EmailTemplate.objects.get(
+                name="user_ban_notification_by_admin", language="en"
             )
-
-            # Create notification for the user
-            create_notification_for_users(
-                title_en="Account Banned",
-                title_ar="تم حظر الحساب",
-                message_en=f"Your account has been banned. <br> Reason: {reason}",
-                message_ar=f"تم حظر حسابك. <br> السبب: {reason}",
-                user_ids=[user.id],
+            subject = render_email_template_string(template.subject, context)
+            html_message = render_email_template_with_base(template.content, context)
+            plain_message = strip_tags(html_message)
+        except EmailTemplate.DoesNotExist:
+            # Fallback to static default
+            subject = "Account Banned"
+            html_message = render_to_string(
+                "community/user_ban_notification_by_admin.html", context
             )
+            plain_message = strip_tags(html_message)
 
-            return JsonResponse({"success": True})
-        return JsonResponse({"error": "Invalid request method."}, status=405)
+        # Send email via Celery task
+        send_mail_task.delay(
+            subject=subject,
+            plain_message=plain_message,
+            recipient_list=[user.email],
+            html_message=html_message,
+        )
+
+        # Create platform notification
+        create_notification_for_users(
+            title_en="Account Banned",
+            title_ar="تم حظر الحساب",
+            message_en=f"Your account has been banned. <br> Reason: {reason}",
+            message_ar=f"تم حظر حسابك. <br> السبب: {reason}",
+            user_ids=[user.id],
+        )
+
+        return JsonResponse({"success": True})
 
     def unban_user_view(self, request, user_id):
         """
-        Handle the unban action for a user.
+        Handle the unban action for a user with dynamic email template support.
         """
         user = get_object_or_404(CustomUser, pk=user_id)
-        if request.method == "POST":
-            user.is_banned = False
-            user.save()
 
-            # Send unban notification email using send_mail_task
-            send_mail_task.delay(
-                subject="Account Unbanned",
-                plain_message=f"Dear {user.first_name},\n\nYour account has been unbanned. You can now access the platform again.\n\nWe look forward to your continued participation.",
-                recipient_list=[user.email],
-                html_message=render_to_string(
-                    "community/user_unban_email.html", {"user": user}
-                ),
-            )
+        if request.method != "POST":
+            return JsonResponse({"error": "Invalid request method."}, status=405)
 
-            # Create notification for the user
-            create_notification_for_users(
-                title_en="Account Unbanned",
-                title_ar="تم إلغاء حظر الحساب",
-                message_en="Your account has been unbanned. You can now access the platform again.",
-                message_ar="تم إلغاء حظر حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى.",
-                user_ids=[user.id],
-            )
+        user.is_banned = False
+        user.save()
 
-            return JsonResponse({"success": True})
-        return JsonResponse({"error": "Invalid request method."}, status=405)
+        # Context for email template
+        context = {
+            "user": user,
+        }
+
+        try:
+            # Try to fetch the dynamic email template
+            template = EmailTemplate.objects.get(name="user_unban_email", language="en")
+            subject = render_email_template_string(template.subject, context)
+            html_message = render_email_template_with_base(template.content, context)
+            plain_message = strip_tags(html_message)
+        except EmailTemplate.DoesNotExist:
+            # Fallback to default subject & template
+            subject = "Account Unbanned"
+            html_message = render_to_string("community/user_unban_email.html", context)
+            plain_message = strip_tags(html_message)
+
+        # Send email
+        send_mail_task.delay(
+            subject=subject,
+            plain_message=plain_message,
+            recipient_list=[user.email],
+            html_message=html_message,
+        )
+
+        # Create notification for the user
+        create_notification_for_users(
+            title_en="Account Unbanned",
+            title_ar="تم إلغاء حظر الحساب",
+            message_en="Your account has been unbanned. You can now access the platform again.",
+            message_ar="تم إلغاء حظر حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى.",
+            user_ids=[user.id],
+        )
+
+        return JsonResponse({"success": True})
 
     class Media:
         """

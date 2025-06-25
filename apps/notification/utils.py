@@ -7,8 +7,12 @@ from django.utils.html import strip_tags
 
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_email_task
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
+
 
 logger = logging.getLogger(__name__)
 
@@ -108,15 +112,34 @@ def send_event_update_notification(event, updated_fields):
         for user in registered_users:
             # Prepare email content
             subject = title_en
-            html_message = render_to_string(
-                "emails/event_update_notification.html",
-                {
+            try:
+                # Fetch dynamic email template by name and language
+                template = EmailTemplate.objects.get(
+                    name="event_update_notification", language="en"
+                )
+
+                context = {
                     "user": user,
                     "event": event,
                     "updated_fields": updated_fields,
-                },
-            )
-            plain_message = strip_tags(html_message)
+                }
+
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static template if not found
+                subject = f"{event.title_en} has been updated"
+                html_message = render_to_string(
+                    "emails/event_update_notification.html",
+                    {
+                        "user": user,
+                        "event": event,
+                        "updated_fields": updated_fields,
+                    },
+                )
+                plain_message = strip_tags(html_message)
 
             # Send email using Celery task
             send_email_task.delay(
