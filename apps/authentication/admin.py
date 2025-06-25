@@ -207,8 +207,8 @@ class CustomUserAdmin(UserAdmin):
             create_notification_for_users(
                 title_en="Account Banned",
                 title_ar="تم حظر الحساب",
-                message_en=f"Your account has been banned. Reason: {reason}",
-                message_ar=f"تم حظر حسابك. السبب: {reason}",
+                message_en=f"Your account has been banned. <br> Reason: {reason}",
+                message_ar=f"تم حظر حسابك. <br> السبب: {reason}",
                 user_ids=[user.id],
             )
 
