@@ -138,7 +138,7 @@ class EventAdmin(admin.ModelAdmin):
         event.save()
 
         try:
-            template = EmailTemplate.objects.get(name="event_approval_email", language="en")
+            template = EmailTemplate.objects.get(name="event_approval_email")
             context = {
                 "user": event.created_by.user,
                 "event_title": event.title_en,
@@ -188,9 +188,7 @@ class EventAdmin(admin.ModelAdmin):
                 event.save()
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="event_rejection_email", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_rejection_email")
                     context = {
                         "user": event.created_by.user,
                         "event_title": event.title_en,
@@ -270,7 +268,7 @@ class EventAdmin(admin.ModelAdmin):
         }
 
         try:
-            template = EmailTemplate.objects.get(name="event_deletion_approved", language="en")
+            template = EmailTemplate.objects.get(name="event_deletion_approved")
             subject = render_email_template_string(template.subject, context)
             html_message = render_email_template_with_base(template.content, context)
             plain_message = strip_tags(html_message)
@@ -318,9 +316,7 @@ class EventAdmin(admin.ModelAdmin):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_deleted_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_deleted_notification")
                 subject = render_email_template_string(template.subject, context)
                 html_message_reg = render_email_template_with_base(template.content, context)
                 plain_message_reg = strip_tags(html_message_reg)
@@ -389,9 +385,7 @@ class EventAdmin(admin.ModelAdmin):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_deletion_rejected", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_deletion_rejected")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -448,9 +442,7 @@ class EventAdmin(admin.ModelAdmin):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_deletion_approved", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_deletion_approved")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -500,9 +492,7 @@ class EventAdmin(admin.ModelAdmin):
                 }
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="event_deleted_notification", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_deleted_notification")
                     subject = render_email_template_string(template.subject, context)
                     html_message_reg = render_email_template_with_base(
                         template.content, context
@@ -574,9 +564,7 @@ class EventAdmin(admin.ModelAdmin):
                 }
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="event_deletion_rejected", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_deletion_rejected")
                     subject = render_email_template_string(template.subject, context)
                     html_message = render_email_template_with_base(template.content, context)
                     plain_message = strip_tags(html_message)

@@ -136,9 +136,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
 
             # Fetch dynamic template from DB
             try:
-                template = EmailTemplate.objects.get(
-                    name="new_sponsor_admin_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="new_sponsor_admin_notification")
 
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)

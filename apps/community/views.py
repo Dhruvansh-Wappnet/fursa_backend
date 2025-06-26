@@ -280,9 +280,7 @@ class PostViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="forbidden_words_user_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="forbidden_words_user_email")
                 user_subject = render_email_template_string(template.subject, user_context)
                 user_html_message = render_email_template_with_base(
                     template.content, user_context
@@ -310,9 +308,7 @@ class PostViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="forbidden_words_admin_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="forbidden_words_admin_email")
                 admin_subject = render_email_template_string(template.subject, admin_context)
                 admin_html_message = render_email_template_with_base(
                     template.content, admin_context
@@ -416,9 +412,7 @@ class PostViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="forbidden_words_user_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="forbidden_words_user_email")
                 user_subject = render_email_template_string(template.subject, user_context)
                 user_html_message = render_email_template_with_base(
                     template.content, user_context
@@ -447,9 +441,7 @@ class PostViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="forbidden_words_admin_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="forbidden_words_admin_email")
                 admin_subject = render_email_template_string(template.subject, admin_context)
                 admin_html_message = render_email_template_with_base(
                     template.content, admin_context
@@ -593,9 +585,7 @@ class PostViewSet(viewsets.ModelViewSet):
 
             # Try to load the dynamic email template
             try:
-                template = EmailTemplate.objects.get(
-                    name="contact_post_creator_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="contact_post_creator_email")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -725,7 +715,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # --- Send email to the user ---
             try:
                 user_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_user_email", language="en"
+                    name="forbidden_words_reply_user_email"
                 )
                 user_subject = render_email_template_string(user_template.subject, context)
                 user_html_message = render_email_template_with_base(
@@ -749,7 +739,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # --- Send email to the admins ---
             try:
                 admin_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_admin_email", language="en"
+                    name="forbidden_words_reply_admin_email"
                 )
                 admin_subject = render_email_template_string(admin_template.subject, context)
                 admin_html_message = render_email_template_with_base(
@@ -940,7 +930,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # --- Send email to the user ---
             try:
                 user_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_user_email", language="en"
+                    name="forbidden_words_reply_user_email"
                 )
                 user_subject = render_email_template_string(user_template.subject, context)
                 user_html_message = render_email_template_with_base(
@@ -964,7 +954,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # --- Send email to the admins ---
             try:
                 admin_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_admin_email", language="en"
+                    name="forbidden_words_reply_admin_email"
                 )
                 admin_subject = render_email_template_string(admin_template.subject, context)
                 admin_html_message = render_email_template_with_base(

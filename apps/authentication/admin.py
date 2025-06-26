@@ -208,9 +208,7 @@ class CustomUserAdmin(UserAdmin):
 
         try:
             # Attempt to fetch dynamic email template
-            template = EmailTemplate.objects.get(
-                name="user_ban_notification_by_admin", language="en"
-            )
+            template = EmailTemplate.objects.get(name="user_ban_notification_by_admin")
             subject = render_email_template_string(template.subject, context)
             html_message = render_email_template_with_base(template.content, context)
             plain_message = strip_tags(html_message)
@@ -260,7 +258,7 @@ class CustomUserAdmin(UserAdmin):
 
         try:
             # Try to fetch the dynamic email template
-            template = EmailTemplate.objects.get(name="user_unban_email", language="en")
+            template = EmailTemplate.objects.get(name="user_unban_email")
             subject = render_email_template_string(template.subject, context)
             html_message = render_email_template_with_base(template.content, context)
             plain_message = strip_tags(html_message)

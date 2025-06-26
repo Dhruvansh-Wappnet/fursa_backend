@@ -145,9 +145,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         opportunity.save()
 
         try:
-            template = EmailTemplate.objects.get(
-                name="opportunity_approval_email", language="en"
-            )
+            template = EmailTemplate.objects.get(name="opportunity_approval_email")
 
             context = {
                 "user": opportunity.created_by,
@@ -198,9 +196,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 opportunity.save()
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_rejection_email", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="opportunity_rejection_email")
 
                     context = {
                         "user": opportunity.created_by,
@@ -313,9 +309,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         request_date = now - timedelta(days=1)
 
         try:
-            template = EmailTemplate.objects.get(
-                name="opportunity_deletion_approved", language="en"
-            )
+            template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
 
             context = {
                 "user": opportunity.created_by,
@@ -378,9 +372,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deleted_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deleted_notification")
 
                 for user in registered_users:
                     context = {
@@ -460,9 +452,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             request_date = now - timedelta(days=1)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deletion_rejected", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
 
                 context = {
                     "user": opportunity.created_by,
@@ -568,9 +558,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             request_date = now - timedelta(days=1)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deletion_approved", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
 
                 context = {
                     "user": opportunity.created_by,
@@ -634,7 +622,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
                 try:
                     template = EmailTemplate.objects.get(
-                        name="opportunity_deleted_notification", language="en"
+                        name="opportunity_deleted_notification"
                     )
 
                     for user in registered_users:
@@ -717,9 +705,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 request_date = now - timedelta(days=1)
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_rejected", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
 
                     context = {
                         "user": opportunity.created_by,
@@ -897,9 +883,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         opportunity.save()
 
         try:
-            template = EmailTemplate.objects.get(
-                name="opportunity_approval_email", language="en"
-            )
+            template = EmailTemplate.objects.get(name="opportunity_approval_email")
 
             context = {
                 "user": opportunity.created_by,
@@ -949,9 +933,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.save()
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_rejection_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_rejection_email")
 
                 context = {
                     "user": opportunity.created_by,
@@ -1059,9 +1041,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         request_date = now - timedelta(days=1)
 
         try:
-            template = EmailTemplate.objects.get(
-                name="opportunity_deletion_approved", language="en"
-            )
+            template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
 
             context = {
                 "user": opportunity.created_by,
@@ -1124,9 +1104,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deleted_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deleted_notification")
 
                 for user in registered_users:
                     context = {
@@ -1206,9 +1184,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             request_date = now - timedelta(days=1)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deletion_rejected", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
 
                 context = {
                     "user": opportunity.created_by,
@@ -1312,9 +1288,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             request_date = now - timedelta(days=1)
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="opportunity_deletion_approved", language="en"
-                )
+                template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
 
                 context = {
                     "user": opportunity.created_by,
@@ -1378,7 +1352,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
 
                 try:
                     template = EmailTemplate.objects.get(
-                        name="opportunity_deleted_notification", language="en"
+                        name="opportunity_deleted_notification"
                     )
 
                     for user in registered_users:
@@ -1461,9 +1435,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 request_date = now - timedelta(days=1)
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_rejected", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
 
                     context = {
                         "user": opportunity.created_by,

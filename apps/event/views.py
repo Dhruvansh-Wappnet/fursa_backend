@@ -384,9 +384,7 @@ class EventViewSet(viewsets.ModelViewSet):
                     subject = "Event Update Notification"
                     try:
                         # Load dynamic template from DB
-                        template = EmailTemplate.objects.get(
-                            name="event_update_notification", language="en"
-                        )
+                        template = EmailTemplate.objects.get(name="event_update_notification")
 
                         context = {
                             "user": user,
@@ -612,9 +610,7 @@ class EventViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_registration_confirmation", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_registration_confirmation")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -657,7 +653,7 @@ class EventViewSet(viewsets.ModelViewSet):
 
             try:
                 template = EmailTemplate.objects.get(
-                    name="event_registration_creator_notification", language="en"
+                    name="event_registration_creator_notification"
                 )
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
@@ -914,9 +910,7 @@ def update(self, request, *args, **kwargs):
                 subject = "Event Update Notification"
                 try:
                     # Load dynamic template from DB
-                    template = EmailTemplate.objects.get(
-                        name="event_update_notification", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_update_notification")
 
                     context = {
                         "user": user,
@@ -1075,9 +1069,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             }
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_registration_confirmation", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_registration_confirmation")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -1121,7 +1113,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             try:
                 template = EmailTemplate.objects.get(
-                    name="event_registration_creator_notification", language="en"
+                    name="event_registration_creator_notification"
                 )
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
@@ -2229,9 +2221,7 @@ class UnregisterEventView(APIView):
 
             # Send email notification to event creator
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_unregistration_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_unregistration_notification")
 
                 context = {
                     "event_title": event.title_en or event.title_ar,
@@ -2362,9 +2352,7 @@ class RequestEventDeletionView(APIView):
 
             # Attempt to get dynamic template
             try:
-                template = EmailTemplate.objects.get(
-                    name="event_deletion_request_admin", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_deletion_request_admin")
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
@@ -2470,9 +2458,7 @@ class AdminEventDeletionActionView(APIView):
                 }
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="event_deletion_approved", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_deletion_approved")
                     subject = render_email_template_string(template.subject, context)
                     html_message = render_email_template_with_base(template.content, context)
                     plain_message = strip_tags(html_message)
@@ -2519,9 +2505,7 @@ class AdminEventDeletionActionView(APIView):
 
                     try:
                         # Attempt to load dynamic template from database
-                        template = EmailTemplate.objects.get(
-                            name="event_deleted_notification", language="en"
-                        )
+                        template = EmailTemplate.objects.get(name="event_deleted_notification")
                         subject = render_email_template_string(template.subject, context)
                         html_message_reg = render_email_template_with_base(
                             template.content, context
@@ -2594,9 +2578,7 @@ class AdminEventDeletionActionView(APIView):
                 }
 
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="event_deletion_rejected", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="event_deletion_rejected")
                     subject = render_email_template_string(template.subject, context)
                     html_message = render_email_template_with_base(template.content, context)
                     plain_message = strip_tags(html_message)

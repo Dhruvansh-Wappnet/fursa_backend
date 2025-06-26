@@ -68,7 +68,7 @@ class SponsorAdmin(admin.ModelAdmin):
 
         try:
             # Try to fetch dynamic template
-            template = EmailTemplate.objects.get(name="sponsor_approval_email", language="en")
+            template = EmailTemplate.objects.get(name="sponsor_approval_email")
 
             context = {"sponsor": sponsor}
             subject = render_email_template_string(template.subject, context)
@@ -105,9 +105,7 @@ class SponsorAdmin(admin.ModelAdmin):
             sponsor.save()
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="sponsor_rejection_email", language="en"
-                )
+                template = EmailTemplate.objects.get(name="sponsor_rejection_email")
                 context = {"sponsor": sponsor, "rejection_reason": rejection_reason}
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)

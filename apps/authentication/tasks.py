@@ -205,7 +205,7 @@ def check_and_ban_non_attending_users():
                 # Render user HTML email template (dynamic or fallback)
                 try:
                     user_template = EmailTemplate.objects.get(
-                        name="user_ban_notification_low_attendance", language="en"
+                        name="user_ban_notification_low_attendance"
                     )
                     user_subject = render_email_template_string(
                         user_template.subject, user_context
@@ -253,7 +253,7 @@ def check_and_ban_non_attending_users():
                 # Render admin email template dynamically or fall back to static
                 try:
                     admin_template = EmailTemplate.objects.get(
-                        name="admin_user_ban_notification_low_attendance", language="en"
+                        name="admin_user_ban_notification_low_attendance"
                     )
                     admin_subject = render_email_template_string(
                         admin_template.subject, admin_context
@@ -343,7 +343,7 @@ def unban_users_after_one_month():
 
             try:
                 # Attempt to fetch and render from EmailTemplate
-                template = EmailTemplate.objects.get(name="user_unban_email", language="en")
+                template = EmailTemplate.objects.get(name="user_unban_email")
                 subject = render_email_template_string(template.subject, user_context)
                 html_msg = render_email_template_with_base(template.content, user_context)
                 plain_msg = strip_tags(html_msg)

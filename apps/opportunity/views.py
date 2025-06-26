@@ -448,7 +448,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     # Prepare email content
                     try:
                         template = EmailTemplate.objects.get(
-                            name="learn_serve_update_notification", language="en"
+                            name="learn_serve_update_notification"
                         )
 
                         context = {
@@ -888,7 +888,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     # Prepare email content
                     try:
                         template = EmailTemplate.objects.get(
-                            name="opportunity_update_notification", language="en"
+                            name="opportunity_update_notification"
                         )
 
                         context = {
@@ -1330,7 +1330,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             try:
                 # Get dynamic email template by name and language
                 template = EmailTemplate.objects.get(
-                    name="volunteer_registration_confirmation", language="en"
+                    name="volunteer_registration_confirmation"
                 )
 
                 # Prepare context for dynamic rendering
@@ -1387,7 +1387,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             try:
                 # Fetch dynamic template
                 template = EmailTemplate.objects.get(
-                    name="volunteer_registration_creator_notification", language="en"
+                    name="volunteer_registration_creator_notification"
                 )
 
                 context = {
@@ -1722,7 +1722,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                     # Send email notification to the volunteer
                     try:
                         template = EmailTemplate.objects.get(
-                            name="volunteer_bulk_registration_notification", language="en"
+                            name="volunteer_bulk_registration_notification"
                         )
 
                         context = {
@@ -3017,7 +3017,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             # Send email to the registered user using Celery
             try:
                 template = EmailTemplate.objects.get(
-                    name="learn_serve_registration_confirmation", language="en"
+                    name="learn_serve_registration_confirmation"
                 )
 
                 context = {
@@ -3061,7 +3061,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             # Send email notification to the opportunity creator
             try:
                 template = EmailTemplate.objects.get(
-                    name="learn_serve_registration_creator_notification", language="en"
+                    name="learn_serve_registration_creator_notification"
                 )
 
                 context = {
@@ -4051,7 +4051,7 @@ class UnregisterVolunteerOpportunityView(APIView):
             # Send email notification to opportunity creator
             try:
                 template = EmailTemplate.objects.get(
-                    name="volunteer_unregistration_creator_notification", language="en"
+                    name="volunteer_unregistration_creator_notification"
                 )
 
                 context = {
@@ -4154,7 +4154,7 @@ class UnregisterLearnServeOpportunityView(APIView):
             # Send email notification to opportunity creator
             try:
                 template = EmailTemplate.objects.get(
-                    name="learn_serve_unregistration_notification", language="en"
+                    name="learn_serve_unregistration_notification"
                 )
 
                 context = {
@@ -4300,7 +4300,7 @@ class RequestOpportunityDeletionView(APIView):
             for admin in admin_users:
                 try:
                     template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_request_admin", language="en"
+                        name="opportunity_deletion_request_admin"
                     )
 
                     context = {
@@ -4442,9 +4442,7 @@ class AdminOpportunityDeletionActionView(APIView):
 
                 # Send email notification to the user
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_approved", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
 
                     context = {
                         "user": opportunity.created_by,
@@ -4512,9 +4510,7 @@ class AdminOpportunityDeletionActionView(APIView):
 
                 # Send email notification to the user
                 try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_rejected", language="en"
-                    )
+                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
 
                     context = {
                         "user": opportunity.created_by,

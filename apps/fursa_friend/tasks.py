@@ -76,9 +76,7 @@ def notify_friends_for_volunteer_backup():
             )
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="fursa_friend_backup_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="fursa_friend_backup_notification")
             except EmailTemplate.DoesNotExist:
                 template = None
 

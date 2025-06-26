@@ -46,7 +46,7 @@ def send_account_activate_mail(user: User):
 
     try:
         # Try to load dynamic email template
-        template = EmailTemplate.objects.get(name="account_activation_email", language="en")
+        template = EmailTemplate.objects.get(name="account_activation_email")
         subject = render_email_template_string(template.subject, context)
         html_message = render_email_template_with_base(template.content, context)
         plain_message = strip_tags(html_message)
@@ -94,7 +94,7 @@ def send_forgot_password_mail(user: User):
 
     try:
         # Try dynamic template first
-        template = EmailTemplate.objects.get(name="forgot_password", language="en")
+        template = EmailTemplate.objects.get(name="forgot_password")
         subject = render_email_template_string(template.subject, context)
         html_message = render_email_template_with_base(template.content, context)
         plain_message = strip_tags(html_message)
@@ -131,7 +131,7 @@ def send_contact_us_mail(contact):
 
         try:
             # Attempt to use dynamic email template
-            template = EmailTemplate.objects.get(name="contact_us_notification", language="en")
+            template = EmailTemplate.objects.get(name="contact_us_notification")
             subject = render_email_template_string(template.subject, context)
             html_message = render_email_template_with_base(template.content, context)
             plain_message = strip_tags(html_message)

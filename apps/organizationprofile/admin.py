@@ -116,9 +116,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         organization_name = profile.company_name or "organization profile"
 
         try:
-            template = EmailTemplate.objects.get(
-                name="organization_profile_approval", language="en"
-            )
+            template = EmailTemplate.objects.get(name="organization_profile_approval")
 
             context = {
                 "user": profile.user,
@@ -158,9 +156,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
             organization_name = profile.company_name or "your organization profile"
 
             try:
-                template = EmailTemplate.objects.get(
-                    name="organization_profile_rejection", language="en"
-                )
+                template = EmailTemplate.objects.get(name="organization_profile_rejection")
 
                 context = {
                     "user": profile.user,

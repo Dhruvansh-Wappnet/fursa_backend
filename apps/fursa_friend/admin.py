@@ -111,7 +111,7 @@ class FursaFriendAdmin(admin.ModelAdmin):
             subject = title_en
             try:
                 # Try to load dynamic template
-                template = EmailTemplate.objects.get(name="fursa_friend_added", language="en")
+                template = EmailTemplate.objects.get(name="fursa_friend_added")
 
                 context = {
                     "user": obj.user,

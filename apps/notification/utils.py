@@ -114,9 +114,7 @@ def send_event_update_notification(event, updated_fields):
             subject = title_en
             try:
                 # Fetch dynamic email template by name and language
-                template = EmailTemplate.objects.get(
-                    name="event_update_notification", language="en"
-                )
+                template = EmailTemplate.objects.get(name="event_update_notification")
 
                 context = {
                     "user": user,
