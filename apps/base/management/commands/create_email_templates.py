@@ -33,8 +33,11 @@ class Command(BaseCommand):
                 "subject": "Activate Your Account",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
-                    <p>Please click the link below to activate your account:</p>
-                    <p><a href="{{ activation_link }}">{{ activation_link }}</a></p>
+                    <p>Thank you for registering with Forsa.</p>
+                    <p> Use the below OTP code to complete your verification process:</p>
+                    <p>{{ otp_code }}</p>
+                    <p>This {{method|lower}} is valid for {{ expiry_time }} minutes.</p>
+                    <p>If you did not register, please ignore this email.</p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
@@ -42,10 +45,12 @@ class Command(BaseCommand):
                 "name": "forgot_password",
                 "subject": "Reset Your Password",
                 "content": """
-                    <p>Dear {{ user.first_name }},</p>
-                    <p>Click the link below to reset your password:</p>
-                    <p><a href="{{ reset_link }}">{{ reset_link }}</a></p>
-                    <p>Best regards,<br>The Forsa Team</p>
+                    <p>Hi {{ user.first_name }},</p>
+                    <p>You requested to reset your password.</p>
+                    <p>Use the below OTP code to reset your password:</p
+                    <p>{{ otp_code }}</p>
+                    <p>This {{method|lower}} is valid for {{ expiry_time }} minutes.</p>
+                    <p>If you didn't request a password reset, please ignore this email.</p>
                 """,
             },
             # Community Templates
@@ -53,7 +58,7 @@ class Command(BaseCommand):
                 "name": "forbidden_words_user_email",
                 "subject": "Forbidden Words Detected in Your Post",
                 "content": """
-                    <p>Dear {{ user.first_name }},</p>
+                    <p>Hello {{ user.first_name }},</p>
                     <p>The following forbidden words were detected in your post "<strong>{{ post_title }}</strong>":</p>
                     <ul>
                         {% for word in detected_words %}
@@ -103,7 +108,7 @@ class Command(BaseCommand):
                 "name": "forbidden_words_admin_email",
                 "subject": "Forbidden Words Detected in a Post",
                 "content": """
-                    <p>Dear Admin,</p>
+                    <p>Hello Admin,</p>
                     <p>The following forbidden words were detected in a post titled "<strong>{{ post_title }}</strong>" created by {{ user.get_full_name }}:</p>
                     <ul>
                         {% for word in detected_words %}
