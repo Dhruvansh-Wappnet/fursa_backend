@@ -1,24 +1,25 @@
 from __future__ import annotations
 
+import os
+from datetime import datetime
+from itertools import chain
+
+from django.db.models import Q
+from django.template.loader import get_template
 from rest_framework import serializers
 
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.opportunity.models import LearnServeOpportunity
+from apps.opportunity.models import VolunteerOpportunity
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
 
-# import os
-# from datetime import datetime
-# from itertools import chain
 # from django.core.files.base import ContentFile
 # from django.core.files.storage import default_storage
-# from django.db.models import Q
-# from django.template.loader import get_template
 # from weasyprint import HTML
-# from apps.opportunity.models import LearnServeOpportunity
-# from apps.opportunity.models import VolunteerOpportunity
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
@@ -355,119 +356,123 @@ class TopCompanyGovernmentSerializer(serializers.Serializer):
         return None
 
 
-# class VolunteerOpportunityDetailSerializer(serializers.Serializer):
-#     title_en = serializers.CharField(read_only=True)
-#     title_ar = serializers.CharField(read_only=True)
-#     year = serializers.SerializerMethodField()
+class VolunteerOpportunityDetailSerializer(serializers.Serializer):
+    title_en = serializers.CharField(read_only=True)
+    title_ar = serializers.CharField(read_only=True)
+    year = serializers.SerializerMethodField()
 
-#     def get_year(self, obj):
-#         return obj.created_at.year if obj.created_at else None
+    def get_year(self, obj):
+        return obj.created_at.year if obj.created_at else None
 
 
-# class VolunteerDetailViewSerializer(serializers.ModelSerializer):
-#     full_name = serializers.SerializerMethodField()
-#     qr_code_url = serializers.SerializerMethodField()
-#     opportunities = serializers.SerializerMethodField()
+class VolunteerDetailViewSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    qr_code_url = serializers.SerializerMethodField()
+    total_volunteer_hours = serializers.SerializerMethodField()
+    opportunities = serializers.SerializerMethodField()
 
-#     class Meta:
-#         model = VolunteerProfile
-#         fields = [
-#             "full_name",
-#             "qr_code_url",
-#             "opportunities",
-#             "total_volunteer_hours",
-#             "total_opportunities",
-#             "total_certificates",
-#             "opportunities_organized",
-#         ]
+    class Meta:
+        model = VolunteerProfile
+        fields = [
+            "full_name",
+            "qr_code_url",
+            "opportunities",
+            "total_volunteer_hours",
+            "total_opportunities",
+            "total_certificates",
+            "opportunities_organized",
+        ]
 
-#     def get_full_name(self, obj):
-#         return obj.user.get_full_name()
+    def get_total_volunteer_hours(self, obj):
+        return round(obj.total_volunteer_hours, 2)
 
-#     def get_qr_code_url(self, obj):
-#         if obj.qr_code:
-#             return obj.qr_code.url
-#         return None
+    def get_full_name(self, obj):
+        return obj.user.get_full_name()
 
-#     def get_opportunities(self, obj):
-#         # Get volunteer opportunities
-#         volunteer_opportunities = VolunteerOpportunity.objects.filter(
-#             Q(registrations__user=obj.user) | Q(created_by=obj.user)
-#         ).distinct()
+    def get_qr_code_url(self, obj):
+        if obj.qr_code:
+            return obj.qr_code.url
+        return None
 
-#         # Get learn serve opportunities
-#         learn_serve_opportunities = LearnServeOpportunity.objects.filter(
-#             Q(learn_serve_registrations__user=obj.user) | Q(created_by=obj.user)
-#         ).distinct()
+    def get_opportunities(self, obj):
+        # Get volunteer opportunities
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(
+            Q(registrations__user=obj.user) | Q(created_by=obj.user)
+        ).distinct()
 
-#         # Combine and sort all opportunities by created_at
-#         opportunities = sorted(
-#             chain(volunteer_opportunities, learn_serve_opportunities),
-#             key=lambda x: x.created_at,
-#             reverse=True,
-#         )
+        # Get learn serve opportunities
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+            Q(learn_serve_registrations__user=obj.user) | Q(created_by=obj.user)
+        ).distinct()
 
-#         # Get request and paginator from context
-#         request = self.context.get("request")
-#         paginator = self.context.get("paginator")
+        # Combine and sort all opportunities by created_at
+        opportunities = sorted(
+            chain(volunteer_opportunities, learn_serve_opportunities),
+            key=lambda x: x.created_at,
+            reverse=True,
+        )
 
-#         # Check if download parameter is true
-#         if request and request.query_params.get("download") == "true":
-#             try:
-#                 # Prepare context for the template
-#                 context = {
-#                     "full_name": self.get_full_name(obj),
-#                     "qr_code_url": self.get_qr_code_url(obj),
-#                     "opportunities": VolunteerOpportunityDetailSerializer(
-#                         opportunities, many=True
-#                     ).data,
-#                     "statistics": {
-#                         "total_volunteer_hours": obj.total_volunteer_hours,
-#                         "total_opportunities": obj.total_opportunities,
-#                         "total_certificates": obj.total_certificates,
-#                         "opportunities_organized": obj.opportunities_organized,
-#                     },
-#                 }
+        # Get request and paginator from context
+        request = self.context.get("request")
+        paginator = self.context.get("paginator")
 
-#                 # Get the template
-#                 template = get_template("volunteerprofile/volunteer_opportunities.html")
+        # Check if download parameter is true
+        if request and request.query_params.get("download") == "true":
+            try:
+                # Prepare context for the template
+                context = {
+                    "full_name": self.get_full_name(obj),
+                    "qr_code_url": self.get_qr_code_url(obj),
+                    "opportunities": VolunteerOpportunityDetailSerializer(
+                        opportunities, many=True
+                    ).data,
+                    "statistics": {
+                        "total_volunteer_hours": round(obj.total_volunteer_hours, 2),
+                        "total_opportunities": obj.total_opportunities,
+                        "total_certificates": obj.total_certificates,
+                        "opportunities_organized": obj.opportunities_organized,
+                    },
+                }
 
-#                 # Render the HTML
-#                 html_content = template.render(context)
+                # Get the template
+                template = get_template("volunteerprofile/volunteer_opportunities.html")
 
-#                 # Generate a unique filename using timestamp
-#                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-#                 filename = f"volunteer_opportunities_{obj.user.id}_{timestamp}.pdf"
+                # Render the HTML
+                html_content = template.render(context)
 
-#                 # Define storage path
-#                 file_path = os.path.join("volunteer_reports", str(obj.user.id), filename)
+                # Generate a unique filename using timestamp
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                filename = f"volunteer_opportunities_{obj.user.id}_{timestamp}.pdf"
 
-#                 os.makedirs(os.path.dirname(file_path), exist_ok=True)
+                # Define storage path
+                file_path = os.path.join("volunteer_reports", str(obj.user.id), filename)
 
-#                 # Convert HTML to PDF using WeasyPrint
-#                 html = HTML(string=html_content, base_url=request.build_absolute_uri("/"))
-#                 pdf_content = html.write_pdf()
+                os.makedirs(os.path.dirname(file_path), exist_ok=True)
 
-#                 # Save to storage and get URL
-#                 default_storage.save(file_path, ContentFile(pdf_content))
-#                 download_url = default_storage.url(file_path)
+                # Convert HTML to PDF using WeasyPrint
+                # html = HTML(string=html_content, base_url=request.build_absolute_uri("/"))
+                # pdf_content = html.write_pdf()
 
-#                 return {"pdf_url": download_url, "filename": filename}
+                # Save to storage and get URL
+                # default_storage.save(file_path, ContentFile(pdf_content))
+                # download_url = default_storage.url(file_path)
 
-#             except Exception as e:
-#                 return {"error": f"Error generating PDF: {str(e)}"}
+                return {"pdf_url": "test", "filename": filename}
 
-#         # Handle pagination as before
-#         if (
-#             request
-#             and paginator
-#             and request.query_params.get("page")
-#             and request.query_params.get("limit")
-#         ):
-#             opportunities = paginator.paginate_queryset(opportunities, request)
-#             serialized_data = VolunteerOpportunityDetailSerializer(
-#                 opportunities, many=True
-#             ).data
-#             return paginator.get_paginated_response(serialized_data).data
+            except Exception as e:
+                return {"error": f"Error generating PDF: {str(e)}"}
 
-#         return VolunteerOpportunityDetailSerializer(opportunities, many=True).data
+        # Handle pagination as before
+        if (
+            request
+            and paginator
+            and request.query_params.get("page")
+            and request.query_params.get("limit")
+        ):
+            opportunities = paginator.paginate_queryset(opportunities, request)
+            serialized_data = VolunteerOpportunityDetailSerializer(
+                opportunities, many=True
+            ).data
+            return paginator.get_paginated_response(serialized_data).data
+
+        return VolunteerOpportunityDetailSerializer(opportunities, many=True).data

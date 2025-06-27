@@ -68,11 +68,13 @@ INSTALLED_APPS = [
     "apps.event",
     "apps.my_calendar",
     "apps.fursa_friend",
+    "apps.email_template",
     "drf_yasg",
     "django_extensions",
     "corsheaders",
     "django_filters",
     "storages",
+    "django_ckeditor_5",
 ]
 
 MIDDLEWARE = [
@@ -117,6 +119,39 @@ DATABASES = {
         "USER": env("DB_USER"),
         "PASSWORD": env("DB_PASSWORD"),
         "PORT": env("DB_PORT"),
+    }
+}
+
+CKEDITOR_5_CONFIGS = {
+    "default": {
+        "language": "en",
+        "toolbar": [
+            "heading",
+            "|",
+            "bold",
+            "italic",
+            "underline",
+            "strikethrough",
+            "fontSize",
+            "fontColor",
+            "fontBackgroundColor",
+            "|",
+            "link",
+            "blockQuote",
+            "|",
+            "bulletedList",
+            "numberedList",
+            "todoList",
+            "outdent",
+            "indent",
+            "|",
+            "alignment",
+            "horizontalLine",
+            "|",
+            "undo",
+            "redo",
+            "removeFormat",
+        ],
     }
 }
 

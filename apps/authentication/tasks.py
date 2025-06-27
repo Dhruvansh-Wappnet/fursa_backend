@@ -15,6 +15,9 @@ from django.utils.html import strip_tags
 
 from apps.authentication.models import CustomUser
 from apps.base.models import Config
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.faq.tests import User
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
@@ -22,6 +25,7 @@ from apps.opportunity.constants import AttendanceStatusChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import VolunteerOpportunityAttendance
 from apps.opportunity.models import VolunteerOpportunityRegistration
+
 
 logger = logging.getLogger(__name__)
 
@@ -198,12 +202,25 @@ def check_and_ban_non_attending_users():
                     "non_attended_count": non_attended_count,
                 }
 
-                # Render user HTML email template
-                user_subject = "Account Temporarily Banned Due to Non-Attendance"
-                user_html_message = render_to_string(
-                    "community/user_ban_notification.html", user_context
-                )
-                user_plain_message = strip_tags(user_html_message)  # Fallback plain text
+                # Render user HTML email template (dynamic or fallback)
+                try:
+                    user_template = EmailTemplate.objects.get(
+                        name="user_ban_notification_low_attendance"
+                    )
+                    user_subject = render_email_template_string(
+                        user_template.subject, user_context
+                    )
+                    user_html_message = render_email_template_with_base(
+                        user_template.content, user_context
+                    )
+                    user_plain_message = strip_tags(user_html_message)
+                except EmailTemplate.DoesNotExist:
+                    # Fallback to static subject and template
+                    user_subject = "Account Banned"
+                    user_html_message = render_to_string(
+                        "community/user_ban_notification_low_attendance.html", user_context
+                    )
+                    user_plain_message = strip_tags(user_html_message)
 
                 # Send email to the banned user
                 send_email_task.delay(
@@ -233,12 +250,25 @@ def check_and_ban_non_attending_users():
                     "banned_user_full_name": user.get_full_name() or user.email,
                 }
 
-                # Render admin HTML email template
-                admin_subject = f"User {user.email} Temporarily Banned"
-                admin_html_message = render_to_string(
-                    "community/admin_ban_notification.html", admin_context
-                )
-                admin_plain_message = strip_tags(admin_html_message)  # Fallback plain text
+                # Render admin email template dynamically or fall back to static
+                try:
+                    admin_template = EmailTemplate.objects.get(
+                        name="admin_user_ban_notification_low_attendance"
+                    )
+                    admin_subject = render_email_template_string(
+                        admin_template.subject, admin_context
+                    )
+                    admin_html_message = render_email_template_with_base(
+                        admin_template.content, admin_context
+                    )
+                    admin_plain_message = strip_tags(admin_html_message)
+                except EmailTemplate.DoesNotExist:
+                    logger.warning("Email template 'admin_ban_notification (en)' not found.")
+                    admin_subject = f"User Banned: {admin_context['banned_user_full_name']}"
+                    admin_html_message = render_to_string(
+                        "emails/admin_user_ban_notification_low_attendance.html", admin_context
+                    )
+                    admin_plain_message = strip_tags(admin_html_message)
 
                 # Send email to all admins
                 admin_emails = [admin.email for admin in admins]
@@ -308,14 +338,22 @@ def unban_users_after_one_month():
                 f"User {user.email} automatically unbanned after {duration} {unit}. Banned time: {user.banned_time}"
             )
 
-            # Prepare context for user email template
+            # Context for the dynamic template
             user_context = {"user": user}
 
-            # Render and send email
-            subject = "Account Unbanned"
-            html_msg = render_to_string("community/user_unban_email.html", user_context)
-            plain_msg = strip_tags(html_msg)
+            try:
+                # Attempt to fetch and render from EmailTemplate
+                template = EmailTemplate.objects.get(name="user_unban_email")
+                subject = render_email_template_string(template.subject, user_context)
+                html_msg = render_email_template_with_base(template.content, user_context)
+                plain_msg = strip_tags(html_msg)
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static template
+                subject = "Account Unbanned"
+                html_msg = render_to_string("community/user_unban_email.html", user_context)
+                plain_msg = strip_tags(html_msg)
 
+            # Send email
             send_email_task.delay(
                 subject=subject,
                 plain_message=plain_msg,
@@ -323,7 +361,7 @@ def unban_users_after_one_month():
                 html_message=html_msg,
             )
 
-            # Create notification
+            # Notification
             create_notification_for_users(
                 title_en="Account Unbanned",
                 title_ar="تم رفع الحظر عن الحساب",

@@ -11,6 +11,9 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.base.constants import VerificationType as vt
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 
@@ -41,12 +44,28 @@ def send_account_activate_mail(user: User):
             "activation_link"
         ] = f"{settings.BACKEND_HOST}/api/auth/register/verify/{token.token}/"
 
-    html_message = render_to_string(
-        "authentication/account_activation_link.html", context=context
-    )
-    plain_message = strip_tags(html_message)
+    try:
+        # Try to load dynamic email template
+        template = EmailTemplate.objects.get(name="account_activation_email")
+        subject = render_email_template_string(template.subject, context)
+        html_message = render_email_template_with_base(template.content, context)
+        plain_message = strip_tags(html_message)
 
-    send_email_task.delay(subject, plain_message, [user.email], html_message)
+    except EmailTemplate.DoesNotExist:
+        # Fallback to static subject and template
+        subject = "Activate your account"
+        html_message = render_to_string(
+            "authentication/account_activation_link.html", context=context
+        )
+        plain_message = strip_tags(html_message)
+
+    # Send email via Celery
+    send_email_task.delay(
+        subject=subject,
+        plain_message=plain_message,
+        recipient_list=[user.email],
+        html_message=html_message,
+    )
 
 
 def send_forgot_password_mail(user: User):
@@ -73,8 +92,15 @@ def send_forgot_password_mail(user: User):
             "reset_password_link"
         ] = f"{settings.FRONTEND_HOST}/login/forgot-password/{token.token}/"
 
-    html_message = render_to_string("authentication/forgot_password.html", context=context)
-    plain_message = strip_tags(html_message)
+    try:
+        # Try dynamic template first
+        template = EmailTemplate.objects.get(name="forgot_password")
+        subject = render_email_template_string(template.subject, context)
+        html_message = render_email_template_with_base(template.content, context)
+        plain_message = strip_tags(html_message)
+    except EmailTemplate.DoesNotExist:
+        html_message = render_to_string("authentication/forgot_password.html", context=context)
+        plain_message = strip_tags(html_message)
 
     send_email_task.delay(subject, plain_message, [user.email], html_message)
 
@@ -103,9 +129,16 @@ def send_contact_us_mail(contact):
             "all_data": True,
         }
 
-        # Render the contact_us.html template with all contact data
-        html_message = render_to_string("authentication/contact_us_form.html", context=context)
-        plain_message = strip_tags(html_message)
+        try:
+            # Attempt to use dynamic email template
+            template = EmailTemplate.objects.get(name="contact_us_notification")
+            subject = render_email_template_string(template.subject, context)
+            html_message = render_email_template_with_base(template.content, context)
+            plain_message = strip_tags(html_message)
+        except EmailTemplate.DoesNotExist:
+            # Fallback to default Django template
+            html_message = render_to_string("authentication/contact_us_form.html", context)
+            plain_message = strip_tags(html_message)
 
         # Send email to admins with reply_to set to the submitter's email
         send_advanced_email_task.delay(

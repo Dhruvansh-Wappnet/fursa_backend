@@ -6,11 +6,15 @@ from django.template.loader import render_to_string  # Import render_to_string f
 from django.urls import path
 from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.html import strip_tags
 
 from .constants import OrganizationStatusChoices
 from .models import OrganizationDocument
 from .models import OrganizationProfile
 from apps.authentication.tasks import send_email_task
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 
 
 class OrganizationDocumentInline(admin.TabularInline):
@@ -108,19 +112,31 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         profile.rejection_reason = None
         profile.save()
 
-        # Use a fallback name if company_name is None
-        organization_name = profile.company_name or "your organization profile"
+        # Use fallback if no name
+        organization_name = profile.company_name or "organization profile"
 
-        # Render email content using the updated template name
-        html_message = render_to_string(
-            "organizationprofile/organizationprofile_approval_email.html",
-            {"user": profile.user, "organization_name": organization_name},
-        )
-        plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been approved.\n\nThank you for your contribution!"
+        try:
+            template = EmailTemplate.objects.get(name="organization_profile_approval")
 
-        # Send approval email via Celery task
+            context = {
+                "user": profile.user,
+                "organization_name": organization_name,
+            }
+
+            subject = render_email_template_string(template.subject, context)
+            html_message = render_email_template_with_base(template.content, context)
+            plain_message = strip_tags(html_message)
+
+        except EmailTemplate.DoesNotExist:
+            subject = "Organization Profile Approved"
+            html_message = render_to_string(
+                "organizationprofile/organizationprofile_approval_email.html",
+                {"user": profile.user, "organization_name": organization_name},
+            )
+            plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been approved.\n\nThank you for your contribution!"
+
         send_email_task.delay(
-            subject="Organization Profile Approved",
+            subject=subject,
             plain_message=plain_message,
             recipient_list=[profile.user.email],
             html_message=html_message,
@@ -137,23 +153,35 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
             profile.rejection_reason = rejection_reason
             profile.save()
 
-            # Use a fallback name if company_name is None
             organization_name = profile.company_name or "your organization profile"
 
-            # Render email content using the updated template name
-            html_message = render_to_string(
-                "organizationprofile/organizationprofile_rejection_email.html",
-                {
+            try:
+                template = EmailTemplate.objects.get(name="organization_profile_rejection")
+
+                context = {
                     "user": profile.user,
                     "organization_name": organization_name,
                     "rejection_reason": rejection_reason,
-                },
-            )
-            plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
+                }
 
-            # Send rejection email via Celery task
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                subject = "Organization Profile Rejected"
+                html_message = render_to_string(
+                    "organizationprofile/organizationprofile_rejection_email.html",
+                    {
+                        "user": profile.user,
+                        "organization_name": organization_name,
+                        "rejection_reason": rejection_reason,
+                    },
+                )
+                plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
+
             send_email_task.delay(
-                subject="Organization Profile Rejected",
+                subject=subject,
                 plain_message=plain_message,
                 recipient_list=[profile.user.email],
                 html_message=html_message,

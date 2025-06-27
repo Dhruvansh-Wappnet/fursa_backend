@@ -46,11 +46,15 @@ from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
+
 
 # for listing and retreiving event I want the condition of authentication to be optional
 # for the rest of the methods I want the authentication to be required
@@ -378,15 +382,34 @@ class EventViewSet(viewsets.ModelViewSet):
 
                     # Prepare email content
                     subject = "Event Update Notification"
-                    html_message = render_to_string(
-                        "emails/event_update_notification.html",
-                        {
+                    try:
+                        # Load dynamic template from DB
+                        template = EmailTemplate.objects.get(name="event_update_notification")
+
+                        context = {
                             "user": user,
                             "event": instance,
                             "updated_fields": updated_fields,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
+                        }
+
+                        subject = render_email_template_string(template.subject, context)
+                        html_message = render_email_template_with_base(
+                            template.content, context
+                        )
+                        plain_message = strip_tags(html_message)
+
+                    except EmailTemplate.DoesNotExist:
+                        # Fallback to static template
+                        subject = f"Event Updated: {instance.title_en}"
+                        html_message = render_to_string(
+                            "emails/event_update_notification.html",
+                            {
+                                "user": user,
+                                "event": instance,
+                                "updated_fields": updated_fields,
+                            },
+                        )
+                        plain_message = strip_tags(html_message)
 
                     # Send email using Celery task
                     send_email_task.delay(
@@ -581,17 +604,29 @@ class EventViewSet(viewsets.ModelViewSet):
             registration_time = timezone.now()
 
             # Send email notification to the registered user
-            subject = "Registration Confirmation for Event"
-            html_message = render_to_string(
-                "emails/event_registration_confirmation.html",
-                {
-                    "user": request.user,
-                    "event": event,
-                },
-            )
-            plain_message = strip_tags(html_message)
+            context = {
+                "user": request.user,
+                "event": event,
+            }
+
+            try:
+                template = EmailTemplate.objects.get(name="event_registration_confirmation")
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static version
+                subject = "Registration Confirmation for Event"
+                html_message = render_to_string(
+                    "emails/event_registration_confirmation.html", context
+                )
+                plain_message = strip_tags(html_message)
+
             send_email_task.delay(
-                subject, plain_message, [request.user.email], html_message=html_message
+                subject,
+                plain_message,
+                [request.user.email],
+                html_message=html_message,
             )
 
             # Create notification for the registered user
@@ -603,30 +638,39 @@ class EventViewSet(viewsets.ModelViewSet):
                 user_ids=[request.user.id],
             )
 
-            # Send email notification to the event creator
-            creator_subject = f"New Registration: {event.title_en}"
-            creator_html_message = render_to_string(
-                "emails/event_registration_creator_notification.html",
-                {
-                    "event": event,
-                    "user": request.user,
-                    "registration_time": registration_time,
-                },
-            )
-            creator_plain_message = strip_tags(creator_html_message)
-
-            # Get the creator's email - for organization events
+            # Determine creator email
             creator_email = (
                 event.created_by.user.email
                 if hasattr(event.created_by, "user")
                 else event.created_by.email
             )
 
+            context = {
+                "event": event,
+                "user": request.user,
+                "registration_time": registration_time,
+            }
+
+            try:
+                template = EmailTemplate.objects.get(
+                    name="event_registration_creator_notification"
+                )
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static version
+                subject = f"New Registration: {event.title_en}"
+                html_message = render_to_string(
+                    "emails/event_registration_creator_notification.html", context
+                )
+                plain_message = strip_tags(html_message)
+
             send_email_task.delay(
-                creator_subject,
-                creator_plain_message,
+                subject,
+                plain_message,
                 [creator_email],
-                html_message=creator_html_message,
+                html_message=html_message,
             )
 
             # Create notification for the event creator
@@ -864,15 +908,32 @@ def update(self, request, *args, **kwargs):
 
                 # Prepare email content
                 subject = "Event Update Notification"
-                html_message = render_to_string(
-                    "emails/event_update_notification.html",
-                    {
+                try:
+                    # Load dynamic template from DB
+                    template = EmailTemplate.objects.get(name="event_update_notification")
+
+                    context = {
                         "user": user,
                         "event": instance,
                         "updated_fields": updated_fields,
-                    },
-                )
-                plain_message = strip_tags(html_message)
+                    }
+
+                    subject = render_email_template_string(template.subject, context)
+                    html_message = render_email_template_with_base(template.content, context)
+                    plain_message = strip_tags(html_message)
+
+                except EmailTemplate.DoesNotExist:
+                    # Fallback to static template
+                    subject = f"Event Updated: {instance.title_en}"
+                    html_message = render_to_string(
+                        "emails/event_update_notification.html",
+                        {
+                            "user": user,
+                            "event": instance,
+                            "updated_fields": updated_fields,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
 
                 # Send email using Celery task
                 send_email_task.delay(
@@ -1002,17 +1063,29 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             registration_time = timezone.now()
 
             # Send email notification to the registered user
-            subject = "Registration Confirmation for Event"
-            html_message = render_to_string(
-                "emails/event_registration_confirmation.html",
-                {
-                    "user": request.user,
-                    "event": event,
-                },
-            )
-            plain_message = strip_tags(html_message)
+            context = {
+                "user": request.user,
+                "event": event,
+            }
+
+            try:
+                template = EmailTemplate.objects.get(name="event_registration_confirmation")
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static version
+                subject = "Registration Confirmation for Event"
+                html_message = render_to_string(
+                    "emails/event_registration_confirmation.html", context
+                )
+                plain_message = strip_tags(html_message)
+
             send_email_task.delay(
-                subject, plain_message, [request.user.email], html_message=html_message
+                subject,
+                plain_message,
+                [request.user.email],
+                html_message=html_message,
             )
 
             # Create notification for the registered user
@@ -1025,29 +1098,39 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # Send email notification to the event creator
-            creator_subject = f"New Registration: {event.title_en}"
-            creator_html_message = render_to_string(
-                "emails/event_registration_creator_notification.html",
-                {
-                    "event": event,
-                    "user": request.user,
-                    "registration_time": registration_time,
-                },
-            )
-            creator_plain_message = strip_tags(creator_html_message)
-
-            # Get the creator's email - for organization events
+            # Determine creator email
             creator_email = (
                 event.created_by.user.email
                 if hasattr(event.created_by, "user")
                 else event.created_by.email
             )
 
+            context = {
+                "event": event,
+                "user": request.user,
+                "registration_time": registration_time,
+            }
+
+            try:
+                template = EmailTemplate.objects.get(
+                    name="event_registration_creator_notification"
+                )
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static version
+                subject = f"New Registration: {event.title_en}"
+                html_message = render_to_string(
+                    "emails/event_registration_creator_notification.html", context
+                )
+                plain_message = strip_tags(html_message)
+
             send_email_task.delay(
-                creator_subject,
-                creator_plain_message,
+                subject,
+                plain_message,
                 [creator_email],
-                html_message=creator_html_message,
+                html_message=html_message,
             )
 
             # Create notification for the event creator
@@ -2137,20 +2220,37 @@ class UnregisterEventView(APIView):
             unregistration_time = timezone.now()
 
             # Send email notification to event creator
-            html_message = render_to_string(
-                "emails/event_unregistration_notification.html",
-                {
+            try:
+                template = EmailTemplate.objects.get(name="event_unregistration_notification")
+
+                context = {
                     "event_title": event.title_en or event.title_ar,
                     "user_name": user.get_full_name(),
                     "user_email": user.email,
                     "unregistration_time": unregistration_time,
-                },
-            )
-            plain_message = strip_tags(html_message)
+                }
+
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static template
+                subject = "Event Unregistration Notification"
+                html_message = render_to_string(
+                    "emails/event_unregistration_notification.html",
+                    {
+                        "event_title": event.title_en or event.title_ar,
+                        "user_name": user.get_full_name(),
+                        "user_email": user.email,
+                        "unregistration_time": unregistration_time,
+                    },
+                )
+                plain_message = strip_tags(html_message)
 
             # Send email asynchronously
             send_email_task.delay(
-                "Event Unregistration Notification",
+                subject,
                 plain_message,
                 [event.created_by.user.email],
                 html_message=html_message,
@@ -2244,18 +2344,29 @@ class RequestEventDeletionView(APIView):
             # Send email notification to all admins
             admin_users = User.objects.filter(is_staff=True, is_active=True)
 
-            for admin in admin_users:
+            context = {
+                "event": event,
+                "request_date": now,
+                "reason": reason,
+            }
+
+            # Attempt to get dynamic template
+            try:
+                template = EmailTemplate.objects.get(name="event_deletion_request_admin")
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                subject = title_en
                 html_message = render_to_string(
-                    "emails/event_deletion_request_admin.html",
-                    {
-                        "event": event,  # Event object
-                        "request_date": now,  # Current timestamp
-                        "reason": reason,  # Reason for deletion
-                    },
+                    "emails/event_deletion_request_admin.html", context
                 )
                 plain_message = strip_tags(html_message)
+
+            # Send to all admins
+            for admin in admin_users:
                 send_email_task.delay(
-                    title_en,
+                    subject,
                     plain_message,
                     [admin.email],
                     html_message=html_message,
@@ -2339,20 +2450,29 @@ class AdminEventDeletionActionView(APIView):
                 )
 
                 # Send email notification to the user
-                html_message = render_to_string(
-                    "emails/event_deletion_approved.html",
-                    {
-                        "user": user,
-                        "event": event,
-                        "request_date": request_date,
-                        "approval_date": now,
-                    },
-                )
-                plain_message = strip_tags(html_message)
+                context = {
+                    "user": event.created_by.user,
+                    "event": event,
+                    "request_date": request_date,
+                    "approval_date": now,
+                }
+
+                try:
+                    template = EmailTemplate.objects.get(name="event_deletion_approved")
+                    subject = render_email_template_string(template.subject, context)
+                    html_message = render_email_template_with_base(template.content, context)
+                    plain_message = strip_tags(html_message)
+                except EmailTemplate.DoesNotExist:
+                    subject = title_en  # fallback subject
+                    html_message = render_to_string(
+                        "emails/event_deletion_approved.html", context
+                    )
+                    plain_message = strip_tags(html_message)
+
                 send_email_task.delay(
-                    title_en,
+                    subject,
                     plain_message,
-                    [user.email],
+                    [event.created_by.user.email],
                     html_message=html_message,
                 )
 
@@ -2377,20 +2497,34 @@ class AdminEventDeletionActionView(APIView):
                     )
 
                     # Send emails to registered users
-                    html_message_reg = render_to_string(
-                        "emails/event_deleted_notification.html",
-                        {
-                            "event": event,
-                            "deletion_date": now,
-                        },
-                    )
-                    plain_message_reg = strip_tags(html_message_reg)
+                    # Prepare context for rendering
+                    context = {
+                        "event": event,
+                        "deletion_date": now,
+                    }
 
+                    try:
+                        # Attempt to load dynamic template from database
+                        template = EmailTemplate.objects.get(name="event_deleted_notification")
+                        subject = render_email_template_string(template.subject, context)
+                        html_message_reg = render_email_template_with_base(
+                            template.content, context
+                        )
+                        plain_message_reg = strip_tags(html_message_reg)
+                    except EmailTemplate.DoesNotExist:
+                        # Fallback to static template if not found
+                        subject = reg_title_en
+                        html_message_reg = render_to_string(
+                            "emails/event_deleted_notification.html", context
+                        )
+                        plain_message_reg = strip_tags(html_message_reg)
+
+                    # Send email to all registered users
                     for reg_user_id in registered_user_ids:
                         try:
                             reg_user = User.objects.get(id=reg_user_id)
                             send_email_task.delay(
-                                reg_title_en,
+                                subject,
                                 plain_message_reg,
                                 [reg_user.email],
                                 html_message=html_message_reg,
@@ -2435,21 +2569,30 @@ class AdminEventDeletionActionView(APIView):
 
                 # Send email notification to the user
                 request_date = now - timedelta(days=1)  # Example, replace with actual logic
-                html_message = render_to_string(
-                    "emails/event_deletion_rejected.html",
-                    {
-                        "user": user,
-                        "event": event,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    },
-                )
-                plain_message = strip_tags(html_message)
+                context = {
+                    "user": event.created_by.user,
+                    "event": event,
+                    "request_date": request_date,
+                    "rejection_date": now,
+                    "rejection_reason": rejection_reason,
+                }
+
+                try:
+                    template = EmailTemplate.objects.get(name="event_deletion_rejected")
+                    subject = render_email_template_string(template.subject, context)
+                    html_message = render_email_template_with_base(template.content, context)
+                    plain_message = strip_tags(html_message)
+                except EmailTemplate.DoesNotExist:
+                    subject = title_en  # fallback
+                    html_message = render_to_string(
+                        "emails/event_deletion_rejected.html", context
+                    )
+                    plain_message = strip_tags(html_message)
+
                 send_email_task.delay(
-                    title_en,
+                    subject,
                     plain_message,
-                    [user.email],
+                    [event.created_by.user.email],
                     html_message=html_message,
                 )
 

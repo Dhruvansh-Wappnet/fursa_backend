@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from django.template.loader import render_to_string
-from django.utils import timezone
 from django.utils.html import strip_tags
 from django.utils.timezone import now
 from drf_yasg import openapi
@@ -17,6 +16,9 @@ from apps.authentication.tasks import send_email_task
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.email_template.models import EmailTemplate  # adjust import to your path
+from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
@@ -109,7 +111,7 @@ class SponsorViewSet(viewsets.ModelViewSet):
     def notify_admins_about_new_sponsor(self, sponsor):
         """Send notification and email to all admin users about new sponsor."""
         try:
-            # Prepare sponsor type name for the email template
+            # Prepare sponsor type name
             sponsor_type_name = ""
             if sponsor._sponsor_type:
                 sponsor_type_name = sponsor._sponsor_type.value_en
@@ -128,33 +130,44 @@ class SponsorViewSet(viewsets.ModelViewSet):
                     "email": sponsor.email,
                     "phone_number": sponsor.phone_number,
                     "sponsor_type_name": sponsor_type_name,
-                }
+                },
+                "created_date": now().strftime("%B %d, %Y"),
             }
 
-            # Send email to admin users
-            subject = f"New Sponsor Added: {sponsor.org_name}"
-            html_message = render_to_string("sponsors/new_sponsor_notification.html", context)
-            plain_message = strip_tags(html_message)
+            # Fetch dynamic template from DB
+            try:
+                template = EmailTemplate.objects.get(name="new_sponsor_admin_notification")
 
-            # Get admin email addresses
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                # Fallback (optional)
+                subject = f"New Sponsor Added: {sponsor.org_name}"
+                html_message = render_to_string(
+                    "sponsors/new_sponsor_admin_notification.html", context
+                )
+                plain_message = strip_tags(html_message)
+
+            # Collect emails
             admin_emails = [user.email for user in admin_users]
-            print("admin_emails", admin_emails)
-            # Send email using task
+
+            # Send email
             send_email_task.delay(
                 subject, plain_message, admin_emails, html_message=html_message
             )
 
-            # Create notification for admin users
+            # Send internal notification
             create_notification_for_users(
-                title_en=f"New Sponsor Added: {sponsor.org_name} on {timezone.now().strftime('%B %d, %Y')}",
-                title_ar=f"تمت إضافة راعي جديد: {sponsor.org_name} في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"A new sponsor '{sponsor.org_name}' has been added to the platform. The sponsor type is {sponsor_type_name if sponsor_type_name else 'not specified'}. Please review the sponsor information in the admin panel.",
-                message_ar=f"تمت إضافة راعي جديد '{sponsor.org_name}' إلى المنصة. نوع الراعي هو {sponsor_type_name if sponsor_type_name else 'غير محدد'}. يرجى مراجعة معلومات الراعي في لوحة الإدارة.",
+                title_en=f"New Sponsor Added: {sponsor.org_name} on {now().strftime('%B %d, %Y')}",
+                title_ar=f"تمت إضافة راعي جديد: {sponsor.org_name} في {now().strftime('%d/%m/%Y')}",
+                message_en=f"A new sponsor '{sponsor.org_name}' has been added to the platform. The sponsor type is {sponsor_type_name or 'not specified'}. Please review the sponsor information in the admin panel.",
+                message_ar=f"تمت إضافة راعي جديد '{sponsor.org_name}' إلى المنصة. نوع الراعي هو {sponsor_type_name or 'غير محدد'}. يرجى مراجعة معلومات الراعي في لوحة الإدارة.",
                 user_ids=admin_user_ids,
             )
 
         except Exception as e:
-            # Log error but don't affect the response
             import logging
 
             logger = logging.getLogger(__name__)
