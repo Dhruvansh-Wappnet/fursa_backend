@@ -102,6 +102,10 @@ class Config(BaseModel):
     Model to store configuration settings.
     """
 
+    class Meta:
+        verbose_name = "General Settings"
+        verbose_name_plural = "General Settings"
+
     TIME_UNIT_CHOICES = [
         ("days", "Days"),
         ("weeks", "Weeks"),
@@ -125,6 +129,9 @@ class Config(BaseModel):
         default="days",
         help_text="Unit of time for the unban duration (e.g., days, weeks, months, years).",
     )
+
+    def __str__(self):
+        return "Site Settings"
 
 
 class ExpiringToken(Token):

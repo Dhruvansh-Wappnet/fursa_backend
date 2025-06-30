@@ -1272,6 +1272,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
         default=[],
     )
     opportunity_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    all_registered_user = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = LearnServeOpportunity
@@ -1326,6 +1327,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "timeslots_display",
             "license_image",
             "opportunity_id",
+            "all_registered_user",
         ]
         read_only_fields = [
             "id",
@@ -1338,6 +1340,17 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             "location_en",
             "location_ar",
             "opportunity_id",
+            "all_registered_user",
+        ]
+
+    def get_all_registered_user(self, obj):
+        """Return a list of all registered users for this opportunity."""
+        return [
+            {
+                "id": user.user.id,
+                "email": user.user.email,
+            }
+            for user in obj.learn_serve_registrations.all()
         ]
 
     def get_interest_display(self, obj):
