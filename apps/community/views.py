@@ -204,11 +204,11 @@ class PostViewSet(viewsets.ModelViewSet):
                 Q(user__username__icontains=user_filter)
                 | Q(user__first_name__icontains=user_filter)
                 | Q(user__last_name__icontains=user_filter)
-                |
-                # Also search for full name (first + last)
-                Q(user__first_name__icontains=user_filter.split()[0])
-                if " " in user_filter
-                else Q()
+                # |
+                # # Also search for full name (first + last)
+                # Q(user__first_name__icontains=user_filter.split()[0])
+                # if " " in user_filter
+                # else Q()
             )
 
         # Boolean filters - convert string to boolean
