@@ -2,12 +2,18 @@ from __future__ import annotations
 
 from datetime import datetime
 from datetime import timedelta
+from urllib.parse import urlparse
 
+from django.core.files.storage import default_storage
 from django.db import models
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.parsers import FormParser
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
+
+from apps.organizationprofile.models import OrganizationProfile
 
 from .models import MyCalendar
 from .serializers import CalendarItemBaseSerializer
@@ -16,7 +22,48 @@ from apps.base.response import CustomResponse
 from apps.event.models import Event
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import VolunteerOpportunity
-from apps.organizationprofile.models import OrganizationProfile
+
+
+# --- UploadICSView ---
+class UploadICSView(APIView):
+    """
+    API endpoint to upload an ICS file, save it to default storage, and return the file URL + webcal URL.
+    """
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, *args, **kwargs):
+        ics_file = request.FILES.get("ics_file")
+        if not ics_file:
+            return CustomResponse(
+                data=None,
+                message_en="No ICS file provided.",
+                message_ar="لم يتم توفير ملف ICS.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Save the file to default storage (e.g., S3)
+        file_path = default_storage.save(f"calendar_ics/{ics_file.name}", ics_file)
+        file_url = default_storage.url(file_path)
+
+        # Convert to webcal URL (by replacing https with webcal)
+        webcal_url = None
+        if file_url.startswith("https://"):
+            parsed = urlparse(file_url)
+            webcal_url = f"webcal://{parsed.netloc}{parsed.path}"
+        else:
+            # Fallback for other schemes
+            webcal_url = file_url.replace("http://", "webcal://").replace(
+                "https://", "webcal://"
+            )
+
+        return CustomResponse(
+            data={"file_url": file_url, "webcal_url": webcal_url},
+            message_en="ICS file uploaded successfully.",
+            message_ar="تم رفع ملف ICS بنجاح.",
+            status_code=status.HTTP_201_CREATED,
+        )
 
 
 class UserCalendarItemsView(APIView):
