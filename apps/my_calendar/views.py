@@ -13,8 +13,6 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from apps.organizationprofile.models import OrganizationProfile
-
 from .models import MyCalendar
 from .serializers import CalendarItemBaseSerializer
 from .serializers import SimpleItemSerializer
@@ -22,6 +20,7 @@ from apps.base.response import CustomResponse
 from apps.event.models import Event
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import VolunteerOpportunity
+from apps.organizationprofile.models import OrganizationProfile
 
 
 # --- UploadICSView ---
