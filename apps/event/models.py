@@ -11,6 +11,7 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.opportunity.constants import AttendanceStatusChoices
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -276,3 +277,54 @@ class EventFeedbackLike(BaseModel):
 
     def __str__(self):
         return f"Like by {self.user} on feedback {self.feedback.id}"
+
+
+class EventOpportunityAttendance(BaseModel):
+    """
+    Model to track volunteer attendance at events via QR code scanning.
+    Records entry and exit times for each volunteer at a specific event.
+    """
+
+    registration = models.ForeignKey(
+        EventRegistration,
+        on_delete=models.CASCADE,
+        related_name="event_attendances",
+    )
+    entry_time = models.DateTimeField(null=True, blank=True)
+    exit_time = models.DateTimeField(null=True, blank=True)
+    attended_date = models.DateField(auto_now_add=True)
+    total_hours = models.FloatField(null=True, blank=True)
+    attendance_status = models.CharField(
+        max_length=20,
+        choices=AttendanceStatusChoices.choices,
+        default=AttendanceStatusChoices.PENDING,
+    )
+
+    class Meta:
+        verbose_name = "Event Opportunity Attendance"
+        verbose_name_plural = "Event Opportunity Attendances"
+        ordering = ["-attended_date", "-entry_time"]
+
+    def __str__(self):
+        return f"{self.registration.user.email} - {self.registration.event.title_en or self.registration.event.title_ar} - {self.attended_date}"
+
+    def calculate_hours(self):
+        """Calculate the total hours if both entry and exit times are available"""
+        if self.entry_time and self.exit_time and self.exit_time > self.entry_time:
+            delta = self.exit_time - self.entry_time
+            return round(
+                delta.total_seconds() / 3600, 2
+            )  # Convert to hours with 2 decimal precision
+        return None
+
+    def save(self, *args, **kwargs):
+        # Set attendance status based on entry/exit times
+        if self.entry_time and self.exit_time:
+            self.attendance_status = AttendanceStatusChoices.COMPLETED
+            self.total_hours = self.calculate_hours()
+        elif self.entry_time:
+            self.attendance_status = AttendanceStatusChoices.ENTRY
+        else:
+            self.attendance_status = AttendanceStatusChoices.PENDING
+
+        super().save(*args, **kwargs)
