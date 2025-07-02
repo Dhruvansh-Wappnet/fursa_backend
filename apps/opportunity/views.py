@@ -57,6 +57,7 @@ from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
+from .serializers import EventOpportunityAttendanceSerializer
 from .serializers import FeedbackLikeSerializer
 from .serializers import fetch_location_from_google_api
 from .serializers import LearnServeOpportunityListRegistrationSerializer
@@ -79,6 +80,7 @@ from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
 from apps.email_template.utils import render_email_template_with_base
 from apps.event.models import Event
+from apps.event.models import EventOpportunityAttendance
 from apps.event.serializers import EventSerializer
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
@@ -3476,203 +3478,316 @@ class VolunteerAttendanceView(APIView):
         opportunity_id = request.data.get("opportunity_id")
         volunteer_uuid = request.data.get("volunteer_uuid")
         attendance_type = request.data.get("attendance_type")
+        event_id = request.data.get("event_id")
 
-        # return CustomResponse(
-        #     message_en="Success",
-        #     message_ar="نجاح",
-        #     status_code=status.HTTP_200_OK,
-        #     )
-
-        # Validate required parameters
-        missing_params = []
-        if not opportunity_id:
-            missing_params.append("opportunity_id")
-
-        if not volunteer_uuid:
-            missing_params.append("volunteer_uuid")
-
-        if missing_params:
+        # Only one of event_id or opportunity_id must be provided
+        if not opportunity_id and not event_id:
             return CustomResponse(
-                message_en=f"Missing required parameter(s): {', '.join(missing_params)}",
-                message_ar=f"المعلمات المطلوبة مفقودة: {', '.join(missing_params)}",
+                message_en="Either 'opportunity_id' or 'event_id' must be provided.",
+                message_ar="يجب توفير إما 'opportunity_id' أو 'event_id'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if opportunity_id and event_id:
+            return CustomResponse(
+                message_en="Only one of 'opportunity_id' or 'event_id' must be provided.",
+                message_ar="يجب توفير واحد فقط من 'opportunity_id' أو 'event_id'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Validate attendance_type if provided
-        if attendance_type and attendance_type not in [
-            AttendanceStatusChoices.ENTRY,
-            AttendanceStatusChoices.EXIT,
-        ]:
-            return CustomResponse(
-                message_en=f"Attendance type must be either '{AttendanceStatusChoices.ENTRY}' or '{AttendanceStatusChoices.EXIT}'.",
-                message_ar=f"يجب أن يكون نوع الحضور إما '{AttendanceStatusChoices.ENTRY}' أو '{AttendanceStatusChoices.EXIT}'.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Validate the opportunity exists and user has permission
-        try:
-            opportunity = VolunteerOpportunity.objects.get(id=opportunity_id, is_deleted=False)
-
-            # Check if user has permission to manage attendance for this opportunity
-            if opportunity.created_by != request.user:
+        if opportunity_id:
+            # ...existing code for opportunity_id logic...
+            missing_params = []
+            if not opportunity_id:
+                missing_params.append("opportunity_id")
+            if not volunteer_uuid:
+                missing_params.append("volunteer_uuid")
+            if missing_params:
                 return CustomResponse(
-                    message_en="You don't have permission to manage attendance for this opportunity.",
-                    message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",
-                    status_code=status.HTTP_403_FORBIDDEN,
+                    message_en=f"Missing required parameter(s): {', '.join(missing_params)}",
+                    message_ar=f"المعلمات المطلوبة مفقودة: {', '.join(missing_params)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
                 )
-
-        except VolunteerOpportunity.DoesNotExist:
-            return CustomResponse(
-                message_en="Opportunity does not exist.",
-                message_ar="الفرصة غير موجودة.",
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-
-        # Validate the volunteer exists
-        try:
-            volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
-        except VolunteerProfile.DoesNotExist:
-            return CustomResponse(
-                message_en="Volunteer does not exist.",
-                message_ar="المتطوع غير موجود.",
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-
-        # Validate registration
-        # try:
-        #     registration = VolunteerOpportunityRegistration.objects.get(
-        #         opportunity=opportunity, user=volunteer.user, is_deleted=False
-        #     )
-
-        # if registration.status != OrganizationStatusChoices.APPROVED:
-        #     return CustomResponse(
-        #         message_en=f"Volunteer registration has not been approved yet. Current status: {registration.status}",
-        #         message_ar=f"لم يتم الموافقة على تسجيل المتطوع بعد. الحالة الحالية: {registration.status}",
-        #         status_code=status.HTTP_400_BAD_REQUEST,
-        #     )
-
-        # except VolunteerOpportunityRegistration.DoesNotExist:
-        #     return CustomResponse(
-        #         message_en="This volunteer is not registered for this opportunity. Please register before checking in.",
-        #         message_ar="هذا المتطوع غير مسجل لهذه الفرصة. يرجى التسجيل قبل تسجيل الدخول.",
-        #         status_code=status.HTTP_400_BAD_REQUEST,
-        #     )
-
-        data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
-
-        # Add attendance_type only if it's provided
-        if attendance_type:
-            data["attendance_type"] = attendance_type
-
-        serializer = VolunteerOpportunityAttendanceSerializer(
-            data=data, context={"request": request}
-        )
-
-        try:
-            serializer.is_valid(raise_exception=True)
-            attendance = serializer.save()
-
-            volunteer_name = (
-                attendance.registration.user.get_full_name()
-                or attendance.registration.user.email
-            )
-
-            # Determine the type of action that was taken
-            if attendance.attendance_status == AttendanceStatusChoices.ENTRY:
-                # Entry was recorded
-                # Get total attendance for this volunteer at this opportunity
-                total_attendance_count = VolunteerOpportunityAttendance.objects.filter(
-                    registration__user=attendance.registration.user,
-                    registration__opportunity=attendance.registration.opportunity,
-                    is_deleted=False,
-                ).count()
-
-                # Get completed attendance count
-                completed_attendance_count = VolunteerOpportunityAttendance.objects.filter(
-                    registration__user=attendance.registration.user,
-                    registration__opportunity=attendance.registration.opportunity,
-                    attendance_status=AttendanceStatusChoices.COMPLETED,
-                    is_deleted=False,
-                ).count()
-
+            if attendance_type and attendance_type not in [
+                AttendanceStatusChoices.ENTRY,
+                AttendanceStatusChoices.EXIT,
+            ]:
                 return CustomResponse(
-                    message_en=f"Entry time recorded for {volunteer_name}.",
-                    message_ar=f"تم تسجيل وقت الدخول لـ {volunteer_name}.",
-                    data={
-                        "id": attendance.id,
-                        "volunteer_name": volunteer_name,
-                        "entry_time": attendance.entry_time,
-                        "status": AttendanceStatusChoices.ENTRY,
-                        "total_attendances": total_attendance_count,
-                        "completed_attendances": completed_attendance_count,
-                    },
-                    status_code=status.HTTP_200_OK,
+                    message_en=f"Attendance type must be either '{AttendanceStatusChoices.ENTRY}' or '{AttendanceStatusChoices.EXIT}'.",
+                    message_ar=f"يجب أن يكون نوع الحضور إما '{AttendanceStatusChoices.ENTRY}' أو '{AttendanceStatusChoices.EXIT}'.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
                 )
-            elif attendance.attendance_status == AttendanceStatusChoices.COMPLETED:
-                # Exit was recorded - include statistics
-                volunteer = attendance.registration.user.volunteer_profile
-
-                # Calculate total hours for this volunteer at this opportunity
-                total_hours = (
-                    VolunteerOpportunityAttendance.objects.filter(
+            try:
+                opportunity = VolunteerOpportunity.objects.get(
+                    id=opportunity_id, is_deleted=False
+                )
+                if opportunity.created_by != request.user:
+                    return CustomResponse(
+                        message_en="You don't have permission to manage attendance for this opportunity.",
+                        message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",
+                        status_code=status.HTTP_403_FORBIDDEN,
+                    )
+            except VolunteerOpportunity.DoesNotExist:
+                return CustomResponse(
+                    message_en="Opportunity does not exist.",
+                    message_ar="الفرصة غير موجودة.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+            try:
+                volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+            except VolunteerProfile.DoesNotExist:
+                return CustomResponse(
+                    message_en="Volunteer does not exist.",
+                    message_ar="المتطوع غير موجود.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+            data = {"volunteer_uuid": volunteer_uuid, "opportunity_id": opportunity_id}
+            if attendance_type:
+                data["attendance_type"] = attendance_type
+            serializer = VolunteerOpportunityAttendanceSerializer(
+                data=data, context={"request": request}
+            )
+            try:
+                serializer.is_valid(raise_exception=True)
+                attendance = serializer.save()
+                volunteer_name = (
+                    attendance.registration.user.get_full_name()
+                    or attendance.registration.user.email
+                )
+                if attendance.attendance_status == AttendanceStatusChoices.ENTRY:
+                    total_attendance_count = VolunteerOpportunityAttendance.objects.filter(
+                        registration__user=attendance.registration.user,
+                        registration__opportunity=attendance.registration.opportunity,
+                        is_deleted=False,
+                    ).count()
+                    completed_attendance_count = VolunteerOpportunityAttendance.objects.filter(
                         registration__user=attendance.registration.user,
                         registration__opportunity=attendance.registration.opportunity,
                         attendance_status=AttendanceStatusChoices.COMPLETED,
                         is_deleted=False,
-                    ).aggregate(Sum("total_hours"))["total_hours__sum"]
-                    or 0
-                )
-
-                return CustomResponse(
-                    message_en=f"Exit time recorded for {volunteer_name}.",
-                    message_ar=f"تم تسجيل وقت الخروج لـ {volunteer_name}.",
-                    data={
-                        "id": attendance.id,
-                        "volunteer_name": volunteer_name,
-                        "entry_time": attendance.entry_time,
-                        "exit_time": attendance.exit_time,
-                        "hours_contributed": attendance.total_hours,
-                        "status": AttendanceStatusChoices.COMPLETED,
-                        "total_hours_at_opportunity": round(total_hours, 2),
-                        "volunteer_statistics": {
-                            "total_hours": volunteer.total_volunteer_hours,
-                            "current_year_hours": volunteer.current_year_hours,
-                            "total_opportunities": volunteer.total_opportunities,
+                    ).count()
+                    return CustomResponse(
+                        message_en=f"Entry time recorded for {volunteer_name}.",
+                        message_ar=f"تم تسجيل وقت الدخول لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "status": AttendanceStatusChoices.ENTRY,
+                            "total_attendances": total_attendance_count,
+                            "completed_attendances": completed_attendance_count,
                         },
-                    },
-                    status_code=status.HTTP_200_OK,
-                )
-            else:
+                        status_code=status.HTTP_200_OK,
+                    )
+                elif attendance.attendance_status == AttendanceStatusChoices.COMPLETED:
+                    volunteer = attendance.registration.user.volunteer_profile
+                    total_hours = (
+                        VolunteerOpportunityAttendance.objects.filter(
+                            registration__user=attendance.registration.user,
+                            registration__opportunity=attendance.registration.opportunity,
+                            attendance_status=AttendanceStatusChoices.COMPLETED,
+                            is_deleted=False,
+                        ).aggregate(Sum("total_hours"))["total_hours__sum"]
+                        or 0
+                    )
+                    return CustomResponse(
+                        message_en=f"Exit time recorded for {volunteer_name}.",
+                        message_ar=f"تم تسجيل وقت الخروج لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "exit_time": attendance.exit_time,
+                            "hours_contributed": attendance.total_hours,
+                            "status": AttendanceStatusChoices.COMPLETED,
+                            "total_hours_at_opportunity": round(total_hours, 2),
+                            "volunteer_statistics": {
+                                "total_hours": volunteer.total_volunteer_hours,
+                                "current_year_hours": volunteer.current_year_hours,
+                                "total_opportunities": volunteer.total_opportunities,
+                            },
+                        },
+                        status_code=status.HTTP_200_OK,
+                    )
+                else:
+                    return CustomResponse(
+                        message_en=f"Attendance status updated for {volunteer_name}.",
+                        message_ar=f"تم تحديث حالة الحضور لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "exit_time": attendance.exit_time,
+                            "status": attendance.attendance_status,
+                        },
+                        status_code=status.HTTP_200_OK,
+                    )
+            except serializers.ValidationError as e:
+                error_detail = e.detail
+                error_message = "Validation error"
+                if isinstance(error_detail, dict):
+                    if "registration" in error_detail:
+                        error_message = (
+                            error_detail["registration"][0]
+                            if isinstance(error_detail["registration"], list)
+                            else error_detail["registration"]
+                        )
+                    elif "attendance_type" in error_detail:
+                        error_message = (
+                            error_detail["attendance_type"][0]
+                            if isinstance(error_detail["attendance_type"], list)
+                            else error_detail["attendance_type"]
+                        )
                 return CustomResponse(
-                    message_en=f"Attendance status updated for {volunteer_name}.",
-                    message_ar=f"تم تحديث حالة الحضور لـ {volunteer_name}.",
-                    data={
-                        "id": attendance.id,
-                        "volunteer_name": volunteer_name,
-                        "entry_time": attendance.entry_time,
-                        "exit_time": attendance.exit_time,
-                        "status": attendance.attendance_status,
-                    },
-                    status_code=status.HTTP_200_OK,
+                    message_en=error_message,
+                    message_ar="خطأ في التحقق",
+                    data=error_detail,
+                    status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        except serializers.ValidationError as e:
-            error_detail = e.detail
-            error_message = "Validation error"
-
-            # Extract more specific error messages if available
-            if isinstance(error_detail, dict):
-                if "registration" in error_detail:
-                    error_message = error_detail["registration"]
-                elif "attendance_type" in error_detail:
-                    error_message = error_detail["attendance_type"]
-
-            return CustomResponse(
-                message_en=error_message,
-                message_ar="خطأ في التحقق",
-                data=error_detail,
-                status_code=status.HTTP_400_BAD_REQUEST,
+        if event_id:
+            # ...logic for event_id using EventOpportunityAttendanceSerializer...
+            missing_params = []
+            if not event_id:
+                missing_params.append("event_id")
+            if not volunteer_uuid:
+                missing_params.append("volunteer_uuid")
+            if missing_params:
+                return CustomResponse(
+                    message_en=f"Missing required parameter(s): {', '.join(missing_params)}",
+                    message_ar=f"المعلمات المطلوبة مفقودة: {', '.join(missing_params)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            if attendance_type and attendance_type not in [
+                AttendanceStatusChoices.ENTRY,
+                AttendanceStatusChoices.EXIT,
+            ]:
+                return CustomResponse(
+                    message_en=f"Attendance type must be either '{AttendanceStatusChoices.ENTRY}' or '{AttendanceStatusChoices.EXIT}'.",
+                    message_ar=f"يجب أن يكون نوع الحضور إما '{AttendanceStatusChoices.ENTRY}' أو '{AttendanceStatusChoices.EXIT}'.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                event = Event.objects.get(id=event_id, is_deleted=False)
+                if event.created_by.user != request.user:
+                    return CustomResponse(
+                        message_en="You don't have permission to manage attendance for this event.",
+                        message_ar="ليس لديك إذن لإدارة الحضور لهذا الحدث.",
+                        status_code=status.HTTP_403_FORBIDDEN,
+                    )
+            except Event.DoesNotExist:
+                return CustomResponse(
+                    message_en="Event does not exist.",
+                    message_ar="الحدث غير موجود.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+            try:
+                volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+            except VolunteerProfile.DoesNotExist:
+                return CustomResponse(
+                    message_en="Volunteer does not exist.",
+                    message_ar="المتطوع غير موجود.",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+            data = {"volunteer_uuid": volunteer_uuid, "event_id": event_id}
+            if attendance_type:
+                data["attendance_type"] = attendance_type
+            serializer = EventOpportunityAttendanceSerializer(
+                data=data, context={"request": request}
             )
+            try:
+                serializer.is_valid(raise_exception=True)
+                attendance = serializer.save()
+                volunteer_name = (
+                    attendance.registration.user.get_full_name()
+                    or attendance.registration.user.email
+                )
+                if attendance.attendance_status == AttendanceStatusChoices.ENTRY:
+                    total_attendance_count = EventOpportunityAttendance.objects.filter(
+                        registration__user=attendance.registration.user,
+                        registration__event=attendance.registration.event,
+                    ).count()
+                    completed_attendance_count = EventOpportunityAttendance.objects.filter(
+                        registration__user=attendance.registration.user,
+                        registration__event=attendance.registration.event,
+                        attendance_status=AttendanceStatusChoices.COMPLETED,
+                    ).count()
+                    return CustomResponse(
+                        message_en=f"Entry time recorded for {volunteer_name}.",
+                        message_ar=f"تم تسجيل وقت الدخول لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "status": AttendanceStatusChoices.ENTRY,
+                            "total_attendances": total_attendance_count,
+                            "completed_attendances": completed_attendance_count,
+                        },
+                        status_code=status.HTTP_200_OK,
+                    )
+                elif attendance.attendance_status == AttendanceStatusChoices.COMPLETED:
+                    volunteer = attendance.registration.user.volunteer_profile
+                    total_hours = (
+                        EventOpportunityAttendance.objects.filter(
+                            registration__user=attendance.registration.user,
+                            registration__event=attendance.registration.event,
+                            attendance_status=AttendanceStatusChoices.COMPLETED,
+                        ).aggregate(Sum("total_hours"))["total_hours__sum"]
+                        or 0
+                    )
+                    return CustomResponse(
+                        message_en=f"Exit time recorded for {volunteer_name}.",
+                        message_ar=f"تم تسجيل وقت الخروج لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "exit_time": attendance.exit_time,
+                            "hours_contributed": attendance.total_hours,
+                            "status": AttendanceStatusChoices.COMPLETED,
+                            "total_hours_at_event": round(total_hours, 2),
+                            "volunteer_statistics": {
+                                "total_hours": volunteer.total_volunteer_hours,
+                                "current_year_hours": volunteer.current_year_hours,
+                                "total_opportunities": volunteer.total_opportunities,
+                            },
+                        },
+                        status_code=status.HTTP_200_OK,
+                    )
+                else:
+                    return CustomResponse(
+                        message_en=f"Attendance status updated for {volunteer_name}.",
+                        message_ar=f"تم تحديث حالة الحضور لـ {volunteer_name}.",
+                        data={
+                            "id": attendance.id,
+                            "volunteer_name": volunteer_name,
+                            "entry_time": attendance.entry_time,
+                            "exit_time": attendance.exit_time,
+                            "status": attendance.attendance_status,
+                        },
+                        status_code=status.HTTP_200_OK,
+                    )
+            except serializers.ValidationError as e:
+                error_detail = e.detail
+                error_message = "Validation error"
+                if isinstance(error_detail, dict):
+                    if "registration" in error_detail:
+                        error_message = (
+                            error_detail["registration"][0]
+                            if isinstance(error_detail["registration"], list)
+                            else error_detail["registration"]
+                        )
+                    elif "attendance_type" in error_detail:
+                        error_message = (
+                            error_detail["attendance_type"][0]
+                            if isinstance(error_detail["attendance_type"], list)
+                            else error_detail["attendance_type"]
+                        )
+                return CustomResponse(
+                    message_en=error_message,
+                    message_ar="خطأ في التحقق",
+                    data=error_detail,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
 
 
 class VolunteerAttendanceHistoryView(generics.ListAPIView):

@@ -30,6 +30,7 @@ from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.event.models import EventOpportunityAttendance
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
@@ -3731,15 +3732,15 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
             )
 
             # Check if registration is approved
-            if registration.status != OrganizationStatusChoices.APPROVED:
-                raise serializers.ValidationError(
-                    {
-                        "registration": {
-                            "en": f"Volunteer registration has not been approved. Current status: {registration.status}",
-                            "ar": f"لم يتم الموافقة على تسجيل المتطوع. الحالة الحالية: {registration.status}",
-                        }
-                    }
-                )
+            # if registration.status != OrganizationStatusChoices.APPROVED:
+            #     raise serializers.ValidationError(
+            #         {
+            #             "registration": {
+            #                 "en": f"Volunteer registration has not been approved. Current status: {registration.status}",
+            #                 "ar": f"لم يتم الموافقة على تسجيل المتطوع. الحالة الحالية: {registration.status}",
+            #             }
+            #         }
+            #     )
 
         except VolunteerOpportunityRegistration.DoesNotExist:
             raise serializers.ValidationError(
@@ -3903,3 +3904,168 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
                 stats.opportunities_participated += 1
 
             stats.save()
+
+
+class EventOpportunityAttendanceSerializer(serializers.ModelSerializer):
+    volunteer_uuid = serializers.CharField(write_only=True, required=True)
+    event_id = serializers.IntegerField(write_only=True, required=True)
+    attendance_type = serializers.ChoiceField(
+        choices=[
+            (AttendanceStatusChoices.ENTRY, "Entry"),
+            (AttendanceStatusChoices.EXIT, "Exit"),
+        ],
+        write_only=True,
+        required=False,
+    )
+    volunteer_name = serializers.SerializerMethodField(read_only=True)
+    event_title = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = EventOpportunityAttendance
+        fields = [
+            "id",
+            "registration",
+            "volunteer_uuid",
+            "volunteer_name",
+            "event_id",
+            "event_title",
+            "entry_time",
+            "exit_time",
+            "attended_date",
+            "total_hours",
+            "attendance_status",
+            "attendance_type",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "registration",
+            "volunteer_name",
+            "event_title",
+            "total_hours",
+            "attendance_status",
+            "attended_date",
+            "created_at",
+            "updated_at",
+            "entry_time",
+            "exit_time",
+        ]
+
+    def get_volunteer_name(self, obj):
+        if obj.registration and obj.registration.user:
+            user = obj.registration.user
+            return user.get_full_name() or user.email
+        return None
+
+    def get_event_title(self, obj):
+        if obj.registration and hasattr(obj.registration, "event") and obj.registration.event:
+            return obj.registration.event.title_en or obj.registration.event.title_ar
+        return None
+
+    def validate(self, data):
+        from apps.volunteerprofile.models import VolunteerProfile
+        from apps.event.models import Event, EventRegistration
+
+        volunteer_uuid = data.get("volunteer_uuid")
+        event_id = data.get("event_id")
+
+        try:
+            volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
+        except VolunteerProfile.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "volunteer_uuid": {
+                        "en": "Volunteer with this UUID does not exist.",
+                        "ar": "المتطوع بهذا المعرف UUID غير موجود.",
+                    }
+                }
+            )
+
+        try:
+            event = Event.objects.get(id=event_id, is_deleted=False)
+        except Event.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "event_id": {
+                        "en": "Event with this ID does not exist.",
+                        "ar": "الحدث بهذا المعرف ID غير موجود.",
+                    }
+                }
+            )
+
+        # Check if volunteer is registered for this event
+        try:
+            registration = EventRegistration.objects.get(event=event, user=volunteer.user)
+        except EventRegistration.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "registration": {
+                        "en": "This volunteer is not registered for this event. Please register before checking in.",
+                        "ar": "هذا المتطوع غير مسجل لهذا الحدث. يرجى التسجيل قبل تسجيل الدخول.",
+                    }
+                }
+            )
+
+        data["registration"] = registration
+        return data
+
+    def create(self, validated_data):
+        from apps.event.models import EventOpportunityAttendance
+
+        registration = validated_data.get("registration")
+        attendance_type = validated_data.pop("attendance_type", None)
+        validated_data.pop("volunteer_uuid", None)
+        validated_data.pop("event_id", None)
+
+        today = timezone.now().date()
+        current_time = timezone.now()
+
+        attendance_records = EventOpportunityAttendance.objects.filter(
+            registration=registration, attended_date=today
+        ).order_by("-created_at")
+
+        if attendance_records.exists():
+            attendance = attendance_records.first()
+            if attendance_type:
+                if attendance_type == AttendanceStatusChoices.ENTRY:
+                    attendance.entry_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.ENTRY
+                elif attendance_type == AttendanceStatusChoices.EXIT and attendance.entry_time:
+                    attendance.exit_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.COMPLETED
+                    attendance.total_hours = (
+                        attendance.calculate_hours()
+                        if hasattr(attendance, "calculate_hours")
+                        else None
+                    )
+            else:
+                if not attendance.entry_time:
+                    attendance.entry_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.ENTRY
+                elif not attendance.exit_time:
+                    attendance.exit_time = current_time
+                    attendance.attendance_status = AttendanceStatusChoices.COMPLETED
+                    attendance.total_hours = (
+                        attendance.calculate_hours()
+                        if hasattr(attendance, "calculate_hours")
+                        else None
+                    )
+                else:
+                    attendance = EventOpportunityAttendance.objects.create(
+                        registration=registration,
+                        entry_time=current_time,
+                        attended_date=today,
+                        attendance_status=AttendanceStatusChoices.ENTRY,
+                    )
+                    return attendance
+            attendance.save()
+            return attendance
+        else:
+            attendance = EventOpportunityAttendance.objects.create(
+                registration=registration,
+                entry_time=current_time,
+                attended_date=today,
+                attendance_status=AttendanceStatusChoices.ENTRY,
+            )
+            return attendance
