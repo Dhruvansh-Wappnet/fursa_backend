@@ -4,8 +4,11 @@ from datetime import datetime
 from mimetypes import guess_type
 
 from django.core.files.storage import default_storage
+from django.db.models import CharField
 from django.db.models import Q
 from django.db.models import Sum
+from django.db.models import Value
+from django.db.models.functions import Concat
 from django.http import HttpResponse
 from django.http import JsonResponse
 from rest_framework import generics
@@ -20,6 +23,7 @@ from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
+from apps.opportunity.models import ScanPermission
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.opportunity.serializers import VolunteerOpportunityRegistrationSerializer
@@ -32,6 +36,7 @@ from apps.volunteerprofile.serializers import TopVolunteerIndividualSerializer
 from apps.volunteerprofile.serializers import TopVolunteerTeamSerializer
 from apps.volunteerprofile.serializers import VolunteerDetailViewSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileSerializer
+from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
 from apps.volunteerprofile.serializers import VolunteerStatisticsSummaryListSerializer
 
 
@@ -866,3 +871,71 @@ class VolunteerDetailView(generics.RetrieveAPIView):
         context = super().get_serializer_context()
         context["paginator"] = self.pagination_class()
         return context
+
+
+class AllVolunteersListView(generics.ListAPIView):
+    """
+    API to list all volunteers (not deleted, not banned, verified) with pagination.
+    Any authenticated user can access.
+    """
+
+    serializer_class = VolunteerProfileWithUserSerializer
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = (
+            VolunteerProfile.objects.filter(
+                is_deleted=False,
+                is_verified=True,
+                user__is_banned=False,
+                user__user_type="volunteer",
+            )
+            .select_related("user")
+            .order_by("-current_year_hours")
+        )
+
+        # Exclude the requesting user if they are a volunteer
+        user = self.request.user
+        if hasattr(user, "volunteer_profile"):
+            queryset = queryset.exclude(user=user)
+
+        # Exclude volunteers already in ScanPermission for the given opportunity or event
+        opportunity_id = self.request.query_params.get("opportunity_id")
+        event_id = self.request.query_params.get("event_id")
+        scan_permission_filter = {}
+        if opportunity_id:
+            scan_permission_filter["opportunity_id"] = opportunity_id
+        if event_id:
+            scan_permission_filter["event_id"] = event_id
+        if scan_permission_filter:
+            scan_user_ids = ScanPermission.objects.filter(
+                is_allowed=True, **scan_permission_filter
+            ).values_list("user_id", flat=True)
+            queryset = queryset.exclude(user_id__in=scan_user_ids)
+
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.annotate(
+                full_name=Concat(
+                    "user__first_name", Value(" "), "user__last_name", output_field=CharField()
+                )
+            ).filter(Q(user__email__icontains=search) | Q(full_name__icontains=search))
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        serializer = (
+            self.get_serializer(page, many=True)
+            if page is not None
+            else self.get_serializer(queryset, many=True)
+        )
+        data = serializer.data
+        if page is not None:
+            return self.get_paginated_response(data)
+        return CustomResponse(
+            data=data,
+            message_en="Volunteers retrieved successfully.",
+            message_ar="تم استرجاع المتطوعين بنجاح.",
+            status_code=200,
+        )

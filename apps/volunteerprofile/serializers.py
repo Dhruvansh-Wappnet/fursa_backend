@@ -14,6 +14,7 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import VolunteerOpportunity
+from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
 
@@ -476,3 +477,7 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
             return paginator.get_paginated_response(serialized_data).data
 
         return VolunteerOpportunityDetailSerializer(opportunities, many=True).data
+
+
+class VolunteerProfileWithUserSerializer(VolunteerProfileSerializer):
+    user = CustomUserSerializer(read_only=True)

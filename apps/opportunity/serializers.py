@@ -17,6 +17,7 @@ from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
 from .models import OpportunityImage
 from .models import OpportunitySponsorImage
+from .models import ScanPermission
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityAttendance
@@ -30,6 +31,7 @@ from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
+from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
@@ -150,6 +152,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     gender_display = serializers.SerializerMethodField()
     is_public = serializers.SerializerMethodField()
+    user_contact_number = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = User  # Assuming CustomUser, not User
@@ -172,8 +175,14 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "twitter_link",
             "gender_display",
             "is_public",
+            "user_contact_number",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
+
+    def get_user_contact_number(self, obj):
+        if not obj.country_code:
+            return obj.phone_number
+        return f"{obj.country_code}-{obj.phone_number}"
 
     def get_is_public(self, obj):
         if obj.user_type == UserType.ORGANIZATIONS and hasattr(obj, "organizer_profile"):
@@ -223,6 +232,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
 
 
 class VolunteerOpportunitySerializer(serializers.ModelSerializer):
+    has_scan_permission = serializers.SerializerMethodField(read_only=True)
     opportunity_images = OpportunityImageSerializer(many=True, read_only=True)
     opportunity_sponsor_images = OpportunitySponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
@@ -321,6 +331,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "total_roles",
             "all_registered_user",
             "opportunity_id",
+            "has_scan_permission",
         ]
         read_only_fields = [
             "id",
@@ -339,6 +350,15 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "all_registered_user",
             "opportunity_id",
         ]
+
+    def get_has_scan_permission(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+        scan_perm = ScanPermission.objects.filter(
+            opportunity=obj, user=request.user, is_deleted=False
+        ).first()
+        return bool(scan_perm and scan_perm.is_allowed)
 
     def get_all_registered_user(self, obj):
         """Return a list of all registered users for this opportunity."""
@@ -4069,3 +4089,98 @@ class EventOpportunityAttendanceSerializer(serializers.ModelSerializer):
                 attendance_status=AttendanceStatusChoices.ENTRY,
             )
             return attendance
+
+
+class ScanPermissionBulkSerializer(serializers.Serializer):
+    user_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        allow_empty=False,
+        write_only=True,
+        help_text="List of user IDs to grant/revoke scan permission.",
+    )
+    is_allowed = serializers.BooleanField()
+    opportunity_id = serializers.IntegerField(required=False)
+    event_id = serializers.IntegerField(required=False)
+
+    def validate(self, attrs):
+        opportunity_id = attrs.get("opportunity_id")
+        event_id = attrs.get("event_id")
+        if not opportunity_id and not event_id:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Either opportunity_id or event_id is required.",
+                        "ar": "مطلوب معرف الفرصة أو معرف الحدث.",
+                    }
+                }
+            )
+        if opportunity_id and event_id:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": {
+                        "en": "Provide only one of opportunity_id or event_id, not both.",
+                        "ar": "يرجى تقديم معرف واحد فقط: الفرصة أو الحدث.",
+                    }
+                }
+            )
+        # Validate existence
+        if opportunity_id:
+            try:
+                opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+                attrs["opportunity"] = opportunity
+            except VolunteerOpportunity.DoesNotExist:
+                raise serializers.ValidationError(
+                    {
+                        "opportunity_id": {
+                            "en": "Opportunity does not exist.",
+                            "ar": "الفرصة غير موجودة.",
+                        }
+                    }
+                )
+        if event_id:
+            try:
+                event = Event.objects.get(id=event_id)
+                attrs["event"] = event
+            except Event.DoesNotExist:
+                raise serializers.ValidationError(
+                    {"event_id": {"en": "Event does not exist.", "ar": "الحدث غير موجود."}}
+                )
+        # Validate users
+        user_ids = attrs["user_ids"]
+        users = list(User.objects.filter(id__in=user_ids))
+        if len(users) != len(user_ids):
+            found_ids = {u.id for u in users}
+            missing = [uid for uid in user_ids if uid not in found_ids]
+            raise serializers.ValidationError(
+                {
+                    "user_ids": {
+                        "en": f"User(s) not found: {missing}",
+                        "ar": f"المستخدمون غير موجودين: {missing}",
+                    }
+                }
+            )
+        attrs["users"] = users
+        return attrs
+
+    def create(self, validated_data):
+        users = validated_data["users"]
+        is_allowed = validated_data["is_allowed"]
+        opportunity = validated_data.get("opportunity")
+        event = validated_data.get("event")
+        results = []
+        for user in users:
+            obj, _ = ScanPermission.objects.update_or_create(
+                user=user,
+                opportunity=opportunity if opportunity else None,
+                event=event if event else None,
+                defaults={"is_allowed": is_allowed},
+            )
+            results.append(
+                {
+                    "user_id": user.id,
+                    "is_allowed": obj.is_allowed,
+                    "opportunity_id": opportunity.id if opportunity else None,
+                    "event_id": event.id if event else None,
+                }
+            )
+        return results

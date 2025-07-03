@@ -15,6 +15,7 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.event.models import Event
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
@@ -549,3 +550,45 @@ class VolunteerOpportunityAttendance(BaseModel):
             self.attendance_status = AttendanceStatusChoices.PENDING
 
         super().save(*args, **kwargs)
+
+
+class ScanPermission(BaseModel):
+    """
+    Model to manage scan permissions for users to scan QR codes at volunteer opportunities.
+    """
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="scan_permissions",
+    )
+    opportunity = models.ForeignKey(
+        VolunteerOpportunity,
+        on_delete=models.CASCADE,
+        related_name="scan_permissions",
+        null=True,
+        blank=True,
+    )
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="scan_permissions",
+        null=True,
+        blank=True,
+    )
+    is_allowed = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("user", "opportunity", "event")
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(opportunity__isnull=False, event__isnull=True)
+                    | models.Q(opportunity__isnull=True, event__isnull=False)
+                ),
+                name="one_opportunity_or_event_only",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.email} - {'Opportunity: ' + str(self.opportunity) if self.opportunity else 'Event: ' + str(self.event)} - Allowed: {self.is_allowed}"

@@ -22,6 +22,8 @@ from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
 from .views import RequestOpportunityDeletionView
+from .views import ScanPermissionBulkUpdateView
+from .views import ScanPermissionListView
 from .views import UnregisterLearnServeOpportunityView
 from .views import UnregisterVolunteerOpportunityView
 from .views import UpdateAttendanceView
@@ -77,6 +79,16 @@ urlpatterns = [
         "volunteer-opportunity-registrations/direct-unregister/",
         VolunteerOpportunityRegistrationViewSet.as_view({"post": "direct_unregister"}),
         name="volunteer-opportunity-direct-unregister",
+    ),
+    path(
+        "scan-permissions/bulk-update/",
+        ScanPermissionBulkUpdateView.as_view(),
+        name="scan-permission-bulk-update",
+    ),
+    path(
+        "scan-permissions/list/",
+        ScanPermissionListView.as_view(),
+        name="scan-permission-list",
     ),
     path("", include(router.urls)),
     path(

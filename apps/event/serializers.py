@@ -24,6 +24,7 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
 from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.models import ScanPermission
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
@@ -334,6 +335,7 @@ class EventTimeSlotSerializer(serializers.ModelSerializer):
 
 
 class EventSerializer(serializers.ModelSerializer):
+    has_scan_permission = serializers.SerializerMethodField(read_only=True)
     event_images = EventImageSerializer(many=True, read_only=True)
     event_sponsor_images = EventSponsorImageSerializer(many=True, read_only=True)
     interests = InterestSerializer(many=True, read_only=True)
@@ -458,6 +460,7 @@ class EventSerializer(serializers.ModelSerializer):
             "gender_display",
             "registered_volunteers_count",
             "event_id",
+            "has_scan_permission",
         ]
         read_only_fields = [
             "id",
@@ -553,6 +556,15 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+
+    def get_has_scan_permission(self, obj):
+        request = self.context.get("request")
+        if not request or not hasattr(request, "user") or request.user.is_anonymous:
+            return False
+        scan_perm = ScanPermission.objects.filter(
+            event=obj, user=request.user, is_deleted=False
+        ).first()
+        return bool(scan_perm and scan_perm.is_allowed)
 
     def get_registered_volunteers_count(self, obj):
         """Count the number of registered volunteers for this opportunity."""
