@@ -13,6 +13,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
 from django.db.models import Case
+from django.db.models import CharField
 from django.db.models import IntegerField
 from django.db.models import Q
 from django.db.models import Sum
@@ -50,6 +51,7 @@ from .models import LearnServeOpportunityRegistration
 from .models import LearnServeOpportuntiyTimeSlot
 from .models import OpportunityFeedback
 from .models import OpportunityImage
+from .models import ScanPermission
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityAssignment
 from .models import VolunteerOpportunityAttendance
@@ -57,6 +59,7 @@ from .models import VolunteerOpportunityRegistration
 from .models import VolunteerOpportunityRole
 from .models import VolunteerOpportunityTeam
 from .serializers import calculate_age
+from .serializers import CustomUserSerializer
 from .serializers import EventOpportunityAttendanceSerializer
 from .serializers import FeedbackLikeSerializer
 from .serializers import fetch_location_from_google_api
@@ -65,6 +68,7 @@ from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
 from .serializers import OpportunityFeedbackSerializer
+from .serializers import ScanPermissionBulkSerializer
 from .serializers import UpdateAttendanceSerializer
 from .serializers import VolunteerOpportunityAttendanceSerializer
 from .serializers import VolunteerOpportunityRegistrationSerializer
@@ -86,6 +90,7 @@ from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
+from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -3494,6 +3499,8 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        has_permission = False
+
         if opportunity_id:
             # ...existing code for opportunity_id logic...
             missing_params = []
@@ -3520,17 +3527,33 @@ class VolunteerAttendanceView(APIView):
                 opportunity = VolunteerOpportunity.objects.get(
                     id=opportunity_id, is_deleted=False
                 )
-                if opportunity.created_by != request.user:
-                    return CustomResponse(
-                        message_en="You don't have permission to manage attendance for this opportunity.",
-                        message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",
-                        status_code=status.HTTP_403_FORBIDDEN,
-                    )
+                # if opportunity.created_by != request.user:
+                #     return CustomResponse(
+                #         message_en="You don't have permission to manage attendance for this opportunity.",
+                #         message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",
+                #         status_code=status.HTTP_403_FORBIDDEN,
+                #     )
             except VolunteerOpportunity.DoesNotExist:
                 return CustomResponse(
                     message_en="Opportunity does not exist.",
                     message_ar="الفرصة غير موجودة.",
                     status_code=status.HTTP_404_NOT_FOUND,
+                )
+
+            # Check if user is creator or has scan permission
+            if (
+                opportunity.created_by == request.user
+                or ScanPermission.objects.filter(
+                    user=request.user, opportunity=opportunity, is_allowed=True
+                ).exists()
+            ):
+                has_permission = True
+
+            if not has_permission:
+                return CustomResponse(
+                    message_en="You don't have permission to manage attendance for this opportunity",
+                    message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة",
+                    status_code=status.HTTP_403_FORBIDDEN,
                 )
             try:
                 volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
@@ -3668,17 +3691,32 @@ class VolunteerAttendanceView(APIView):
                 )
             try:
                 event = Event.objects.get(id=event_id, is_deleted=False)
-                if event.created_by.user != request.user:
-                    return CustomResponse(
-                        message_en="You don't have permission to manage attendance for this event.",
-                        message_ar="ليس لديك إذن لإدارة الحضور لهذا الحدث.",
-                        status_code=status.HTTP_403_FORBIDDEN,
-                    )
+                # if event.created_by.user != request.user:
+                #     return CustomResponse(
+                #         message_en="You don't have permission to manage attendance for this event.",
+                #         message_ar="ليس لديك إذن لإدارة الحضور لهذا الحدث.",
+                #         status_code=status.HTTP_403_FORBIDDEN,
+                #     )
             except Event.DoesNotExist:
                 return CustomResponse(
                     message_en="Event does not exist.",
                     message_ar="الحدث غير موجود.",
                     status_code=status.HTTP_404_NOT_FOUND,
+                )
+
+            # Check if user is creator or has scan permission
+            if (
+                event.created_by.user == request.user
+                or ScanPermission.objects.filter(
+                    user=request.user, event=event, is_allowed=True
+                ).exists()
+            ):
+                has_permission = True
+            if not has_permission:
+                return CustomResponse(
+                    message_en="You don't have permission to manage attendance for this event.",
+                    message_ar="ليس لديك إذن لإدارة الحضور لهذا الحدث.",
+                    status_code=status.HTTP_403_FORBIDDEN,
                 )
             try:
                 volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
@@ -3688,6 +3726,7 @@ class VolunteerAttendanceView(APIView):
                     message_ar="المتطوع غير موجود.",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
+
             data = {"volunteer_uuid": volunteer_uuid, "event_id": event_id}
             if attendance_type:
                 data["attendance_type"] = attendance_type
@@ -4774,3 +4813,197 @@ class CertificateDownloadURLView(APIView):
         filename = certificate_path.split("/")[-1]  # Extract filename (e.g., certificate.jpg)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
+
+class ScanPermissionBulkUpdateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ScanPermissionBulkSerializer(data=request.data)
+        if not serializer.is_valid():
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
+        validated = serializer.validated_data
+        # Only creator of opportunity/event can update
+        user = request.user
+        opportunity = validated.get("opportunity")
+        event = validated.get("event")
+        if opportunity:
+            if opportunity.created_by != user:
+                return CustomResponse(
+                    data=None,
+                    message_en="Only the opportunity creator can update scan permissions.",
+                    message_ar="فقط منشئ الفرصة يمكنه تحديث أذونات المسح.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+        if event:
+            if event.created_by != user:
+                return CustomResponse(
+                    data=None,
+                    message_en="Only the event creator can update scan permissions.",
+                    message_ar="فقط منشئ الحدث يمكنه تحديث أذونات المسح.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+        results = serializer.save()
+        return CustomResponse(
+            data=results,
+            message_en="Scan permissions updated successfully.",
+            message_ar="تم تحديث أذونات المسح بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class ScanPermissionListView(generics.ListAPIView):
+    """
+    List users added by the creator in ScanPermission for a given opportunity_id or event_id.
+    Only accessible by the creator of the opportunity or event.
+    Returns user info (CustomUserSerializer) and volunteer details if user is a volunteer.
+    Paginated, uses CustomResponse.
+    """
+
+    pagination_class = CustomPagination
+
+    def get_serializer_class(self):
+        # Dynamically choose serializer based on user type
+        return CustomUserSerializer
+
+    def get_queryset(self):
+        request = self.request
+        opportunity_id = request.query_params.get("opportunity_id")
+        event_id = request.query_params.get("event_id")
+        search = request.query_params.get("search", "").strip()
+        if not opportunity_id and not event_id:
+            return ScanPermission.objects.none()
+
+        # Validate and get the parent object
+        if opportunity_id:
+            try:
+                opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+            except VolunteerOpportunity.DoesNotExist:
+                return ScanPermission.objects.none()
+            if opportunity.created_by != request.user:
+                return ScanPermission.objects.none()
+            scan_qs = ScanPermission.objects.filter(
+                opportunity_id=opportunity_id, is_deleted=False, is_allowed=True
+            )
+        elif event_id:
+            try:
+                event = Event.objects.get(id=event_id)
+            except Event.DoesNotExist:
+                return ScanPermission.objects.none()
+            if event.created_by.user != request.user:
+                return ScanPermission.objects.none()
+            scan_qs = ScanPermission.objects.filter(
+                event_id=event_id, is_deleted=False, is_allowed=True
+            )
+        else:
+            scan_qs = ScanPermission.objects.none()
+
+        scan_qs = scan_qs.select_related("user")
+
+        # Search by user email or full name
+        if search:
+            scan_qs = scan_qs.annotate(
+                full_name=Concat(
+                    "user__first_name", Value(" "), "user__last_name", output_field=CharField()
+                )
+            ).filter(Q(user__email__icontains=search) | Q(full_name__icontains=search))
+        return scan_qs
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        download = request.query_params.get("download", "false").lower() == "true"
+
+        def get_results(qs):
+            results = []
+            for scan in qs:
+                user_data = CustomUserSerializer(scan.user, context={"request": request}).data
+                volunteer_profile = getattr(scan.user, "volunteer_profile", None)
+                if volunteer_profile:
+                    volunteer_data = VolunteerProfileWithUserSerializer(
+                        volunteer_profile, context={"request": request}
+                    ).data
+                    user_data["volunteer_profile"] = volunteer_data
+                user_data["is_allowed"] = scan.is_allowed
+                user_data["scan_permission_id"] = scan.id
+                results.append(user_data)
+            return results
+
+        if download:
+            # No pagination, get all data
+            all_results = get_results(queryset)
+            # Prepare workbook
+            workbook = openpyxl.Workbook()
+            worksheet = workbook.active
+            worksheet.title = "Scan Permission Volunteers"
+
+            # Define headers for the Excel file
+            headers = ["Full Name", "Email", "Contact Number"]
+            worksheet.append(headers)
+
+            # Set column widths for readability
+            column_widths = {"A": 30, "B": 30, "C": 25}
+            for col, width in column_widths.items():
+                worksheet.column_dimensions[col].width = width
+
+            # Populate Excel with data from the filtered queryset
+            for user in all_results:
+                full_name = (
+                    user.get("first_name", "") + " " + user.get("last_name", "")
+                ).strip()
+                email = user.get("email", "")
+                country_code = user.get("country_code", "") or ""
+                phone_number = user.get("phone_number", "") or ""
+                contact_number = (
+                    (country_code + " " + phone_number).strip() if phone_number else ""
+                )
+                row = [full_name, email, contact_number]
+                worksheet.append(row)
+
+            # Save the workbook to a buffer
+            buffer = BytesIO()
+            workbook.save(buffer)
+            buffer.seek(0)
+
+            # Define file path and name
+            filename = f"Scan_Permission_Volunteers.xlsx"
+            file_path = os.path.join(
+                getattr(settings, "STORAGE_PATH", ""),
+                "scan_permission_sheets",
+                filename,
+            )
+            # Ensure directory exists in storage
+            from django.core.files.storage import default_storage
+
+            dir_name = os.path.dirname(file_path)
+            if not default_storage.exists(dir_name):
+                try:
+                    default_storage.makedirs(dir_name)
+                except Exception:
+                    pass
+            default_storage.save(file_path, ContentFile(buffer.getvalue()))
+            download_url = default_storage.url(file_path)
+
+            return CustomResponse(
+                data={"downloadUrl": download_url},
+                message_en="Scan permission users exported successfully.",
+                message_ar="تم تصدير المستخدمين المضافين في صلاحية المسح بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        # Default: paginated response
+        page = self.paginate_queryset(queryset)
+        results = get_results(page if page is not None else queryset)
+        if page is not None:
+            return self.get_paginated_response(results)
+        return CustomResponse(
+            data=results,
+            message_en="Scan permission users retrieved successfully.",
+            message_ar="تم استرجاع المستخدمين المضافين في صلاحية المسح بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )

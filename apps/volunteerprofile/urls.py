@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.urls import path
 
+from .views import AllVolunteersListView
 from .views import AvailableVolunteersListView
 from .views import QRCodeDownloadView
 from .views import TopVolunteersView
@@ -13,6 +14,11 @@ from .views import VolunteerStatisticsListView
 
 urlpatterns = [
     path("volunteer-profile/", VolunteerProfileView.as_view(), name="volunteer-profile"),
+    path(
+        "all-volunteers/",
+        AllVolunteersListView.as_view(),
+        name="all-volunteers",
+    ),
     path(
         "volunteer-profile/qr-code/", VolunteerQRCodeView.as_view(), name="volunteer-qr-code"
     ),
