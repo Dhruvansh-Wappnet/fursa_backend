@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Achievement Report</title>
-    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
         * {
             margin: 0;
@@ -15,77 +15,71 @@
         body {
             font-family: 'Open Sans', system-ui, sans-serif;
             background-color: #ffffff;
+            margin: 0;
         }
 
         .container {
+            width: 545pt;
+            margin: 0 auto;
             background: white;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-            border-radius: 8px;
-        }
-
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            height: 100px;
-            background-color: #29246DD9;
-            padding: 0 100px;
-        }
-
-        .header h1 {
-            font-size: 46px;
-            font-weight: bold;
-            color: white;
-        }
-
-        .logo {
-            width: 200px;
-            height: auto;
-        }
-
-        .name-section {
-            text-align: center;
-            padding: 45px 0;
-            display: flex;
-            justify-content: center;
-        }
-
-        .name {
-            font-size: 46px;
-            color: #29246D;
-            font-weight: bold;
-            padding-bottom: 20px;
-            border-bottom: 2px solid #29246D;
-            display: inline-block;
+            border-collapse: collapse;
+            min-height: auto;
         }
 
         .content {
-            padding: 0 128px;
+            padding: 15px 0;
+        }
+
+        .name-section {
+            width: 100%;
+            text-align: center;
+            padding: 30px 0;
+        }
+
+        .name {
+            font-size: 32px;
+            color: #29246D;
+            font-weight: bold;
+            padding-bottom: 15px;
+            display: inline-block;
+            position: relative;
+        }
+
+        .name::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background-color: #29246D;
         }
 
         .achievements-title {
             font-weight: bold;
-            font-size: 48px;
+            font-size: 28px;
             color: #29246D;
-            padding: 40px 0;
+            padding: 15px 0;
+            text-align: left;
         }
 
-        .achievements-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 110px;
-            padding-bottom: 56px;
-            border-bottom: 2px solid #29246D;
+        .achievements-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 10px 0;
+            padding-bottom: 15px;
+            table-layout: fixed;
+            margin: 0 auto;
         }
 
         .achievement-card {
-            border: 3px solid;
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            box-shadow: 0px 4px 4px 0px rgba(0,0,0,0.25);
-            border-radius: 0 40px 40px 40px;
+            border: 2px solid;
+            padding: 12px;
+            text-align: center;
+            box-shadow: 0px 2px 2px 0px rgba(0, 0, 0, 0.2);
+            border-radius: 0 20px 20px 20px;
+            width: 150px;
+            margin: 0 auto;
         }
 
         .achievement-card.blue {
@@ -105,15 +99,23 @@
         }
 
         .achievement-icon {
-            height: 60px;
-            width: 60px;
-            margin-bottom: 8px;
-            background-color: #f3f4f6;
-            border-radius: 50%;
+            height: 45px;
+            width: 45px;
+            margin: 0 auto 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .achievement-icon img {
+            width: 80%;
+            height: 80%;
+            object-fit: contain;
         }
 
         .achievement-number {
-            font-size: 30px;
+            font-size: 22px;
             font-weight: bold;
             margin-bottom: 8px;
         }
@@ -136,7 +138,7 @@
 
         .achievement-text {
             font-weight: 600;
-            font-size: 16px;
+            font-size: 14px;
             padding-top: 8px;
             text-align: center;
         }
@@ -158,301 +160,136 @@
         }
 
         .courses-section {
-            padding-top: 56px;
+            padding-top: 30px;
+            width: 100%;
+            text-align: left;
         }
 
         .courses-title {
-            font-size: 50px;
+            font-size: 28px;
             font-weight: bold;
             color: #29246D;
-            padding-bottom: 40px;
+            padding-bottom: 15px;
         }
 
-        .table-container {
-            overflow-x: auto;
-        }
-
-        table {
-            min-width: 100%;
+        .courses-table {
+            width: 100%;
             border-collapse: collapse;
+              page-break-inside: auto;
+            margin: 0;
+
         }
 
-        thead tr {
-            background-color: #FC955587;
+        .courses-table tr {
+        page-break-inside: avoid; /* prevents row split */
+        page-break-after: auto;
         }
 
-        th {
-            padding: 8px 16px;
+
+        .courses-table thead tr {
+            background-color: rgba(252, 149, 85, 0.527);
+        }
+
+        .courses-table th {
+            padding: 8px 10px;
             text-align: left;
             color: #181822CC;
             font-weight: 600;
-            font-size: 20px;
+            font-size: 16px;
         }
 
-        td {
+        .courses-table td {
             border-top: 1px solid #e5e7eb;
-            padding: 8px 16px;
+            padding: 8px 10px;
+            font-size: 16px;
         }
 
-        tbody tr:nth-child(even) {
-            background-color: #f9fafb;
+        .courses-table tbody tr {
+            background-color: transparent;
         }
 
-        .footer {
-            padding: 0 20px;
-            padding-top: 100px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
+        .courses-table thead {
+        display: table-header-group; /* repeat header on each page */
         }
 
-        .qr-code {
-            width: 200px;
-            height: 200px;
-            background-color: #f3f4f6;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #6b7280;
-        }
 
-        .footer-title {
-            text-align: center;
-            font-weight: bold;
-            font-size: 40px;
-            color: #29246D;
-        }
 
-        .trophy {
-            width: 200px;
-            height: 200px;
-            background-color: #fbbf24;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 60px;
-        }
-
-        /* Responsive Design */
-        @media (max-width: 1535px) {
-            .content {
-                padding: 0 80px;
-            }
-            .achievements-grid {
-                gap: 50px;
-            }
-        }
-
-        @media (max-width: 1024px) {
-            .header {
-                padding: 0 80px;
-            }
-            .header h1 {
-                font-size: 24px;
-            }
-            .logo {
-                width: 150px;
-            }
-            .name {
-                font-size: 36px;
-            }
-            .achievements-title {
-                font-size: 36px;
-            }
-            .courses-title {
-                font-size: 36px;
-            }
-            .footer-title {
-                font-size: 24px;
-            }
-        }
-
-        @media (max-width: 991px) {
-            .content {
-                padding: 0 56px;
-            }
-            .achievements-grid {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 30px;
-            }
-        }
-
-        @media (max-width: 767px) {
-            .header {
-                padding: 0 20px;
-            }
-            .content {
-                padding: 0 20px;
-            }
-            .name-section {
-                padding: 32px 0;
-            }
-            .name {
-                font-size: 24px;
-            }
-            .header h1 {
-                font-size: 20px;
-            }
-            .achievements-grid {
-                grid-template-columns: 1fr;
-                gap: 20px;
-            }
-            .achievements-title {
-                font-size: 24px;
-                padding: 20px 0;
-            }
-            .courses-title {
-                font-size: 24px;
-            }
-            .courses-section {
-                padding-top: 28px;
-            }
-            .footer {
-                padding-top: 50px;
-                flex-direction: column;
-            }
-            .qr-code, .trophy {
-                width: 100px;
-                height: 100px;
-            }
-            .footer-title {
-                font-size: 20px;
-            }
-        }
-
-        @media (max-width: 550px) {
-            .achievements-grid {
-                gap: 20px;
-            }
-        }
     </style>
 </head>
+
 <body>
     <div class="container">
-        <!-- Header -->
-        <div class="header">
-            <h1>Achievement Report</h1>
-            <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/logo.svg" alt="Logo" class="logo" />
-        </div>
-
-        <!-- Name Section -->
+        <!-- ✅ Name Section -->
         <div class="name-section">
-            <p class="name">Hind Aljasser</p>
+            <p class="name">{{ full_name }}</p>
         </div>
 
-        <div class="content">
-            <!-- Achievements Section -->
-            <div>
-                <h3 class="achievements-title">Achievements</h3>
-            </div>
-
-            <div class="achievements-grid">
-                <div class="achievement-card blue">
-                    <div class="achievement-icon"></div>
-                    <h3 class="achievement-number blue">0</h3>
+        <!-- ✅ Achievements Section -->
+        <h3 class="achievements-title">Achievements</h3>
+        <table class="achievements-table">
+            <tr>
+                <td class="achievement-card blue">
+                    <div class="achievement-icon">
+                        <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/volunteer_hours.png"
+                            alt="">
+                    </div>
+                    <h3 class="achievement-number blue">{{ statistics.total_volunteer_hours }}</h3>
                     <p class="achievement-text blue">Volunteer hours</p>
-                </div>
-                <div class="achievement-card purple">
-                    <div class="achievement-icon"></div>
-                    <h3 class="achievement-number purple">0</h3>
+                </td>
+                <td class="achievement-card purple">
+                    <div class="achievement-icon">
+                        <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/Volunteer_Opportunities.png"
+                            alt="">
+                    </div>
+                    <h3 class="achievement-number purple">{{ statistics.total_opportunities }}</h3>
                     <p class="achievement-text purple">Volunteer Opportunities</p>
-                </div>
-                <div class="achievement-card teal">
-                    <div class="achievement-icon"></div>
-                    <h3 class="achievement-number teal">0</h3>
-                    <p class="achievement-text teal">Certificate</p>
-                </div>
-                <div class="achievement-card orange">
-                    <div class="achievement-icon"></div>
-                    <h3 class="achievement-number orange">0</h3>
+                </td>
+                <td class="achievement-card teal">
+                    <div class="achievement-icon">
+                        <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/Certificate.png"
+                            alt="">
+                    </div>
+                    <h3 class="achievement-number teal">{{ statistics.total_certificates }}</h3>
+                    <p class="achievement-text teal">Certificates</p>
+                </td>
+                <td class="achievement-card orange">
+                    <div class="achievement-icon">
+                        <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/organized_by_me.png"
+                            alt="">
+                    </div>
+                    <h3 class="achievement-number orange">{{ statistics.opportunities_organized }}</h3>
                     <p class="achievement-text orange">Organized by me</p>
-                </div>
-            </div>
+                </td>
+            </tr>
+        </table>
 
-            <!-- Courses Table -->
-            <div class="courses-section">
-                <h3 class="courses-title">Courses</h3>
-                <div class="table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Number</th>
-                                <th>Courses Name</th>
-                                <th>Year</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td>13</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>13</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>13</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>5</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>5</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>7</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>8</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>9</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>10</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>12</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                            <tr>
-                                <td>13</td>
-                                <td>Course Name</td>
-                                <td>2025</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <!-- Footer -->
-        <div class="footer">
-            <div class="">
-                <img class="qr-code" src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/volunteer_qr_codes/87a6376f-4366-4899-a6aa-195c99a26fca/87a6376f-4366-4899-a6aa-195c99a26fca.png"></img>
-            </div>
-            <span class="footer-title">"Thank you—you made the difference."</span>
-            <div class="trophy">🏆</div>
+        <!-- ✅ Courses Section -->
+        <div class="courses-section">
+            <h3 class="courses-title">Courses</h3>
+            <table class="courses-table">
+                <thead>
+                    <tr>
+                        <th style="width: 25%;">Number</th>
+                        <th style="width: 60%;">Course Name</th>
+                        <th style="width: 15%;">Year</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for opportunity in opportunities %}
+                    <tr>
+                        <td>{{ opportunity.row_number }}</td>
+                        <td>{{ opportunity.title_en|default:"No Title" }}</td>
+                        <td>{{ opportunity.year|default:"N/A" }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="3">No data available</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </body>
+
 </html>
