@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import logging
 import os
+import tempfile
 from datetime import datetime
 from itertools import chain
 
+import pdfkit
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.template.loader import get_template
 from rest_framework import serializers
@@ -17,10 +23,6 @@ from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
-
-# from django.core.files.base import ContentFile
-# from django.core.files.storage import default_storage
-# from weasyprint import HTML
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
@@ -366,6 +368,9 @@ class VolunteerOpportunityDetailSerializer(serializers.Serializer):
         return obj.created_at.year if obj.created_at else None
 
 
+logger = logging.getLogger(__name__)
+
+
 class VolunteerDetailViewSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     qr_code_url = serializers.SerializerMethodField()
@@ -396,37 +401,36 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
         return None
 
     def get_opportunities(self, obj):
-        # Get volunteer opportunities
+        # Collect opportunities
         volunteer_opportunities = VolunteerOpportunity.objects.filter(
             Q(registrations__user=obj.user) | Q(created_by=obj.user)
         ).distinct()
 
-        # Get learn serve opportunities
         learn_serve_opportunities = LearnServeOpportunity.objects.filter(
             Q(learn_serve_registrations__user=obj.user) | Q(created_by=obj.user)
         ).distinct()
 
-        # Combine and sort all opportunities by created_at
         opportunities = sorted(
             chain(volunteer_opportunities, learn_serve_opportunities),
             key=lambda x: x.created_at,
             reverse=True,
         )
 
-        # Get request and paginator from context
-        request = self.context.get("request")
-        paginator = self.context.get("paginator")
+        # Serialize & add row numbers
+        serialized_opps = []
+        for index, opp in enumerate(opportunities, start=1):
+            opp_data = VolunteerOpportunityDetailSerializer(opp).data
+            opp_data["row_number"] = index
+            serialized_opps.append(opp_data)
 
-        # Check if download parameter is true
+        # If PDF requested, render all in one go
+        request = self.context.get("request")
         if request and request.query_params.get("download") == "true":
             try:
-                # Prepare context for the template
                 context = {
                     "full_name": self.get_full_name(obj),
                     "qr_code_url": self.get_qr_code_url(obj),
-                    "opportunities": VolunteerOpportunityDetailSerializer(
-                        opportunities, many=True
-                    ).data,
+                    "opportunities": serialized_opps,
                     "statistics": {
                         "total_volunteer_hours": round(obj.total_volunteer_hours, 2),
                         "total_opportunities": obj.total_opportunities,
@@ -435,48 +439,68 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
                     },
                 }
 
-                # Get the template
-                template = get_template("volunteerprofile/volunteer_opportunities.html")
+                # Templates
+                main_template = get_template("volunteerprofile/volunteer_opportunities.html")
+                header_template = get_template("volunteerprofile/header.html")
+                footer_template = get_template("volunteerprofile/footer.html")
 
-                # Render the HTML
-                html_content = template.render(context)
+                html_content = main_template.render(context)
+                header_html = header_template.render(context)
+                footer_html = footer_template.render(context)
 
-                # Generate a unique filename using timestamp
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                filename = f"volunteer_opportunities_{obj.user.id}_{timestamp}.pdf"
+                # Write header/footer temp files
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".html") as header_file:
+                    header_file.write(header_html.encode("utf-8"))
+                    header_file_path = header_file.name
 
-                # Define storage path
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".html") as footer_file:
+                    footer_file.write(footer_html.encode("utf-8"))
+                    footer_file_path = footer_file.name
+
+                # PDF filename
+                filename = f"volunteer_opportunities_{obj.user.id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
                 file_path = os.path.join("volunteer_reports", str(obj.user.id), filename)
 
-                os.makedirs(os.path.dirname(file_path), exist_ok=True)
+                # Generate PDF
+                pdf_content = pdfkit.from_string(
+                    html_content,
+                    False,
+                    options={
+                        "enable-local-file-access": "",
+                        "encoding": "UTF-8",
+                        "page-size": "A4",
+                        "margin-left": "0mm",
+                        "margin-right": "0mm",
+                        "margin-top": "20mm",
+                        "header-html": "",
+                        "footer-html": "",
+                        "zoom": "1.0",
+                        "dpi": "96",
+                        "disable-smart-shrinking": "",
+                        "load-error-handling": "ignore",
+                        "print-media-type": "",
+                        "--header-html": header_file_path,
+                        "--footer-html": footer_file_path,
+                        "--header-spacing": "5",
+                        "--footer-spacing": "5",
+                    },
+                    configuration=pdfkit.configuration(wkhtmltopdf=settings.HTML_TO_PDF_PATH),
+                )
 
-                # Convert HTML to PDF using WeasyPrint
-                # html = HTML(string=html_content, base_url=request.build_absolute_uri("/"))
-                # pdf_content = html.write_pdf()
+                os.unlink(header_file_path)
+                os.unlink(footer_file_path)
 
-                # Save to storage and get URL
-                # default_storage.save(file_path, ContentFile(pdf_content))
-                # download_url = default_storage.url(file_path)
+                # Save PDF to storage
+                default_storage.save(file_path, ContentFile(pdf_content))
+                download_url = default_storage.url(file_path)
 
-                return {"pdf_url": "test", "filename": filename}
+                return {"pdf_url": download_url, "filename": filename}
 
             except Exception as e:
                 return {"error": f"Error generating PDF: {str(e)}"}
 
-        # Handle pagination as before
-        if (
-            request
-            and paginator
-            and request.query_params.get("page")
-            and request.query_params.get("limit")
-        ):
-            opportunities = paginator.paginate_queryset(opportunities, request)
-            serialized_data = VolunteerOpportunityDetailSerializer(
-                opportunities, many=True
-            ).data
-            return paginator.get_paginated_response(serialized_data).data
-
-        return VolunteerOpportunityDetailSerializer(opportunities, many=True).data
+        # Return for API (non-PDF case)
+        return serialized_opps
 
 
 class VolunteerProfileWithUserSerializer(VolunteerProfileSerializer):
