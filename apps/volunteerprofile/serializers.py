@@ -425,6 +425,8 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
 
         # If PDF requested, render all in one go
         request = self.context.get("request")
+        paginator = self.context.get("paginator")
+
         if request and request.query_params.get("download") == "true":
             try:
                 context = {
@@ -499,8 +501,20 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
             except Exception as e:
                 return {"error": f"Error generating PDF: {str(e)}"}
 
-        # Return for API (non-PDF case)
-        return serialized_opps
+        # Handle pagination as before
+        if (
+            request
+            and paginator
+            and request.query_params.get("page")
+            and request.query_params.get("limit")
+        ):
+            opportunities = paginator.paginate_queryset(opportunities, request)
+            serialized_data = VolunteerOpportunityDetailSerializer(
+                opportunities, many=True
+            ).data
+            return paginator.get_paginated_response(serialized_data).data
+
+        return VolunteerOpportunityDetailSerializer(opportunities, many=True).data
 
 
 class VolunteerProfileWithUserSerializer(VolunteerProfileSerializer):
