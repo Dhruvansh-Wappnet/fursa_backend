@@ -20,6 +20,7 @@ from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import VolunteerOpportunity
+from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
 
@@ -500,3 +501,7 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
 
         # Return for API (non-PDF case)
         return serialized_opps
+
+
+class VolunteerProfileWithUserSerializer(VolunteerProfileSerializer):
+    user = CustomUserSerializer(read_only=True)
