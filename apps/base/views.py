@@ -11,7 +11,9 @@ from .models import BannerImage
 from .models import MasterChoice
 from .response import CustomResponse
 from .serializers import BannerImageSerializer
+from .serializers import BannerImageWithStatsResponseSerializer
 from .serializers import MasterChoiceSerializer
+from .serializers import PlatformStatisticsSerializer
 
 
 class MasterChoiceListView(generics.ListAPIView):
@@ -59,17 +61,30 @@ class MasterChoiceListView(generics.ListAPIView):
 
 class BannerImageListView(APIView):
     """
-    API to fetch all banner images.
+    API to fetch all banner images along with platform statistics.
     """
 
     permission_classes = [AllowAny]
 
+    @swagger_auto_schema(
+        operation_summary="Retrieve banner images and platform statistics",
+        operation_description="Fetches all banner images along with volunteer, volunteer team, and organization counts.",
+        responses={200: BannerImageWithStatsResponseSerializer()},
+    )
     def get(self, request, *args, **kwargs):
+        # Get banner images
         queryset = BannerImage.objects.filter(is_deleted=False)
-        serializer = BannerImageSerializer(queryset, many=True)
+        banner_serializer = BannerImageSerializer(queryset, many=True)
+
+        # Create the combined response with statistics
+        response_data = {
+            "banner_images": banner_serializer.data,
+            "statistics": PlatformStatisticsSerializer({}).data,
+        }
+
         return CustomResponse(
-            message_en="Banner images retrieved successfully.",
-            message_ar="تم استرجاع صور البانر بنجاح.",
-            data=serializer.data,
+            message_en="Banner images and platform statistics retrieved successfully.",
+            message_ar="تم استرجاع صور البانر وإحصائيات المنصة بنجاح.",
+            data=response_data,
             status_code=status.HTTP_200_OK,
         )
