@@ -522,8 +522,8 @@ class VolunteerStatisticsListView(generics.ListAPIView):
     def list(self, request, *args, **kwargs):
         # Get the current year
         current_year = datetime.now().year
-        # Generate list of the last 7 years (current year and previous 6 years)
-        years = list(range(current_year - 6, current_year + 1))
+        # Generate list of the next 7 years (current year and future 6 years)
+        years = list(range(current_year, current_year + 7))
 
         # Get year-wise total volunteer hours
         yearly_totals = (

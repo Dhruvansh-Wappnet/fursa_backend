@@ -1,14 +1,33 @@
 from __future__ import annotations
 
 import os
+import re
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 
 from apps.authentication.models import CustomUser as User
 from apps.base.models import BaseModel
 from apps.opportunity.constants import LanguageChoices
+
+
+class Tag(BaseModel):
+    """
+    Model to store hashtags extracted from post content
+    """
+
+    name = models.CharField(max_length=100, unique=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        verbose_name = "Tag"
+        verbose_name_plural = "Tags"
+        ordering = ["name"]
 
 
 class ForbiddenWord(BaseModel):
@@ -40,6 +59,7 @@ class Post(BaseModel):
     needs_support = models.BooleanField(default=False)
     is_funding_required = models.BooleanField(default=False)
     is_displayed = models.BooleanField(default=True)  # New field to control visibility
+    tags = models.ManyToManyField(Tag, blank=True, related_name="posts")
 
     def __str__(self):
         return self.title_en or self.title_ar or "Untitled Post"
@@ -144,3 +164,39 @@ class Like(BaseModel):
         if self.post:
             return f"{self.user.username} {action} Post: {self.post.title_en or self.post.title_ar}"
         return f"{self.user.username} {action} Reply: {self.reply.id}"
+
+
+def extract_hashtags(text):
+    """
+    Extract hashtags from text content
+    Returns a list of hashtags without the '#' symbol
+    """
+    if not text:
+        return []
+    # Extract hashtags using regex
+    hashtags = re.findall(r"#(\w+)", text)
+    # Remove duplicates and return
+    return list(set(hashtags))
+
+
+@receiver(post_save, sender=Post)
+def process_post_hashtags(sender, instance, created, **kwargs):
+    """
+    Process hashtags in post content and link them to the post
+    """
+    # Extract hashtags from both English and Arabic text
+    hashtags_en = extract_hashtags(instance.idea_text_en)
+    hashtags_ar = extract_hashtags(instance.idea_text_ar)
+
+    # Combine all unique hashtags
+    all_hashtags = list(set(hashtags_en + hashtags_ar))
+
+    if all_hashtags:
+        # Clear existing tags if this is an update
+        if not created:
+            instance.tags.clear()
+
+        # Create or get tag objects and add them to the post
+        for tag_name in all_hashtags:
+            tag, created = Tag.objects.get_or_create(name=tag_name.lower())
+            instance.tags.add(tag)
