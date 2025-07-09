@@ -12,6 +12,7 @@ from .models import Post
 from .models import PostImage
 from .models import Reply
 from .models import ReplyImage
+from .models import Tag
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.serializers import CustomUserSerializer
 
@@ -331,6 +332,16 @@ class ReplySerializer(serializers.ModelSerializer):
         return instance
 
 
+class TagSerializer(serializers.ModelSerializer):
+    """
+    Serializer for Tag model
+    """
+
+    class Meta:
+        model = Tag
+        fields = ["id", "name"]
+
+
 class PostSerializer(serializers.ModelSerializer):
     images = serializers.ListField(
         child=serializers.ImageField(),
@@ -348,6 +359,7 @@ class PostSerializer(serializers.ModelSerializer):
     is_liked = serializers.SerializerMethodField()
     replies_count = serializers.SerializerMethodField()
     is_creator = serializers.SerializerMethodField()
+    tags = TagSerializer(many=True, read_only=True)
 
     class Meta:
         model = Post
@@ -370,7 +382,8 @@ class PostSerializer(serializers.ModelSerializer):
             "is_liked",
             "replies_count",
             "is_creator",
-            "is_displayed",  # Include the new field
+            "is_displayed",
+            "tags",
             "created_at",
             "updated_at",
         ]
@@ -467,15 +480,72 @@ class PostSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         images_data = validated_data.pop("images", None)
+
+        # Always check for content changes in either language
+        content_updated = False
+        primary_language = instance.primary_language
+
+        # For handling tags properly, we need to check if any content field has changed
+        if (
+            "idea_text_en" in validated_data
+            or "title_en" in validated_data
+            or "idea_text_ar" in validated_data
+            or "title_ar" in validated_data
+        ):
+            content_updated = True
+
+        # We'll always force retranslation when content is updated to ensure tag consistency
         retranslate = (
             self.context["request"].query_params.get("retranslate", "false").lower() == "true"
+            or content_updated
         )
-        if retranslate:
-            validated_data = translate_data(
-                validated_data, source_lang=instance.primary_language
-            )
+
+        # If primary language content is updated, translate to other language
+        if content_updated:
+            # First, set up the translation data based on which fields are provided
+            data_to_translate = {}
+
+            # If we have English content, prioritize that for translation to Arabic
+            if "idea_text_en" in validated_data:
+                data_to_translate["idea_text_en"] = validated_data["idea_text_en"]
+                # Force Arabic translation to be updated
+                validated_data["idea_text_ar"] = None
+
+            if "title_en" in validated_data:
+                data_to_translate["title_en"] = validated_data["title_en"]
+                # Force Arabic translation to be updated
+                validated_data["title_ar"] = None
+
+            # If we have Arabic content, prioritize that for translation to English
+            if "idea_text_ar" in validated_data:
+                data_to_translate["idea_text_ar"] = validated_data["idea_text_ar"]
+                # Force English translation to be updated
+                validated_data["idea_text_en"] = None
+
+            if "title_ar" in validated_data:
+                data_to_translate["title_ar"] = validated_data["title_ar"]
+                # Force English translation to be updated
+                validated_data["title_en"] = None
+
+            # Set primary language in data for translation function
+            data_to_translate["primary_language"] = primary_language
+
+            # Translate data
+            translated_data = translate_data(data_to_translate, source_lang=primary_language)
+
+            # Update the validated_data with translations
+            for key, value in translated_data.items():
+                if key != "primary_language" and value is not None:
+                    validated_data[key] = value
+        elif retranslate:
+            # If just retranslate flag is set without content changes
+            validated_data = translate_data(validated_data, source_lang=primary_language)
+
+        # Update instance attributes
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+
+        # Save the instance to trigger the post_save signal that processes hashtags
         instance.save()
 
         existing_image_ids = self.context["request"].POST.getlist("existing_image_ids", [])
@@ -506,3 +576,13 @@ class ForbiddenWordSerializer(serializers.ModelSerializer):
                 }
             )
         return data
+
+
+class TagSerializer(serializers.ModelSerializer):
+    """
+    Serializer for Tag model
+    """
+
+    class Meta:
+        model = Tag
+        fields = ["id", "name"]

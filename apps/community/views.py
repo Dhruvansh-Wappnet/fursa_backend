@@ -19,9 +19,11 @@ from rest_framework.permissions import IsAuthenticated
 from .models import Like
 from .models import Post
 from .models import Reply
+from .models import Tag
 from .serializers import detect_forbidden_words
 from .serializers import PostSerializer
 from .serializers import ReplySerializer
+from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_advanced_email_task
 from apps.base.paginator import CustomPagination
@@ -184,6 +186,13 @@ class PostViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get("search")
         post = self.request.query_params.get("post")
 
+        # Get tag or tags from query parameters
+        tags = self.request.query_params.getlist("tags")  # Handle array of tags from frontend
+        if not tags:  # Fallback to single tag parameter if tags is not provided
+            tag = self.request.query_params.get("tag")
+            if tag:
+                tags = [tag]
+
         # Apply existing filters
         if title_en:
             queryset = queryset.filter(title_en__icontains=title_en)
@@ -197,6 +206,10 @@ class PostViewSet(viewsets.ModelViewSet):
             end_date = parse_date(end_date)
             if end_date:
                 queryset = queryset.filter(created_at__date__lte=end_date)
+
+        # Filter by tags if provided (handles both single and multiple tags)
+        if tags:
+            queryset = queryset.filter(tags__name__in=tags).distinct()
 
         # Apply user filter across multiple fields
         if user_filter:
@@ -638,6 +651,55 @@ class PostViewSet(viewsets.ModelViewSet):
                 status_code=500,
                 errors={"error": {"en": str(e), "ar": str(e)}},
             )
+
+    @action(detail=False, methods=["get"])
+    def by_tag(self, request):
+        tag_name = request.query_params.get("tag")
+        if not tag_name:
+            return CustomResponse(
+                message_en="Tag parameter is required",
+                message_ar="مطلوب معلمة العلامة",
+                status_code=400,
+            )
+
+        # Get the posts with the specified tag
+        posts = self.get_queryset().filter(tags__name=tag_name)
+
+        # Check if any posts were found with this tag
+        if not posts.exists():
+            return CustomResponse(
+                data=[],
+                message_en=f"No posts found with tag '{tag_name}'",
+                message_ar=f"لم يتم العثور على منشورات بالعلامة '{tag_name}'",
+                status_code=200,
+            )
+
+        # Paginate and serialize the posts
+        page = self.paginate_queryset(posts)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(posts, many=True)
+        return CustomResponse(
+            data=serializer.data,
+            message_en=f"Posts with tag '{tag_name}' retrieved successfully",
+            message_ar=f"تم استرجاع المنشورات مع العلامة '{tag_name}' بنجاح",
+            status_code=200,
+        )
+
+    @action(detail=False, methods=["get"])
+    def all_tags(self, request):
+        # Get all tags used in posts
+        tags = Tag.objects.filter(posts__isnull=False).distinct()
+        serializer = TagSerializer(tags, many=True)
+
+        return CustomResponse(
+            data=serializer.data,
+            message_en="All tags retrieved successfully",
+            message_ar="تم استرجاع جميع العلامات بنجاح",
+            status_code=200,
+        )
 
 
 class ReplyViewSet(viewsets.ModelViewSet):
