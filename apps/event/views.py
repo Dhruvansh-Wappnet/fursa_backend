@@ -219,7 +219,10 @@ class EventViewSet(viewsets.ModelViewSet):
         # Tags/Interests filter
         if tags:
             try:
-                queryset = queryset.filter(_interests__value_en__in=tags).distinct()
+                query = Q()
+                for tag in tags:
+                    query |= Q(_interests__value_en__icontains=tag)
+                queryset = queryset.filter(query).distinct()
             except Exception:
                 return CustomResponse(
                     message_en="Invalid tags provided.",

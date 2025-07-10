@@ -209,7 +209,10 @@ class PostViewSet(viewsets.ModelViewSet):
 
         # Filter by tags if provided (handles both single and multiple tags)
         if tags:
-            queryset = queryset.filter(tags__name__in=tags).distinct()
+            query = Q()
+            for tag in tags:
+                query |= Q(tags__name__icontains=tag)
+            queryset = queryset.filter(query).distinct()
 
         # Apply user filter across multiple fields
         if user_filter:

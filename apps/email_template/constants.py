@@ -30,6 +30,7 @@ TEMPLATE_CHOICES = [
     ("opportunity_rejection_email", "Opportunity Rejection Email"),
     ("opportunity_update_notification", "Opportunity Update Notification"),
     ("learn_serve_update_notification", "Learn & Serve Update Notification"),
+    ("role_update_notification", "Role Update Notification"),
     # opportunity registration related templates
     (
         "volunteer_registration_creator_notification",
@@ -81,5 +82,8 @@ TEMPLATE_CHOICES = [
         "admin_user_ban_notification_low_attendance",
         "Admin User Ban Notification Low Attendance",
     ),
+    # Scan Permission Related Templates
+    ("scan_permission_granted", "Scan Permission Granted"),
+    ("scan_permission_revoked", "Scan Permission Revoked"),
     # Add more as needed
 ]

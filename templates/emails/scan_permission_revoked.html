@@ -1,0 +1,7 @@
+{% extends "authentication/base.html" %}
+{% block content %}
+<p>Dear {{ user_name }},</p>
+<p>Your scan permission for {{ entity_type }} <strong>{{ entity_title }}</strong> has been revoked.</p>
+<p>You no longer have access to scan participants for this {{ entity_type }}.</p>
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

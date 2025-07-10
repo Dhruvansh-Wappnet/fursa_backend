@@ -749,6 +749,51 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Volunteer System</p>
                 """,
             },
+            # role update notification template
+            {
+                "name": "role_update_notification",
+                "subject": "Update on Your Opportunity Role",
+                "content": """
+                    <p>Dear {{ user.get_full_name }},,</p>
+
+                    <p>The role you are registered for in the opportunity
+                    <strong>{{ opportunity.title_en }}</strong> has been updated.</p>
+
+                    <p>Please log in to your account to view the updated details.</p>
+
+                    <p>Thank you for your continued contribution and commitment!</p>
+
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
+            {
+                "name": "scan_permission_granted",
+                "subject": "Scan Permission Granted",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+
+                    <p>Your scan permission for {{ entity_type }}
+                    <strong>{{ entity_title }}</strong> has been granted.</p>
+
+                    <p>You can now scan participants for this {{ entity_type }} using your account.</p>
+
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
+            {
+                "name": "scan_permission_revoked",
+                "subject": "Scan Permission Revoked",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+
+                    <p>Your scan permission for {{ entity_type }}
+                    <strong>{{ entity_title }}</strong> has been revoked.</p>
+
+                    <p>You no longer have access to scan participants for this {{ entity_type }}.</p>
+
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
         ]
 
         for template in templates:
