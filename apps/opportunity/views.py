@@ -169,9 +169,10 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
 
         # Tags/Interests filter
         if tags:
-            queryset = queryset.filter(
-                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
-            ).distinct()
+            tag_query = Q()
+            for tag in tags:
+                tag_query |= Q(_interests__value_en__icontains=tag)
+            queryset = queryset.filter(tag_query).distinct()
 
         # Location filter - search both English and Arabic locations
         if location:
@@ -643,9 +644,10 @@ class ListOpportunities(APIView):
 
         tags = request.query_params.getlist("tags")
         if tags:
-            opportunities = opportunities.filter(
-                Q(_interests__value_en__in=tags) | Q(_interests__value_en__in=tags)
-            ).distinct()
+            query = Q()
+            for tag in tags:
+                query |= Q(_interests__value_en__icontains=tag)
+            opportunities = opportunities.filter(query).distinct()
 
         # Location filter - search both English and Arabic locations
         location = request.query_params.get("location")
@@ -1056,22 +1058,80 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+
         if instance.opportunity.created_by != request.user and not request.user.is_staff:
             message_en = "You can only edit roles for opportunities you created."
             message_ar = "يمكنك فقط تعديل الأدوار للفرص التي أنشأتها."
             self.permission_denied(request, message_en=message_en, message_ar=message_ar)
+
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
+
         try:
             serializer.is_valid(raise_exception=True)
             self.perform_update(serializer)
+
+            opportunity = instance.opportunity
+            registered_volunteers = opportunity.registrations.all()
+
+            for volunteer_registration in registered_volunteers:
+                volunteer = volunteer_registration.user
+                try:
+                    # Try dynamic template
+                    template = EmailTemplate.objects.get(name="role_update_notification")
+
+                    context = {
+                        "user": volunteer,
+                        "opportunity": opportunity,
+                    }
+
+                    subject = render_email_template_string(template.subject, context)
+                    html_message = render_email_template_with_base(template.content, context)
+                    plain_message = strip_tags(html_message)
+
+                except EmailTemplate.DoesNotExist:
+                    # Fallback to static template
+                    subject = "Update on Your Volunteer Opportunity Role"
+                    html_message = render_to_string(
+                        "emails/role_update_notification.html",
+                        {
+                            "user": volunteer,
+                            "opportunity": opportunity,
+                        },
+                    )
+                    plain_message = strip_tags(html_message)
+
+                # Send email
+                send_email_task.delay(
+                    subject,
+                    plain_message,
+                    [volunteer.email],
+                    html_message=html_message,
+                )
+
+                # Create notification
+                create_notification_for_users(
+                    title_en=f"Role updated for '{opportunity.title_en}'",
+                    title_ar=f"تم تحديث الدور في '{opportunity.title_ar}'",
+                    message_en=(
+                        f"The role you are registered for in '{opportunity.title_en}' "
+                        f"has been updated. Please check your account for the latest details."
+                    ),
+                    message_ar=(
+                        f"تم تحديث الدور الذي سجلت فيه في '{opportunity.title_ar}'. "
+                        f"يرجى التحقق من حسابك لمعرفة التفاصيل المحدثة."
+                    ),
+                    user_ids=[volunteer.id],
+                )
+
             return CustomResponse(
                 data=serializer.data,
                 message_en="Role updated successfully",
                 message_ar="تم تحديث الدور بنجاح",
                 status_code=status.HTTP_200_OK,
             )
+
         except ValidationError as e:
             return CustomResponse(
                 data=None,
@@ -2698,15 +2758,28 @@ class ListAllOpportunities(APIView):
         # Apply tags filter
         tags = request.query_params.getlist("tags")
         if tags:
+            volunteer_query = Q()
+            learn_serve_query = Q()
+            events_query = Q()
+
+            for tag in tags:
+                volunteer_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                learn_serve_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                events_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+
             volunteer_opportunities = volunteer_opportunities.filter(
-                Q(_interests__value_en__in=tags) | Q(_interests__value_ar__in=tags)
+                volunteer_query
             ).distinct()
             learn_serve_opportunities = learn_serve_opportunities.filter(
-                Q(_interests__value_en__in=tags) | Q(_interests__value_ar__in=tags)
+                learn_serve_query
             ).distinct()
-            events = events.filter(
-                Q(_interests__value_en__in=tags) | Q(_interests__value_ar__in=tags)
-            ).distinct()
+            events = events.filter(events_query).distinct()
 
         # Serialize the opportunity data
         serialized_volunteer = VolunteerOpportunitySerializer(
@@ -4841,8 +4914,8 @@ class ScanPermissionBulkUpdateView(APIView):
                     message_ar="فقط منشئ الفرصة يمكنه تحديث أذونات المسح.",
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
-        if event:
-            if event.created_by != user:
+
+            if event.created_by.user.email != user:
                 return CustomResponse(
                     data=None,
                     message_en="Only the event creator can update scan permissions.",
@@ -4850,6 +4923,63 @@ class ScanPermissionBulkUpdateView(APIView):
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
         results = serializer.save()
+
+        for result in results:
+            user_id = result["user_id"]
+            is_allowed = result["is_allowed"]
+
+            affected_user = User.objects.get(id=user_id)
+            context = {
+                "user_name": affected_user.get_full_name(),
+                "entity_title": opportunity.title_en if opportunity else event.title_en,
+                "entity_type": "Opportunity" if opportunity else "Event",
+                "status": "granted" if is_allowed else "revoked",
+                "status_ar": "تم منحها" if is_allowed else "تم إلغاؤها",
+            }
+
+            # --- Email ---
+            try:
+                template_name = (
+                    "scan_permission_granted" if is_allowed else "scan_permission_revoked"
+                )
+                template = EmailTemplate.objects.get(name=template_name)
+
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+            except EmailTemplate.DoesNotExist:
+                # Fallback
+                subject = f"Scan Permission {'Granted' if is_allowed else 'Revoked'}"
+                html_message = render_to_string(
+                    f"emails/scan_permission_{'granted' if is_allowed else 'revoked'}.html",
+                    context,
+                )
+                plain_message = strip_tags(html_message)
+
+            send_email_task.delay(
+                subject,
+                plain_message,
+                [affected_user.email],
+                html_message=html_message,
+            )
+
+            # --- Notification ---
+            create_notification_for_users(
+                title_en=f"Scan permission {'granted' if is_allowed else 'revoked'} for {context['entity_type']}",
+                title_ar=f"تم {context['status_ar']} إذن المسح لـ {context['entity_type']}",
+                message_en=(
+                    f"Your scan permission for {context['entity_type']} "
+                    f"'{context['entity_title']}' has been "
+                    f"{'granted' if is_allowed else 'revoked'} by the creator."
+                ),
+                message_ar=(
+                    f"تم {context['status_ar']} إذن المسح الخاص بك لـ {context['entity_type']} "
+                    f"'{opportunity.title_ar if opportunity else event.title_ar}' "
+                    f"من قبل المنشئ."
+                ),
+                user_ids=[affected_user.id],
+            )
+
         return CustomResponse(
             data=results,
             message_en="Scan permissions updated successfully.",
@@ -4971,7 +5101,7 @@ class ScanPermissionListView(generics.ListAPIView):
             buffer.seek(0)
 
             # Define file path and name
-            filename = f"Scan_Permission_Volunteers.xlsx"
+            filename = "Scan_Permission_Volunteers.xlsx"
             file_path = os.path.join(
                 getattr(settings, "STORAGE_PATH", ""),
                 "scan_permission_sheets",
