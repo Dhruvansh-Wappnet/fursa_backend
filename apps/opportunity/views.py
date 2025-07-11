@@ -2026,8 +2026,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         # Send email notification to the volunteer
                         try:
                             template = EmailTemplate.objects.get(
-                                name="volunteer_bulk_unregistration_notification",
-                                language="en",
+                                name="volunteer_bulk_unregistration_notification"
                             )
 
                             context = {
@@ -2736,6 +2735,7 @@ class ListAllOpportunities(APIView):
             learn_serve_opportunities = learn_serve_opportunities.filter(
                 opportunity_status=opportunity_status
             )
+            events = events.filter(event_status=opportunity_status)
 
         # Apply date filters
         start_date = request.query_params.get("start_date")
