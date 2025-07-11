@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from datetime import date
+from datetime import datetime
 
 from django.conf import settings
 from django.db import models
@@ -512,43 +514,42 @@ class VolunteerOpportunityAttendance(BaseModel):
         on_delete=models.CASCADE,
         related_name="attendances",
     )
-    entry_time = models.DateTimeField(null=True, blank=True)
-    exit_time = models.DateTimeField(null=True, blank=True)
     attended_date = models.DateField(auto_now_add=True)
     total_hours = models.FloatField(null=True, blank=True)
-    attendance_status = models.CharField(
-        max_length=20,
-        choices=AttendanceStatusChoices.choices,
-        default=AttendanceStatusChoices.PENDING,
-    )
+    is_attended = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Volunteer Opportunity Attendance"
         verbose_name_plural = "Volunteer Opportunity Attendances"
-        ordering = ["-attended_date", "-entry_time"]
+        ordering = ["-attended_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["registration", "attended_date"], name="unique_attendance_per_day"
+            )
+        ]
 
     def __str__(self):
-        return f"{self.registration.user.email} - {self.registration.opportunity.title_en or self.registration.opportunity.title_ar} - {self.attended_date}"
-
-    def calculate_hours(self):
-        """Calculate the total hours if both entry and exit times are available"""
-        if self.entry_time and self.exit_time and self.exit_time > self.entry_time:
-            delta = self.exit_time - self.entry_time
-            return round(
-                delta.total_seconds() / 3600, 2
-            )  # Convert to hours with 2 decimal precision
-        return None
+        return (
+            f"{self.registration.user.email} - "
+            f"{self.registration.opportunity.title_en or self.registration.opportunity.title_ar} - "
+            f"{self.attended_date} - Attended: {self.is_attended}"
+        )
 
     def save(self, *args, **kwargs):
-        # Set attendance status based on entry/exit times
-        if self.entry_time and self.exit_time:
-            self.attendance_status = AttendanceStatusChoices.COMPLETED
-            self.total_hours = self.calculate_hours()
-        elif self.entry_time:
-            self.attendance_status = AttendanceStatusChoices.ENTRY
+        """
+        Automatically calculate total_hours for the day
+        based on the opportunity's start and end time.
+        """
+        opportunity = self.registration.opportunity
+        if opportunity.start_time and opportunity.end_time:
+            start_dt = datetime.combine(date.today(), opportunity.start_time)
+            end_dt = datetime.combine(date.today(), opportunity.end_time)
+            duration = end_dt - start_dt
+            self.total_hours = round(duration.total_seconds() / 3600, 2)
         else:
-            self.attendance_status = AttendanceStatusChoices.PENDING
+            self.total_hours = 0
 
+        self.is_attended = True  # Always mark as attended when saving
         super().save(*args, **kwargs)
 
 

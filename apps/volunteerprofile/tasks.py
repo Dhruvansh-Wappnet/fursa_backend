@@ -7,12 +7,10 @@ from io import BytesIO
 from celery import shared_task
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Sum
 from django.utils import timezone
 
 from .models import VolunteerStatistics
-from apps.opportunity.constants import OpportunityStatusChoices
-from apps.opportunity.models import LearnServeOpportunityRegistration
-from apps.opportunity.models import VolunteerOpportunityRegistration
 from apps.volunteerprofile.models import generate_qr_code
 from apps.volunteerprofile.models import get_qr_code_path
 from apps.volunteerprofile.models import VolunteerProfile
@@ -67,150 +65,36 @@ def generate_missing_qr_codes():
 @shared_task
 def update_volunteer_statistics():
     """
-    Update statistics for all volunteers including:
-    - Total volunteer hours from completed opportunities (calculated using start_date and end_date)
-    - Total certificates earned from LearnServe opportunities
-    Updates both VolunteerStatistics (yearly) and VolunteerProfile (all-time) models
+    Simple sync:
+    - Updates VolunteerProfile.current_year_hours to match VolunteerStatistics for the current year.
+    Use this when already handle real-time updates elsewhere.
     """
-    logger.info("Starting volunteer statistics update")
+    logger.info("Starting VolunteerProfile current_year_hours sync")
 
-    # Get all completed volunteer opportunities and their registrations
-    volunteer_registrations = VolunteerOpportunityRegistration.objects.filter(
-        is_deleted=False,
-        opportunity__is_deleted=False,
-        opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
-    ).select_related("opportunity", "user", "user__volunteer_profile")
+    current_year = timezone.now().year
+    updated_count = 0
 
-    # Get all LearnServe registrations with certificates
-    learn_serve_registrations = LearnServeOpportunityRegistration.objects.filter(
-        is_deleted=False, opportunity__is_deleted=False, is_certified=True
-    ).select_related("opportunity", "user", "user__volunteer_profile")
-
-    # Initialize statistics tracking
-    volunteer_stats = {}  # For yearly statistics
-    profile_stats = {}  # For all-time statistics
-
-    # Process volunteer hours from completed opportunities
-    for reg in volunteer_registrations:
-        if not reg.user or reg.user.is_deleted:
-            continue
-
-        if not hasattr(reg.user, "volunteer_profile") or not reg.user.volunteer_profile:
-            continue
-
-        if not reg.opportunity.start_date or not reg.opportunity.end_date:
-            logger.warning(f"Skipping opportunity {reg.opportunity.id} due to missing dates")
-            continue
-
-        volunteer = reg.user.volunteer_profile
-        year = reg.opportunity.end_date.year
-
-        # Calculate total days (including both start and end dates)
-        total_days = (reg.opportunity.end_date - reg.opportunity.start_date).days + 1
-
-        # Get hours per day from opportunity
-        hours_per_day = reg.opportunity.volunteer_hours_per_day or 0
-        if hours_per_day < 0:
-            hours_per_day = 0
-
-        # Calculate total hours for this opportunity
-        total_hours = total_days * hours_per_day
-
-        # Update yearly statistics
-        key = (volunteer.id, year)
-        if key not in volunteer_stats:
-            volunteer_stats[key] = {
-                "volunteer": volunteer,
-                "year": year,
-                "volunteer_hours": 0,
-                "certificates_earned": 0,
-            }
-        volunteer_stats[key]["volunteer_hours"] += total_hours
-
-        # Update all-time statistics
-        if volunteer.id not in profile_stats:
-            profile_stats[volunteer.id] = {
-                "volunteer": volunteer,
-                "total_volunteer_hours": 0,
-                "total_certificates": 0,
-            }
-        profile_stats[volunteer.id]["total_volunteer_hours"] += total_hours
-
-    # Process certificates from LearnServe opportunities
-    for reg in learn_serve_registrations:
-        if not reg.user or reg.user.is_deleted:
-            continue
-
-        if not hasattr(reg.user, "volunteer_profile") or not reg.user.volunteer_profile:
-            continue
-
-        volunteer = reg.user.volunteer_profile
-        year = (
-            reg.opportunity.end_date.year if reg.opportunity.end_date else timezone.now().year
-        )
-
-        # Update yearly statistics
-        key = (volunteer.id, year)
-        if key not in volunteer_stats:
-            volunteer_stats[key] = {
-                "volunteer": volunteer,
-                "year": year,
-                "volunteer_hours": 0,
-                "certificates_earned": 0,
-            }
-        volunteer_stats[key]["certificates_earned"] += 1
-
-        # Update all-time statistics
-        if volunteer.id not in profile_stats:
-            profile_stats[volunteer.id] = {
-                "volunteer": volunteer,
-                "total_volunteer_hours": 0,
-                "total_certificates": 0,
-            }
-        profile_stats[volunteer.id]["total_certificates"] += 1
-
-    # Update VolunteerStatistics records
-    updated_stats_count = 0
-    for key, stats in volunteer_stats.items():
+    for volunteer in VolunteerProfile.objects.select_related("user").all():
         try:
-            volunteer_stat, created = VolunteerStatistics.objects.get_or_create(
-                user=stats["volunteer"].user,
-                year=stats["year"],
-                defaults={
-                    "volunteer_hours": stats["volunteer_hours"],
-                    "certificates_earned": stats["certificates_earned"],
-                },
+            current_year_hours = (
+                VolunteerStatistics.objects.filter(
+                    user=volunteer.user, year=current_year
+                ).aggregate(total=Sum("volunteer_hours"))["total"]
+                or 0
             )
 
-            if not created:
-                volunteer_stat.volunteer_hours = stats["volunteer_hours"]
-                volunteer_stat.certificates_earned = stats["certificates_earned"]
-                volunteer_stat.save()
+            if volunteer.current_year_hours != current_year_hours:
+                volunteer.current_year_hours = current_year_hours
+                volunteer.save(update_fields=["current_year_hours"])
+                updated_count += 1
 
-            updated_stats_count += 1
         except Exception as e:
-            logger.error(
-                f"Error updating statistics for volunteer {key[0]}, year {key[1]}: {str(e)}"
-            )
-
-    # Update VolunteerProfile records
-    updated_profiles_count = 0
-    for volunteer_id, stats in profile_stats.items():
-        try:
-            volunteer = stats["volunteer"]
-            volunteer.total_volunteer_hours = stats["total_volunteer_hours"]
-            volunteer.total_certificates = stats["total_certificates"]
-            volunteer.save(update_fields=["total_volunteer_hours", "total_certificates"])
-            updated_profiles_count += 1
-        except Exception as e:
-            logger.error(
-                f"Error updating profile statistics for volunteer {volunteer_id}: {str(e)}"
-            )
+            logger.error(f"Error syncing VolunteerProfile {volunteer.id}: {str(e)}")
 
     logger.info(
-        f"Statistics update completed: {updated_stats_count} yearly records, {updated_profiles_count} profiles updated"
+        f"Volunteer current_year_hours sync completed: {updated_count} profiles updated"
     )
-    return f"Statistics update completed: {updated_stats_count} yearly records, {updated_profiles_count} profiles updated"
+    return f"Volunteer current_year_hours sync completed: {updated_count} profiles updated"
 
 
 @shared_task
