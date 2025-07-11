@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from datetime import date
+from datetime import datetime
 
 from django.conf import settings
 from django.db import models
@@ -11,7 +13,6 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import Interest
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
-from apps.opportunity.constants import AttendanceStatusChoices
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -282,7 +283,7 @@ class EventFeedbackLike(BaseModel):
 class EventOpportunityAttendance(BaseModel):
     """
     Model to track volunteer attendance at events via QR code scanning.
-    Records entry and exit times for each volunteer at a specific event.
+    Each volunteer can have only one attendance record per day per event registration.
     """
 
     registration = models.ForeignKey(
@@ -290,41 +291,41 @@ class EventOpportunityAttendance(BaseModel):
         on_delete=models.CASCADE,
         related_name="event_attendances",
     )
-    entry_time = models.DateTimeField(null=True, blank=True)
-    exit_time = models.DateTimeField(null=True, blank=True)
     attended_date = models.DateField(auto_now_add=True)
     total_hours = models.FloatField(null=True, blank=True)
-    attendance_status = models.CharField(
-        max_length=20,
-        choices=AttendanceStatusChoices.choices,
-        default=AttendanceStatusChoices.PENDING,
-    )
+    is_attended = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Event Opportunity Attendance"
         verbose_name_plural = "Event Opportunity Attendances"
-        ordering = ["-attended_date", "-entry_time"]
+        ordering = ["-attended_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["registration", "attended_date"],
+                name="unique_event_attendance_per_day",
+            )
+        ]
 
     def __str__(self):
-        return f"{self.registration.user.email} - {self.registration.event.title_en or self.registration.event.title_ar} - {self.attended_date}"
-
-    def calculate_hours(self):
-        """Calculate the total hours if both entry and exit times are available"""
-        if self.entry_time and self.exit_time and self.exit_time > self.entry_time:
-            delta = self.exit_time - self.entry_time
-            return round(
-                delta.total_seconds() / 3600, 2
-            )  # Convert to hours with 2 decimal precision
-        return None
+        return (
+            f"{self.registration.user.email} - "
+            f"{self.registration.event.title_en or self.registration.event.title_ar} - "
+            f"{self.attended_date} - Attended: {self.is_attended}"
+        )
 
     def save(self, *args, **kwargs):
-        # Set attendance status based on entry/exit times
-        if self.entry_time and self.exit_time:
-            self.attendance_status = AttendanceStatusChoices.COMPLETED
-            self.total_hours = self.calculate_hours()
-        elif self.entry_time:
-            self.attendance_status = AttendanceStatusChoices.ENTRY
+        """
+        Automatically calculate total_hours for the day
+        based on the event's start and end time.
+        """
+        event = self.registration.event
+        if event.start_time and event.end_time:
+            start_dt = datetime.combine(date.today(), event.start_time)
+            end_dt = datetime.combine(date.today(), event.end_time)
+            duration = end_dt - start_dt
+            self.total_hours = round(duration.total_seconds() / 3600, 2)
         else:
-            self.attendance_status = AttendanceStatusChoices.PENDING
+            self.total_hours = 0
 
+        self.is_attended = True  # Always mark as attended when saving
         super().save(*args, **kwargs)
