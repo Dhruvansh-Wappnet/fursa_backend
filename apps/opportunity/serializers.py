@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import requests
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -29,6 +31,7 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
+from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.event.models import Event
@@ -277,6 +280,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     opportunity_id = serializers.IntegerField(
         write_only=True, required=False, allow_null=True
     )  # For update operations
+    manual_tracking = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunity
@@ -332,6 +336,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "all_registered_user",
             "opportunity_id",
             "has_scan_permission",
+            "manual_tracking",
         ]
         read_only_fields = [
             "id",
@@ -350,6 +355,14 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             "all_registered_user",
             "opportunity_id",
         ]
+
+    def get_manual_tracking(self, obj):
+        config = Config.objects.first()
+        threshold = getattr(config, "manual_attendance_threshold", None)
+
+        if threshold is not None and obj.participants_needed is not None:
+            return obj.participants_needed >= threshold
+        return False
 
     def get_has_scan_permission(self, obj):
         request = self.context.get("request")
@@ -2496,6 +2509,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     user = CustomUserSerializer(read_only=True)
     qr_code_url = serializers.SerializerMethodField(read_only=True)
     volunteer_uuid = serializers.SerializerMethodField(read_only=True)
+    is_attended = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -2512,6 +2526,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user_contact_number",
             "qr_code_url",
             "volunteer_uuid",
+            "is_attended",
         ]
         read_only_fields = [
             "id",
@@ -2526,6 +2541,12 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
         ]
+
+    def get_is_attended(self, obj):
+        # Check if the user has attended today for this opportunity
+        return VolunteerOpportunityAttendance.objects.filter(
+            registration=obj, attended_date=date.today(), is_attended=True
+        ).exists()
 
     def get_user_contact_number(self, obj):
         if not obj.user.country_code:

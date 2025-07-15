@@ -13,6 +13,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
+from django.db import transaction
 from django.db.models import Case
 from django.db.models import CharField
 from django.db.models import IntegerField
@@ -2180,6 +2181,9 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             user = request.user
             opportunity_id = self.request.query_params.get("opportunity_id")
             download = self.request.query_params.get("download", "false").lower() == "true"
+            mark_attendance = (
+                self.request.query_params.get("mark_attendance", "false").lower() == "true"
+            )
 
             if not opportunity_id:
                 raise ValidationError(
@@ -2245,10 +2249,14 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
                 # Define headers for the Excel file
                 headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
+                if mark_attendance:
+                    headers.append("Attendance Status")
                 worksheet.append(headers)
 
                 # Set column widths for readability
                 column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
+                if mark_attendance:
+                    column_widths["F"] = 20
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
@@ -2273,6 +2281,14 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         team_name,
                         role_name,
                     ]
+                    if mark_attendance:
+                        # Check if user has attended today for this opportunity
+                        is_attended = VolunteerOpportunityAttendance.objects.filter(
+                            registration=registration,
+                            attended_date=date.today(),
+                            is_attended=True,
+                        ).exists()
+                        row.append("Attended" if is_attended else "Not Attended")
                     worksheet.append(row)
 
                 # Save the workbook to a buffer
@@ -3555,8 +3571,11 @@ class VolunteerAttendanceView(APIView):
         opportunity_id = request.data.get("opportunity_id")
         event_id = request.data.get("event_id")
         volunteer_uuid = request.data.get("volunteer_uuid")
+        print(f"Received data: {request.data}")
+        volunteer_ids = request.data.get("volunteer_ids")  # expecting list of UUID strings
+        print("volunteer_uuid", volunteer_uuid)
+        print("volunteer_ids", volunteer_ids)
 
-        # Validate only one of opportunity or event is provided
         if not opportunity_id and not event_id:
             return CustomResponse(
                 message_en="Either 'opportunity_id' or 'event_id' must be provided.",
@@ -3570,10 +3589,17 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not volunteer_uuid:
+        if not volunteer_uuid and not volunteer_ids:
             return CustomResponse(
-                message_en="Missing required parameter: 'volunteer_uuid'.",
-                message_ar="المعلمة المطلوبة مفقودة: 'volunteer_uuid'.",
+                message_en="Either 'volunteer_uuid' or 'volunteer_ids' must be provided.",
+                message_ar="يجب توفير 'volunteer_uuid' أو 'volunteer_ids'.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if volunteer_uuid and volunteer_ids:
+            return CustomResponse(
+                message_en="Only one of 'volunteer_uuid' or 'volunteer_ids' should be provided.",
+                message_ar="يجب توفير واحد فقط من 'volunteer_uuid' أو 'volunteer_ids'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -3592,7 +3618,6 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Permission check
             if (
                 opportunity.created_by == request.user
                 or ScanPermission.objects.filter(
@@ -3607,72 +3632,83 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
-            try:
-                volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
-            except VolunteerProfile.DoesNotExist:
-                return CustomResponse(
-                    message_en="Volunteer does not exist.",
-                    message_ar="المتطوع غير موجود.",
-                    status_code=status.HTTP_404_NOT_FOUND,
-                )
+            uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
+            responses = []
 
-            try:
-                registration = VolunteerOpportunityRegistration.objects.get(
-                    opportunity=opportunity, user=volunteer.user
-                )
-            except VolunteerOpportunityRegistration.DoesNotExist:
-                return CustomResponse(
-                    message_en="Registration does not exist for this volunteer.",
-                    message_ar="التسجيل غير موجود لهذا المتطوع.",
-                    status_code=status.HTTP_404_NOT_FOUND,
-                )
+            for v_uuid in uuids:
+                try:
+                    volunteer = VolunteerProfile.objects.get(uuid=v_uuid)
+                    registration = VolunteerOpportunityRegistration.objects.get(
+                        opportunity=opportunity, user=volunteer.user
+                    )
 
-            # Prevent duplicate for today
-            if VolunteerOpportunityAttendance.objects.filter(
-                registration=registration, attended_date=date.today()
-            ).exists():
-                return CustomResponse(
-                    message_en="Attendance already recorded for today.",
-                    message_ar="تم تسجيل الحضور لهذا اليوم بالفعل.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+                    if VolunteerOpportunityAttendance.objects.filter(
+                        registration=registration, attended_date=date.today(), is_attended=True
+                    ).exists():
+                        responses.append(
+                            {
+                                "uuid": v_uuid,
+                                "status": "already_attended",
+                                "message": "Attendance already recorded for today.",
+                            }
+                        )
+                        continue
 
-            # Create attendance
-            attendance = VolunteerOpportunityAttendance.objects.create(
-                registration=registration
-            )
+                    with transaction.atomic():
+                        attendance = VolunteerOpportunityAttendance.objects.create(
+                            registration=registration
+                        )
+                        hours_to_add = attendance.total_hours or 0
+                        volunteer.total_volunteer_hours += hours_to_add
+                        volunteer.save(update_fields=["total_volunteer_hours"])
 
-            # update statistics
-            hours_to_add = attendance.total_hours or 0
-            volunteer.total_volunteer_hours += hours_to_add
-            attendance_year = attendance.attended_date.year
-            stat, created = VolunteerStatistics.objects.get_or_create(
-                user=volunteer.user,
-                year=attendance_year,
-                defaults={
-                    "volunteer_hours": hours_to_add,
-                    "opportunities_participated": 0,
-                    "opportunities_organized": 0,
-                    "certificates_earned": 0,
-                },
-            )
-            if not created:
-                stat.volunteer_hours += hours_to_add
-            volunteer.save(update_fields=["total_volunteer_hours"])
-            stat.save(update_fields=["volunteer_hours"])
+                        stat, created = VolunteerStatistics.objects.get_or_create(
+                            user=volunteer.user,
+                            year=attendance.attended_date.year,
+                            defaults={
+                                "volunteer_hours": hours_to_add,
+                                "opportunities_participated": 0,
+                                "opportunities_organized": 0,
+                                "certificates_earned": 0,
+                            },
+                        )
+                        if not created:
+                            stat.volunteer_hours += hours_to_add
+                            stat.save(update_fields=["volunteer_hours"])
 
-            volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
+                        volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
+                        responses.append(
+                            {
+                                "uuid": v_uuid,
+                                "status": "success",
+                                "volunteer_name": volunteer_name,
+                                "attended_date": attendance.attended_date,
+                                "total_hours": attendance.total_hours,
+                                "is_attended": attendance.is_attended,
+                            }
+                        )
+
+                except VolunteerProfile.DoesNotExist:
+                    responses.append(
+                        {
+                            "uuid": v_uuid,
+                            "status": "error",
+                            "message": "Volunteer does not exist.",
+                        }
+                    )
+                except VolunteerOpportunityRegistration.DoesNotExist:
+                    responses.append(
+                        {
+                            "uuid": v_uuid,
+                            "status": "error",
+                            "message": "No registration found.",
+                        }
+                    )
 
             return CustomResponse(
-                message_en=f"Attendance recorded for {volunteer_name}.",
-                message_ar=f"تم تسجيل الحضور لـ {volunteer_name}.",
-                data={
-                    "id": attendance.id,
-                    "volunteer_name": volunteer_name,
-                    "attended_date": attendance.attended_date,
-                    "total_hours": attendance.total_hours,
-                    "is_attended": attendance.is_attended,
-                },
+                message_en="Bulk attendance processing completed.",
+                message_ar="تم الانتهاء من معالجة الحضور الجماعي.",
+                data=responses,
                 status_code=status.HTTP_200_OK,
             )
 
@@ -3701,66 +3737,83 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
-            try:
-                volunteer = VolunteerProfile.objects.get(uuid=volunteer_uuid)
-            except VolunteerProfile.DoesNotExist:
-                return CustomResponse(
-                    message_en="Volunteer does not exist.",
-                    message_ar="المتطوع غير موجود.",
-                    status_code=status.HTTP_404_NOT_FOUND,
-                )
+            uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
+            responses = []
 
-            try:
-                registration = EventRegistration.objects.get(event=event, user=volunteer.user)
-            except EventRegistration.DoesNotExist:
-                return CustomResponse(
-                    message_en="Registration does not exist for this volunteer.",
-                    message_ar="التسجيل غير موجود لهذا المتطوع.",
-                    status_code=status.HTTP_404_NOT_FOUND,
-                )
+            for v_uuid in uuids:
+                try:
+                    volunteer = VolunteerProfile.objects.get(uuid=v_uuid)
+                    registration = EventRegistration.objects.get(
+                        event=event, user=volunteer.user
+                    )
 
-            if EventOpportunityAttendance.objects.filter(
-                registration=registration, attended_date=date.today()
-            ).exists():
-                return CustomResponse(
-                    message_en="Attendance already recorded for today.",
-                    message_ar="تم تسجيل الحضور لهذا اليوم بالفعل.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                )
+                    if EventOpportunityAttendance.objects.filter(
+                        registration=registration, attended_date=date.today(), is_attended=True
+                    ).exists():
+                        responses.append(
+                            {
+                                "uuid": v_uuid,
+                                "status": "already_attended",
+                                "message": "Attendance already recorded for today.",
+                            }
+                        )
+                        continue
 
-            attendance = EventOpportunityAttendance.objects.create(registration=registration)
+                    with transaction.atomic():
+                        attendance = EventOpportunityAttendance.objects.create(
+                            registration=registration
+                        )
+                        hours_to_add = attendance.total_hours or 0
+                        volunteer.total_volunteer_hours += hours_to_add
+                        volunteer.save(update_fields=["total_volunteer_hours"])
 
-            # update statistics
-            hours_to_add = attendance.total_hours or 0
-            volunteer.total_volunteer_hours += hours_to_add
-            attendance_year = attendance.attended_date.year
-            stat, created = VolunteerStatistics.objects.get_or_create(
-                user=volunteer.user,
-                year=attendance_year,
-                defaults={
-                    "volunteer_hours": hours_to_add,
-                    "opportunities_participated": 0,
-                    "opportunities_organized": 0,
-                    "certificates_earned": 0,
-                },
-            )
-            if not created:
-                stat.volunteer_hours += hours_to_add
-            volunteer.save(update_fields=["total_volunteer_hours"])
-            stat.save(update_fields=["volunteer_hours"])
+                        stat, created = VolunteerStatistics.objects.get_or_create(
+                            user=volunteer.user,
+                            year=attendance.attended_date.year,
+                            defaults={
+                                "volunteer_hours": hours_to_add,
+                                "opportunities_participated": 0,
+                                "opportunities_organized": 0,
+                                "certificates_earned": 0,
+                            },
+                        )
+                        if not created:
+                            stat.volunteer_hours += hours_to_add
+                            stat.save(update_fields=["volunteer_hours"])
 
-            volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
+                        volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
+                        responses.append(
+                            {
+                                "uuid": v_uuid,
+                                "status": "success",
+                                "volunteer_name": volunteer_name,
+                                "attended_date": attendance.attended_date,
+                                "total_hours": attendance.total_hours,
+                                "is_attended": attendance.is_attended,
+                            }
+                        )
+
+                except VolunteerProfile.DoesNotExist:
+                    responses.append(
+                        {
+                            "uuid": v_uuid,
+                            "status": "error",
+                            "message": "Volunteer does not exist.",
+                        }
+                    )
+                except EventRegistration.DoesNotExist:
+                    responses.append(
+                        {
+                            "uuid": v_uuid,
+                            "status": "error",
+                            "message": "No registration found.",
+                        }
+                    )
 
             return CustomResponse(
-                message_en=f"Attendance recorded for {volunteer_name}.",
-                message_ar=f"تم تسجيل الحضور لـ {volunteer_name}.",
-                data={
-                    "id": attendance.id,
-                    "volunteer_name": volunteer_name,
-                    "attended_date": attendance.attended_date,
-                    "total_hours": attendance.total_hours,
-                    "is_attended": attendance.is_attended,
-                },
+                message_en="Bulk attendance processing completed.",
+                message_ar="تم الانتهاء من معالجة الحضور الجماعي.",
+                data=responses,
                 status_code=status.HTTP_200_OK,
             )
 
