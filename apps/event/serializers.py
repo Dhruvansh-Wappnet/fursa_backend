@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from datetime import datetime
 
 import requests
@@ -14,12 +15,14 @@ from .models import Event
 from .models import EventFeedback
 from .models import EventFeedbackLike
 from .models import EventImage
+from .models import EventOpportunityAttendance
 from .models import EventRegistration
 from .models import EventSponsorImage
 from .models import EventTimeSlot
 from apps.authentication.models import Interest
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
+from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.my_calendar.models import MyCalendar
@@ -408,6 +411,7 @@ class EventSerializer(serializers.ModelSerializer):
     registered_volunteers_count = serializers.SerializerMethodField(read_only=True)
 
     event_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    manual_tracking = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Event
@@ -461,6 +465,7 @@ class EventSerializer(serializers.ModelSerializer):
             "registered_volunteers_count",
             "event_id",
             "has_scan_permission",
+            "manual_tracking",
         ]
         read_only_fields = [
             "id",
@@ -556,6 +561,14 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+
+    def get_manual_tracking(self, obj):
+        config = Config.objects.first()
+        threshold = getattr(config, "manual_attendance_threshold", None)
+
+        if threshold is not None and obj.participants_needed is not None:
+            return obj.participants_needed >= threshold
+        return False
 
     def get_has_scan_permission(self, obj):
         request = self.context.get("request")
@@ -1163,6 +1176,8 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
     user_contact_number = serializers.SerializerMethodField()
     user = CustomUserSerializer(read_only=True)
     time_slot_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    is_user_attended = serializers.SerializerMethodField(read_only=True)
+    volunteer_uuid = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = EventRegistration
@@ -1185,6 +1200,8 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "user_contact_number",
             "time_slot_id",
             "time_slot",
+            "is_user_attended",
+            "volunteer_uuid",
         ]
         read_only_fields = [
             "id",
@@ -1195,6 +1212,20 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
             "payment_status",
             "time_slot",
         ]
+
+    def get_volunteer_uuid(self, obj):
+        try:
+            if hasattr(obj.user, "volunteer_profile"):
+                return str(obj.user.volunteer_profile.uuid)
+            return None
+        except Exception:
+            return None
+
+    def get_is_user_attended(self, obj):
+        # Check if the user has attended today for this opportunity
+        return EventOpportunityAttendance.objects.filter(
+            registration=obj, attended_date=date.today(), is_attended=True
+        ).exists()
 
     def get_user_contact_number(self, obj):
         if not obj.user.country_code:

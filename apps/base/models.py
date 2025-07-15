@@ -129,6 +129,13 @@ class Config(BaseModel):
         default="days",
         help_text="Unit of time for the unban duration (e.g., days, weeks, months, years).",
     )
+    manual_attendance_threshold = models.PositiveIntegerField(
+        default=100,
+        help_text=(
+            "Minimum number of participants required to allow manual attendance. "
+            "If not set, manual attendance will be disabled."
+        ),
+    )
 
     def __str__(self):
         return "Site Settings"

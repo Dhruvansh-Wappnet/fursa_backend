@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 from datetime import timedelta
 from io import BytesIO
 
@@ -34,6 +35,7 @@ from rest_framework.views import APIView
 from .models import Event
 from .models import EventFeedback
 from .models import EventFeedbackLike
+from .models import EventOpportunityAttendance
 from .models import EventRegistration
 from .models import EventTimeSlot
 from .serializers import EventFeedbackLikeSerializer
@@ -1350,6 +1352,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # Check for download flag
             download = request.query_params.get("download", "false").lower() == "true"
+            mark_attendance = (
+                self.request.query_params.get("mark_attendance", "false").lower() == "true"
+            )
 
             # Filter by event if provided
             event_id = request.query_params.get("event_id")
@@ -1461,10 +1466,14 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
                 # Define headers for the Excel file
                 headers = ["Participant Name", "Contact Number", "Email"]
+                if mark_attendance:
+                    headers.append("Attendance Status")
                 worksheet.append(headers)
 
                 # Set column widths for readability
                 column_widths = {"A": 25, "B": 20, "C": 30}
+                if mark_attendance:
+                    column_widths["D"] = 20
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
@@ -1477,6 +1486,14 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                         else "" + registration.user.phone_number,
                         registration.user.email,
                     ]
+
+                    if mark_attendance:
+                        is_attended = EventOpportunityAttendance.objects.filter(
+                            registration=registration,
+                            attended_date=date.today(),
+                            is_attended=True,
+                        ).exists()
+                        row.append("Attended" if is_attended else "Not Attended")
                     worksheet.append(row)
 
                 # Save the workbook to a buffer

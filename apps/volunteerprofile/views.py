@@ -598,6 +598,7 @@ class TopVolunteersView(generics.ListAPIView):
             {
                 "user_id": v.user.id,
                 "name": v.user.get_full_name() or v.user.email,
+                "nickname": v.user.volunteer_profile.nickname,
                 "volunteer_hours": int(v.volunteer_hours or 0.0),
                 "organizing_hours": int(v.opportunities_organized or 0),
                 "total_hours": int(

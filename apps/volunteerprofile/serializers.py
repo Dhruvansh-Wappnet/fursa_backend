@@ -276,6 +276,7 @@ class VolunteerStatisticsSummaryListSerializer(serializers.Serializer):
 class TopVolunteerIndividualSerializer(serializers.Serializer):
     user_id = serializers.IntegerField()
     name = serializers.CharField()
+    nickname = serializers.CharField()
     volunteer_hours = serializers.FloatField()
     organizing_hours = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
