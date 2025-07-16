@@ -247,14 +247,19 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         #         if self.request.user.nationality != NationalityChoices.KUWAITIS:
         #             queryset = queryset.filter(is_kuwaitis=False).distinct()
 
-        if self.request.user.is_authenticated and (
-            self.request.user.nationality == NationalityChoices.KUWAITIS
-            or Q(created_by=self.request.user)
-        ):
-            # Kuwaiti volunteers and opportunity creators can see all opportunities
-            pass
+        if self.request.user.is_authenticated:
+            if self.request.user.nationality == NationalityChoices.KUWAITIS:
+                # Kuwaiti users see all
+                pass
+            else:
+                # If non-Kuwaiti, they can see:
+                # - opportunities with is_kuwaitis=False
+                # - OR opportunities they created
+                queryset = queryset.filter(
+                    Q(is_kuwaitis=False) | Q(created_by=self.request.user)
+                ).distinct()
         else:
-            # Everyone else (non-Kuwaiti volunteers, organizations, public users) can only see non-Kuwaiti opportunities
+            # Not authenticated — can only see non-Kuwaiti
             queryset = queryset.filter(is_kuwaitis=False).distinct()
 
         return queryset
@@ -736,10 +741,20 @@ class ListOpportunities(APIView):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities
         if request.user.is_authenticated:
-            if request.user.nationality != NationalityChoices.KUWAITIS:
-                opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+            if request.user.nationality == NationalityChoices.KUWAITIS:
+                # Kuwaiti users see all
+                pass
+            else:
+                # If non-Kuwaiti, they can see:
+                # - opportunities with is_kuwaitis=False
+                # - OR opportunities they created
+                opportunities = opportunities.filter(
+                    Q(is_kuwaitis=False) | Q(created_by=request.user)
+                ).distinct()
+        else:
+            # Not authenticated — can only see non-Kuwaiti
+            opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         # Annotate opportunities with a flag for future/past due_date
         today = now().date()
