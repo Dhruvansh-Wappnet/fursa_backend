@@ -4831,6 +4831,7 @@ class ScanPermissionBulkUpdateView(APIView):
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
+        if event:
             if event.created_by.user.email != user:
                 return CustomResponse(
                     data=None,
