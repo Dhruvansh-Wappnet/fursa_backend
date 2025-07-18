@@ -610,7 +610,7 @@ class TopVolunteersView(generics.ListAPIView):
         ]
         individuals_data = sorted(
             individuals_data, key=lambda x: x["total_hours"], reverse=True
-        )
+        )[:10]
 
         # 2. Volunteer Teams (org_type = Volunteering Team)
         team_type = MasterChoice.objects.filter(
