@@ -115,17 +115,39 @@
             object-fit: contain;
         }
 
+        .achievement-icon-hours{
+            height: 45px;
+            width: 45px;
+            margin: 0 auto 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .achievement-icon-hours img {
+            width: 80%;
+            height: 90%;
+            object-fit: contain;
+        }
+
         .achievement-number {
             font-size: 22px;
             font-weight: bold;
             margin-bottom: 8px;
         }
 
+         .achievement-number-hours {
+            font-size: 22px;
+            font-weight: bold;
+            padding-top: 5px;
+        }
+
         .achievement-number.blue {
             color: #5271FF;
         }
 
-        .achievement-number.purple {
+        .achievement-number-hours.purple {
             color: #6D429A;
         }
 
@@ -144,11 +166,18 @@
             text-align: center;
         }
 
+        .achievement-text-hours {
+            font-weight: 600;
+            font-size: 14px;
+            padding-top: 10px;
+            text-align: center;
+        }
+
         .achievement-text.blue {
             color: #5271FF;
         }
 
-        .achievement-text.purple {
+        .achievement-text-hours.purple {
             color: #6D429A;
         }
 
@@ -238,12 +267,12 @@
                     <p class="achievement-text blue">Volunteer hours</p>
                 </td>
                 <td class="achievement-card purple">
-                    <div class="achievement-icon">
+                    <div class="achievement-icon-hours">
                         <img src="https://wappnet-systems.s3.us-west-1.amazonaws.com/wappnet-systems/public/forsa/Volunteer_Opportunities.png"
                             alt="">
                     </div>
-                    <h3 class="achievement-number purple">{{ statistics.total_opportunities }}</h3>
-                    <p class="achievement-text purple">Volunteer Opportunities</p>
+                    <h3 class="achievement-number-hours purple">{{ statistics.total_opportunities }}</h3>
+                    <p class="achievement-text-hours purple">Volunteer Opportunities</p>
                 </td>
                 <td class="achievement-card teal">
                     <div class="achievement-icon">
