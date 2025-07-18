@@ -428,15 +428,15 @@ class PostSerializer(serializers.ModelSerializer):
                 }
             )
 
-        if not data.get("title_en") and not data.get("title_ar"):
-            raise serializers.ValidationError(
-                {
-                    "title": {
-                        "en": "At least one title (English or Arabic) is required.",
-                        "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
-                    }
-                }
-            )
+        # if not data.get("title_en") and not data.get("title_ar"):
+        #     raise serializers.ValidationError(
+        #         {
+        #             "title": {
+        #                 "en": "At least one title (English or Arabic) is required.",
+        #                 "ar": "مطلوب عنوان واحد على الأقل (بالإنجليزية أو بالعربية).",
+        #             }
+        #         }
+        #     )
         if "primary_language" not in data and not self.instance:
             raise serializers.ValidationError(
                 {
