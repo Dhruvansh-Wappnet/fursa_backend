@@ -2126,6 +2126,7 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        queryset = queryset.filter(is_deleted=False)
         event_id = self.request.query_params.get("event_id")
         if event_id:
             queryset = queryset.filter(event_id=event_id)
@@ -2144,6 +2145,47 @@ class EventFeedbackViewSet(viewsets.ModelViewSet):
             message_en="Feedback retrieved successfully.",
             message_ar="تم استرداد التغذية الرجعية بنجاح.",
             status_code=status.HTTP_200_OK,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        if instance.user != request.user:
+            return CustomResponse(
+                data=None,
+                message_en="You do not have permission to update this feedback.",
+                message_ar="ليس لديك إذن لتحديث هذه التغذية الرجعية.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+
+        return CustomResponse(
+            data=serializer.data,
+            message_en="Feedback updated successfully.",
+            message_ar="تم تحديث التغذية الرجعية بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        # implement soft delete
+        if instance.user != request.user:
+            return CustomResponse(
+                data=None,
+                message_en="You do not have permission to delete this feedback.",
+                message_ar="ليس لديك إذن لحذف هذه التغذية الرجعية.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        instance.is_deleted = True
+        instance.save()
+
+        return CustomResponse(
+            data=None,
+            message_en="Feedback deleted successfully.",
+            message_ar="تم حذف التغذية الرجعية بنجاح.",
+            status_code=status.HTTP_204_NO_CONTENT,
         )
 
 
