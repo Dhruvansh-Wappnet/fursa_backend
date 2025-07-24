@@ -5,11 +5,12 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
 
+from .models import CustomUser as User
+from .models import OTPVerification
+from .models import TokenVerification
 from .tasks import send_advanced_email_task
+from .tasks import send_dynamic_email
 from .tasks import send_email_task
-from apps.authentication.models import CustomUser as User
-from apps.authentication.models import OTPVerification
-from apps.authentication.models import TokenVerification
 from apps.base.constants import VerificationType as vt
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
@@ -22,7 +23,6 @@ def send_account_activate_mail(user: User):
     """
     Generate and send an account activation link or OTP to the user's email.
     """
-    subject = "Activate your account"
     method = settings.AUTHENTICATION_METHOD
     context = {
         "user": user,
@@ -44,27 +44,10 @@ def send_account_activate_mail(user: User):
             "activation_link"
         ] = f"{settings.BACKEND_HOST}/api/auth/register/verify/{token.token}/"
 
-    try:
-        # Try to load dynamic email template
-        template = EmailTemplate.objects.get(name="account_activation_email")
-        subject = render_email_template_string(template.subject, context)
-        html_message = render_email_template_with_base(template.content, context)
-        plain_message = strip_tags(html_message)
-
-    except EmailTemplate.DoesNotExist:
-        # Fallback to static subject and template
-        subject = "Activate your account"
-        html_message = render_to_string(
-            "authentication/account_activation_link.html", context=context
-        )
-        plain_message = strip_tags(html_message)
-
-    # Send email via Celery
-    send_email_task.delay(
-        subject=subject,
-        plain_message=plain_message,
-        recipient_list=[user.email],
-        html_message=html_message,
+    send_dynamic_email(
+        template_name="account_activation_email",
+        user=user,
+        context=context,
     )
 
 
@@ -72,7 +55,6 @@ def send_forgot_password_mail(user: User):
     """
     Generate and send a password reset link or OTP to the user's email.
     """
-    subject = "Forgot Password"
     method = settings.AUTHENTICATION_METHOD
     context = {
         "user": user,
@@ -92,17 +74,11 @@ def send_forgot_password_mail(user: User):
             "reset_password_link"
         ] = f"{settings.FRONTEND_HOST}/login/forgot-password/{token.token}/"
 
-    try:
-        # Try dynamic template first
-        template = EmailTemplate.objects.get(name="forgot_password")
-        subject = render_email_template_string(template.subject, context)
-        html_message = render_email_template_with_base(template.content, context)
-        plain_message = strip_tags(html_message)
-    except EmailTemplate.DoesNotExist:
-        html_message = render_to_string("authentication/forgot_password.html", context=context)
-        plain_message = strip_tags(html_message)
-
-    send_email_task.delay(subject, plain_message, [user.email], html_message)
+    send_dynamic_email(
+        template_name="forgot_password",
+        user=user,
+        context=context,
+    )
 
 
 def send_contact_us_mail(contact):

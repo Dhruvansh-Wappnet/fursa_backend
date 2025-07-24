@@ -16,10 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
 from .models import VolunteerOpportunity
-from apps.authentication.tasks import send_email_task  # Import the email task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationStatistics
@@ -144,31 +141,15 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         opportunity.rejection_reason = None
         opportunity.save()
 
-        try:
-            template = EmailTemplate.objects.get(name="opportunity_approval_email")
+        context = {
+            "user": opportunity.created_by,
+            "opportunity_title": opportunity.title_en,
+        }
 
-            context = {
-                "user": opportunity.created_by,
-                "opportunity_title": opportunity.title_en,
-            }
-
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-
-        except EmailTemplate.DoesNotExist:
-            subject = "Opportunity Approved"
-            html_message = render_to_string(
-                "opportunity/opportunity_approval_email.html",
-                {"user": opportunity.created_by, "opportunity_title": opportunity.title_en},
-            )
-            plain_message = f"Dear {opportunity.created_by.first_name},\n\nYour volunteer opportunity '{opportunity.title_en}' has been approved.\n\nThank you for your contribution!"
-
-        send_email_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[opportunity.created_by.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="opportunity_approval_email",
+            user=opportunity.created_by,
+            context=context,
         )
 
         create_notification_for_users(
@@ -195,36 +176,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 opportunity.rejection_reason = rejection_reason
                 opportunity.save()
 
-                try:
-                    template = EmailTemplate.objects.get(name="opportunity_rejection_email")
+                context = {
+                    "user": opportunity.created_by,
+                    "opportunity_title": opportunity.title_en,
+                    "rejection_reason": rejection_reason,
+                }
 
-                    context = {
-                        "user": opportunity.created_by,
-                        "opportunity_title": opportunity.title_en,
-                        "rejection_reason": rejection_reason,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    subject = "Opportunity Rejected"
-                    html_message = render_to_string(
-                        "opportunity/opportunity_rejection_email.html",
-                        {
-                            "user": opportunity.created_by,
-                            "opportunity_title": opportunity.title_en,
-                            "rejection_reason": rejection_reason,
-                        },
-                    )
-                    plain_message = f"Dear {opportunity.created_by.first_name},\n\nYour volunteer opportunity '{opportunity.title_en}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
-
-                send_email_task.delay(
-                    subject=subject,
-                    plain_message=plain_message,
-                    recipient_list=[opportunity.created_by.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="opportunity_rejection_email",
+                    user=opportunity.created_by,
+                    context=context,
                 )
 
                 create_notification_for_users(
@@ -304,43 +265,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         )
 
         # Send email notification to the creator
-        now = timezone.now()
-        # Get deletion request date (approximation)
-        request_date = now - timedelta(days=1)
+        context_creator = {
+            "user": opportunity.created_by,
+            "opportunity": opportunity,
+            # Note: request_date and approval_date are not included as they were approximations
+        }
 
-        try:
-            template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
-
-            context = {
-                "user": opportunity.created_by,
-                "opportunity": opportunity,
-                "request_date": request_date,
-                "approval_date": now,
-            }
-
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-
-        except EmailTemplate.DoesNotExist:
-            # Fallback to static template
-            subject = "Opportunity Deletion Approved"
-            html_message = render_to_string(
-                "emails/opportunity_deletion_approved.html",
-                {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "approval_date": now,
-                },
-            )
-            plain_message = strip_tags(html_message)
-
-        send_email_task.delay(
-            subject,
-            plain_message,
-            [opportunity.created_by.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="opportunity_deletion_approved",
+            user=opportunity.created_by,
+            context=context_creator,
         )
 
         # Get all registered users for this opportunity via registrations
@@ -371,45 +305,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deleted_notification")
+            context_registered = {
+                "opportunity": opportunity,
+                # Note: deletion_date is not included as it was an approximation
+            }
 
-                for user in registered_users:
-                    context = {
-                        "user": user,
-                        "opportunity": opportunity,
-                        "deletion_date": now,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                    send_email_task.delay(
-                        subject,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
-                    )
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                html_message = render_to_string(
-                    "emails/opportunity_deleted_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "deletion_date": now,
-                    },
+            for user in registered_users:
+                send_dynamic_email(
+                    template_name="opportunity_deleted_notification",
+                    user=user,
+                    context=context_registered,
                 )
-                plain_message = strip_tags(html_message)
-
-                for user in registered_users:
-                    send_email_task.delay(
-                        reg_title_en,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
-                    )
 
         return JsonResponse(
             {"success": True, "message": "Deletion request approved successfully."}
@@ -447,45 +353,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the user
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
+            context = {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                "rejection_reason": rejection_reason,
+                # Note: request_date and rejection_date are not included as they were approximations
+            }
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
-
-                context = {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "rejection_date": now,
-                    "rejection_reason": rejection_reason,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "Opportunity Deletion Request Rejected"
-                html_message = render_to_string(
-                    "emails/opportunity_deletion_rejected.html",
-                    {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="opportunity_deletion_rejected",
+                user=opportunity.created_by,
+                context=context,
             )
 
             return JsonResponse(
@@ -553,43 +431,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the creator
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
+            context_creator = {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                # Note: request_date and approval_date are not included as they were approximations
+            }
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
-
-                context = {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "approval_date": now,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "Opportunity Deletion Approved"
-                html_message = render_to_string(
-                    "emails/opportunity_deletion_approved.html",
-                    {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "approval_date": now,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="opportunity_deletion_approved",
+                user=opportunity.created_by,
+                context=context_creator,
             )
 
             # Get all registered users for this opportunity via registrations
@@ -620,49 +471,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deleted_notification"
+                context_registered = {
+                    "opportunity": opportunity,
+                    # Note: deletion_date is not included as it was an approximation
+                }
+
+                for user in registered_users:
+                    send_dynamic_email(
+                        template_name="opportunity_deleted_notification",
+                        user=user,
+                        context=context_registered,
                     )
-
-                    for user in registered_users:
-                        context = {
-                            "user": user,
-                            "opportunity": opportunity,
-                            "deletion_date": now,
-                        }
-
-                        subject = render_email_template_string(template.subject, context)
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-
-                        send_email_task.delay(
-                            subject,
-                            plain_message,
-                            [user.email],
-                            html_message=html_message,
-                        )
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    html_message = render_to_string(
-                        "emails/opportunity_deleted_notification.html",
-                        {
-                            "opportunity": opportunity,
-                            "deletion_date": now,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                    for user in registered_users:
-                        send_email_task.delay(
-                            reg_title_en,
-                            plain_message,
-                            [user.email],
-                            html_message=html_message,
-                        )
 
         self.message_user(
             request,
@@ -700,45 +519,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 )
 
                 # Send email notification to the user
-                now = timezone.now()
-                # Get deletion request date (approximation)
-                request_date = now - timedelta(days=1)
+                context = {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "rejection_reason": rejection_reason,
+                    # Note: request_date and rejection_date are not included as they were approximations
+                }
 
-                try:
-                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
-
-                    context = {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = "Opportunity Deletion Request Rejected"
-                    html_message = render_to_string(
-                        "emails/opportunity_deletion_rejected.html",
-                        {
-                            "user": opportunity.created_by,
-                            "opportunity": opportunity,
-                            "request_date": request_date,
-                            "rejection_date": now,
-                            "rejection_reason": rejection_reason,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [opportunity.created_by.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="opportunity_deletion_rejected",
+                    user=opportunity.created_by,
+                    context=context,
                 )
 
             self.message_user(request, f"{updated} deletion request(s) successfully rejected.")
@@ -882,31 +673,15 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         opportunity.rejection_reason = None
         opportunity.save()
 
-        try:
-            template = EmailTemplate.objects.get(name="opportunity_approval_email")
+        context = {
+            "user": opportunity.created_by,
+            "opportunity_title": opportunity.title_en,
+        }
 
-            context = {
-                "user": opportunity.created_by,
-                "opportunity_title": opportunity.title_en,
-            }
-
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-
-        except EmailTemplate.DoesNotExist:
-            subject = "Opportunity Approved"
-            html_message = render_to_string(
-                "opportunity/opportunity_approval_email.html",
-                {"user": opportunity.created_by, "opportunity_title": opportunity.title_en},
-            )
-            plain_message = f"Dear {opportunity.created_by.first_name},\n\nYour learn & serve opportunity '{opportunity.title_en}' has been approved.\n\nThank you for your contribution!"
-
-        send_email_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[opportunity.created_by.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="opportunity_approval_email",
+            user=opportunity.created_by,
+            context=context,
         )
 
         create_notification_for_users(
@@ -932,36 +707,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.rejection_reason = rejection_reason
             opportunity.save()
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_rejection_email")
+            context = {
+                "user": opportunity.created_by,
+                "opportunity_title": opportunity.title_en,
+                "rejection_reason": rejection_reason,
+            }
 
-                context = {
-                    "user": opportunity.created_by,
-                    "opportunity_title": opportunity.title_en,
-                    "rejection_reason": rejection_reason,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                subject = "Opportunity Rejected"
-                html_message = render_to_string(
-                    "opportunity/opportunity_rejection_email.html",
-                    {
-                        "user": opportunity.created_by,
-                        "opportunity_title": opportunity.title_en,
-                        "rejection_reason": rejection_reason,
-                    },
-                )
-                plain_message = f"Dear {opportunity.created_by.first_name},\n\nYour learn & serve opportunity '{opportunity.title_en}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
-
-            send_email_task.delay(
-                subject=subject,
-                plain_message=plain_message,
-                recipient_list=[opportunity.created_by.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="opportunity_rejection_email",
+                user=opportunity.created_by,
+                context=context,
             )
 
             create_notification_for_users(
@@ -1036,43 +791,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         )
 
         # Send email notification to the creator
-        now = timezone.now()
-        # Get deletion request date (approximation)
-        request_date = now - timedelta(days=1)
+        context_creator = {
+            "user": opportunity.created_by,
+            "opportunity": opportunity,
+            # Note: request_date and approval_date are not included as they were approximations
+        }
 
-        try:
-            template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
-
-            context = {
-                "user": opportunity.created_by,
-                "opportunity": opportunity,
-                "request_date": request_date,
-                "approval_date": now,
-            }
-
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-
-        except EmailTemplate.DoesNotExist:
-            # Fallback to static template
-            subject = "Opportunity Deletion Approved"
-            html_message = render_to_string(
-                "emails/opportunity_deletion_approved.html",
-                {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "approval_date": now,
-                },
-            )
-            plain_message = strip_tags(html_message)
-
-        send_email_task.delay(
-            subject,
-            plain_message,
-            [opportunity.created_by.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="opportunity_deletion_approved",
+            user=opportunity.created_by,
+            context=context_creator,
         )
 
         # Get all registered users for this opportunity via registrations
@@ -1103,45 +831,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deleted_notification")
+            context_registered = {
+                "opportunity": opportunity,
+                # Note: deletion_date is not included as it was an approximation
+            }
 
-                for user in registered_users:
-                    context = {
-                        "user": user,
-                        "opportunity": opportunity,
-                        "deletion_date": now,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                    send_email_task.delay(
-                        subject,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
-                    )
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                html_message = render_to_string(
-                    "emails/opportunity_deleted_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "deletion_date": now,
-                    },
+            for user in registered_users:
+                send_dynamic_email(
+                    template_name="opportunity_deleted_notification",
+                    user=user,
+                    context=context_registered,
                 )
-                plain_message = strip_tags(html_message)
-
-                for user in registered_users:
-                    send_email_task.delay(
-                        reg_title_en,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
-                    )
 
         return JsonResponse(
             {"success": True, "message": "Deletion request approved successfully."}
@@ -1179,45 +879,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the user
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
+            context = {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                "rejection_reason": rejection_reason,
+                # Note: request_date and rejection_date are not included as they were approximations
+            }
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
-
-                context = {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "rejection_date": now,
-                    "rejection_reason": rejection_reason,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "Opportunity Deletion Request Rejected"
-                html_message = render_to_string(
-                    "emails/opportunity_deletion_rejected.html",
-                    {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="opportunity_deletion_rejected",
+                user=opportunity.created_by,
+                context=context,
             )
 
             return JsonResponse(
@@ -1283,43 +955,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the creator
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
+            context_creator = {
+                "user": opportunity.created_by,
+                "opportunity": opportunity,
+                # Note: request_date and approval_date are not included as they were approximations
+            }
 
-            try:
-                template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
-
-                context = {
-                    "user": opportunity.created_by,
-                    "opportunity": opportunity,
-                    "request_date": request_date,
-                    "approval_date": now,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "Opportunity Deletion Approved"
-                html_message = render_to_string(
-                    "emails/opportunity_deletion_approved.html",
-                    {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "approval_date": now,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="opportunity_deletion_approved",
+                user=opportunity.created_by,
+                context=context_creator,
             )
 
             # Get all registered users for this opportunity via registrations
@@ -1350,49 +995,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deleted_notification"
+                context_registered = {
+                    "opportunity": opportunity,
+                    # Note: deletion_date is not included as it was an approximation
+                }
+
+                for user in registered_users:
+                    send_dynamic_email(
+                        template_name="opportunity_deleted_notification",
+                        user=user,
+                        context=context_registered,
                     )
-
-                    for user in registered_users:
-                        context = {
-                            "user": user,
-                            "opportunity": opportunity,
-                            "deletion_date": now,
-                        }
-
-                        subject = render_email_template_string(template.subject, context)
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-
-                        send_email_task.delay(
-                            subject,
-                            plain_message,
-                            [user.email],
-                            html_message=html_message,
-                        )
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    html_message = render_to_string(
-                        "emails/opportunity_deleted_notification.html",
-                        {
-                            "opportunity": opportunity,
-                            "deletion_date": now,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                    for user in registered_users:
-                        send_email_task.delay(
-                            reg_title_en,
-                            plain_message,
-                            [user.email],
-                            html_message=html_message,
-                        )
 
         self.message_user(
             request,
@@ -1430,45 +1043,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 )
 
                 # Send email notification to the user
-                now = timezone.now()
-                # Get deletion request date (approximation)
-                request_date = now - timedelta(days=1)
+                context = {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "rejection_reason": rejection_reason,
+                    # Note: request_date and rejection_date are not included as they were approximations
+                }
 
-                try:
-                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
-
-                    context = {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = "Opportunity Deletion Request Rejected"
-                    html_message = render_to_string(
-                        "emails/opportunity_deletion_rejected.html",
-                        {
-                            "user": opportunity.created_by,
-                            "opportunity": opportunity,
-                            "request_date": request_date,
-                            "rejection_date": now,
-                            "rejection_reason": rejection_reason,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [opportunity.created_by.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="opportunity_deletion_rejected",
+                    user=opportunity.created_by,
+                    context=context,
                 )
 
             self.message_user(request, f"{updated} deletion request(s) successfully rejected.")

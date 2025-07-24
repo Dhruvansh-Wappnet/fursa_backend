@@ -17,6 +17,7 @@ class Command(BaseCommand):
             # Contact Us Templates
             {
                 "name": "contact_us_notification",
+                "language": "en",
                 "subject": "Contact Us Notification",
                 "content": """
                     <p>Dear Admin,</p>
@@ -27,9 +28,23 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "contact_us_notification",
+                "language": "ar",
+                "subject": "إشعار اتصل بنا",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>لقد تلقيت طلب اتصال جديد منا.</p>
+                    <p><strong>الاسم:</strong> {{ name_en }}</p>
+                    <p><strong>البريد الإلكتروني:</strong> {{ email }}</p>
+                    <p><strong>الرسالة:</strong> {{ message_en }}</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Authentication Templates
             {
                 "name": "account_activation_email",
+                "language": "en",
                 "subject": "Activate Your Account",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -42,7 +57,22 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "account_activation_email",
+                "language": "ar",
+                "subject": "تفعيل حسابك",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>شكراً لك على التسجيل في Forsa.</p>
+                    <p>استخدم رمز OTP أدناه لإكمال عملية التحقق:</p>
+                    <p>{{ otp_code }}</p>
+                    <p>هذا {{method|lower}} صالح لمدة {{ expiry_time }} دقائق.</p>
+                    <p>إذا لم تقم بالتسجيل، يرجى تجاهل هذا البريد الإلكتروني.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "forgot_password",
+                "language": "en",
                 "subject": "Reset Your Password",
                 "content": """
                     <p>Hi {{ user.first_name }},</p>
@@ -53,9 +83,23 @@ class Command(BaseCommand):
                     <p>If you didn't request a password reset, please ignore this email.</p>
                 """,
             },
+            {
+                "name": "forgot_password",
+                "language": "ar",
+                "subject": "إعادة تعيين كلمة المرور",
+                "content": """
+                    <p>مرحباً {{ user.first_name }},</p>
+                    <p>لقد طلبت إعادة تعيين كلمة المرور الخاصة بك.</p>
+                    <p>استخدم رمز OTP أدناه لإعادة تعيين كلمة المرور:</p>
+                    <p>{{ otp_code }}</p>
+                    <p>هذا {{method|lower}} صالح لمدة {{ expiry_time }} دقائق.</p>
+                    <p>إذا لم تطلب إعادة تعيين كلمة المرور، يرجى تجاهل هذا البريد الإلكتروني.</p>
+                """,
+            },
             # Community Templates
             {
                 "name": "forbidden_words_user_email",
+                "language": "en",
                 "subject": "Forbidden Words Detected in Your Post",
                 "content": """
                     <p>Hello {{ user.first_name }},</p>
@@ -70,7 +114,24 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "forbidden_words_user_email",
+                "language": "ar",
+                "subject": "تم اكتشاف كلمات محظورة في منشورك",
+                "content": """
+                    <p>مرحباً {{ user.first_name }},</p>
+                    <p>تم اكتشاف الكلمات المحظورة التالية في منشورك "<strong>{{ post_title }}</strong>":</p>
+                    <ul>
+                        {% for word in detected_words %}
+                        <li>{{ word }}</li>
+                        {% endfor %}
+                    </ul>
+                    <p>نتيجة لذلك، لن يتم عرض منشورك على المنصة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "forbidden_words_reply_user_email",
+                "language": "en",
                 "subject": "Forbidden Words Detected in Your Reply",
                 "content": """
                     <p style="text-align: center; font-size: 18px; font-weight: bold; color: #333;">Hello {{ user.first_name|default:"User" }},</p>
@@ -88,7 +149,27 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "forbidden_words_reply_user_email",
+                "language": "ar",
+                "subject": "تم اكتشاف كلمات محظورة في ردك",
+                "content": """
+                    <p style="text-align: center; font-size: 18px; font-weight: bold; color: #333;">مرحباً {{ user.first_name|default:"مستخدم" }},</p>
+                    <p style="text-align: center; font-size: 16px; color: #555;">تم اكتشاف الكلمات المحظورة التالية في ردك:</p>
+                    <div style="display: flex; justify-content: center; align-items: center; flex-direction: column; margin: 20px 0;">
+                        <ul style="list-style: none; padding: 0; margin: 0; text-align: center; width: 100%; max-width: 400px;">
+                            {% for word in detected_words %}
+                            <li style="padding: 5px; border-bottom: 0px solid #ddd; font-size: 16px; color: #333;">{{ word }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    <p style="text-align: center; font-size: 16px; color: #555;">نتيجة لذلك، لن يتم عرض ردك على المنصة.</p>
+                    <p style="text-align: center; font-size: 16px; color: #555;">إذا كانت لديك أي أسئلة، يرجى الاتصال بالدعم.</p>
+                    <p style="text-align: center; font-size: 16px; color: #555;">أطيب التحيات,<br><strong>فريق المتطوعين</strong></p>
+                """,
+            },
+            {
                 "name": "forbidden_words_reply_admin_email",
+                "language": "en",
                 "subject": "Forbidden Words Detected in a Reply",
                 "content": """
                     <p style="text-align: center; font-size: 18px; font-weight: bold; color: #333;">Hello Admin,</p>
@@ -105,7 +186,26 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "forbidden_words_reply_admin_email",
+                "language": "ar",
+                "subject": "تم اكتشاف كلمات محظورة في رد",
+                "content": """
+                    <p style="text-align: center; font-size: 18px; font-weight: bold; color: #333;">مرحباً المشرف,</p>
+                    <p style="text-align: center; font-size: 16px; color: #555;">تم اكتشاف الكلمات المحظورة التالية في رد أنشأه {{ user.get_full_name }} ({{ user.email }}):</p>
+                    <div style="display: flex; justify-content: center; align-items: center; flex-direction: column; margin: 20px 0;">
+                        <ul style="list-style: none; padding: 0; margin: 0; text-align: center; width: 100%; max-width: 400px;">
+                            {% for word in detected_words %}
+                            <li style="padding: 5px; border-bottom: 0px solid #ddd; font-size: 16px; color: #333;">{{ word }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    <p style="text-align: center; font-size: 16px; color: #555;">نتيجة لذلك، لن يتم عرض الرد على المنصة.</p>
+                    <p style="text-align: center; font-size: 16px; color: #555;">أطيب التحيات,<br><strong>فريق المتطوعين</strong></p>
+                """,
+            },
+            {
                 "name": "forbidden_words_admin_email",
+                "language": "en",
                 "subject": "Forbidden Words Detected in a Post",
                 "content": """
                     <p>Hello Admin,</p>
@@ -119,9 +219,26 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "forbidden_words_admin_email",
+                "language": "ar",
+                "subject": "تم اكتشاف كلمات محظورة في منشور",
+                "content": """
+                    <p>مرحباً المشرف,</p>
+                    <p>تم اكتشاف الكلمات المحظورة التالية في منشور بعنوان "<strong>{{ post_title }}</strong>" أنشأه {{ user.get_full_name }}:</p>
+                    <ul>
+                        {% for word in detected_words %}
+                        <li>{{ word }}</li>
+                        {% endfor %}
+                    </ul>
+                    <p>نتيجة لذلك، لن يتم عرض المنشور على المنصة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # contact_post_creator_email: Contact Post Creator Email
             {
                 "name": "contact_post_creator_email",
+                "language": "en",
                 "subject": "Message Regarding Your Post",
                 "content": """
                     <p>Dear {{ post.user.first_name }},</p>
@@ -131,9 +248,22 @@ class Command(BaseCommand):
                     <p>You can reply to this email to contact the sender directly.</p>
                 """,
             },
+            {
+                "name": "contact_post_creator_email",
+                "language": "ar",
+                "subject": "رسالة بخصوص منشورك",
+                "content": """
+                    <p>عزيزي {{ post.user.first_name }},</p>
+                    <p>لقد تلقيت رسالة بخصوص منشورك "<b>{{ post.title_en }}</b>" من {{ sender.get_full_name }}.</p>
+                    <p>الرسالة:</p>
+                    <p><i>{{ message }}</i></p>
+                    <p>يمكنك الرد على هذا البريد الإلكتروني للاتصال بالمرسل مباشرة.</p>
+                """,
+            },
             # Sponsor Templates
             {
                 "name": "sponsor_approval_email",
+                "language": "en",
                 "subject": "Sponsorship Application Approved",
                 "content": """
                     <p>Dear {{ sponsor.person_name }},</p>
@@ -143,7 +273,19 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "sponsor_approval_email",
+                "language": "ar",
+                "subject": "تمت الموافقة على طلب الرعاية",
+                "content": """
+                    <p>عزيزي {{ sponsor.person_name }},</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على طلب رعايتك.</p>
+                    <p>شكراً لك على دعمك ومساهمتك في منصتنا. نتطلع إلى العمل معك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "sponsor_rejection_email",
+                "language": "en",
                 "subject": "Sponsorship Application Rejected",
                 "content": """
                     <p>Dear {{ sponsor.person_name }},</p>
@@ -153,9 +295,22 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "sponsor_rejection_email",
+                "language": "ar",
+                "subject": "تم رفض طلب الرعاية",
+                "content": """
+                    <p>عزيزي {{ sponsor.person_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم رفض طلب رعايتك.</p>
+                    <p><b>السبب:</b> {{ rejection_reason }}</p>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل معنا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # new_sponsor_admin_notification: New Sponsor Admin Notification
             {
                 "name": "new_sponsor_admin_notification",
+                "language": "en",
                 "subject": "New Sponsor Added",
                 "content": """
                     <p>Dear Admin,</p>
@@ -177,9 +332,34 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "new_sponsor_admin_notification",
+                "language": "ar",
+                "subject": "تمت إضافة راعٍ جديد",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>تمت إضافة راعٍ جديد إلى منصة Forsa.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <h3 style="margin-top: 0;">تفاصيل الراعي:</h3>
+                        <p><strong>اسم المنظمة:</strong> {{ sponsor.name_en }}</p>
+                        {% if sponsor.email %}
+                        <p><strong>البريد الإلكتروني:</strong> {{ sponsor.email }}</p>
+                        {% endif %}
+                        {% if sponsor.phone_number %}
+                        <p><strong>الهاتف:</strong> {{ sponsor.phone_number }}</p>
+                        {% endif %}
+                        {% if sponsor.sponsor_type_name %}
+                        <p><strong>نوع الرعاية:</strong> {{ sponsor.sponsor_type_name }}</p>
+                        {% endif %}
+                    </div>
+                    <p>يرجى مراجعة معلومات الراعي الجديد في لوحة الإدارة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Organization Profile Templates
             {
                 "name": "organization_profile_approval",
+                "language": "en",
                 "subject": "Organization Profile Approved",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -189,7 +369,19 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "organization_profile_approval",
+                "language": "ar",
+                "subject": "تمت الموافقة على ملف المنظمة",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على ملف منظمتك "<b>{{ organization_name }}</b>" بنجاح.</p>
+                    <p>شكراً لك على جهودك ومساهمتك في منصتنا. نتطلع إلى استمرار مشاركتك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "organization_profile_rejection",
+                "language": "en",
                 "subject": "Organization Profile Rejected",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -199,9 +391,22 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "organization_profile_rejection",
+                "language": "ar",
+                "subject": "تم رفض ملف المنظمة",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم رفض ملف منظمتك "<b>{{ organization_name }}</b>".</p>
+                    <p><b>السبب:</b> {{ rejection_reason }}</p>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل معنا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Opportunity Templates
             {
                 "name": "opportunity_approval_email",
+                "language": "en",
                 "subject": "Opportunity Approved",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -210,7 +415,18 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "opportunity_approval_email",
+                "language": "ar",
+                "subject": "تمت الموافقة على الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على فرصتك "<b>{{ opportunity_title }}</b>".</p>
+                    <p>شكراً لك على مساهمتك!</p>
+                """,
+            },
+            {
                 "name": "opportunity_rejection_email",
+                "language": "en",
                 "subject": "Opportunity Rejected",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -219,9 +435,21 @@ class Command(BaseCommand):
                     <p>If you have any questions, please feel free to contact us.</p>
                 """,
             },
+            {
+                "name": "opportunity_rejection_email",
+                "language": "ar",
+                "subject": "تم رفض الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم رفض فرصتك "<b>{{ opportunity_title }}</b>".</p>
+                    <p><b>السبب:</b> {{ rejection_reason }}</p>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل معنا.</p>
+                """,
+            },
             # opportunity_update_notification: Opportunity Update Notification
             {
                 "name": "opportunity_update_notification",
+                "language": "en",
                 "subject": "Opportunity Updated",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -230,9 +458,21 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "opportunity_update_notification",
+                "language": "ar",
+                "subject": "تم تحديث الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>تم تحديث فرصتك المسجلة "<b>{{ opportunity.title_en }}</b>".</p>
+                    <p>يرجى تسجيل الدخول إلى حسابك لعرض التفاصيل الكاملة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # learn_serve_update_notification: Learn & Serve Update Notification
             {
                 "name": "learn_serve_update_notification",
+                "language": "en",
                 "subject": "Learn & Serve Opportunity Updated",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -241,9 +481,21 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "learn_serve_update_notification",
+                "language": "ar",
+                "subject": "تم تحديث فرصة التعلم والخدمة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>تم تحديث فرصتك المسجلة في التعلم والخدمة "<b>{{ opportunity.title_en }}</b>".</p>
+                    <p>يرجى تسجيل الدخول إلى حسابك لعرض التفاصيل الكاملة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Event Templates
             {
                 "name": "event_approval_email",
+                "language": "en",
                 "subject": "Event Approved",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -252,7 +504,18 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "event_approval_email",
+                "language": "ar",
+                "subject": "تمت الموافقة على الحدث",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على حدثك "<b>{{ event_title }}</b>".</p>
+                    <p>شكراً لك على مساهمتك!</p>
+                """,
+            },
+            {
                 "name": "event_rejection_email",
+                "language": "en",
                 "subject": "Event Rejected",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
@@ -261,10 +524,22 @@ class Command(BaseCommand):
                     <p>If you have any questions, please feel free to contact us.</p>
                 """,
             },
+            {
+                "name": "event_rejection_email",
+                "language": "ar",
+                "subject": "تم رفض الحدث",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم رفض حدثك "<b>{{ event_title }}</b>".</p>
+                    <p>السبب: <b>{{ rejection_reason }}</b></p>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل معنا.</p>
+                """,
+            },
             # Opportunity Registration Related Templates
             # volunteer_registration_creator_notification: Volunteer Registration Creator Notification
             {
                 "name": "volunteer_registration_creator_notification",
+                "language": "en",
                 "subject": "New Volunteer Registration",
                 "content": """
                     <p>Hello {{ opportunity.created_by.first_name }},</p>
@@ -281,9 +556,29 @@ class Command(BaseCommand):
                     <p>Thank you for creating opportunities with Fursa!</p>
                 """,
             },
+            {
+                "name": "volunteer_registration_creator_notification",
+                "language": "ar",
+                "subject": "تسجيل متطوع جديد",
+                "content": """
+                    <p>مرحباً {{ opportunity.created_by.first_name }},</p>
+                    <p>قام متطوع جديد بالتسجيل لفرصتك: <strong>{{ opportunity.title_en }}</strong></p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <p><strong>تفاصيل المتطوع:</strong></p>
+                        <ul style="text-align: left; padding-left: 20px;">
+                            <li>الاسم: {{ volunteer.get_full_name }}</li>
+                            <li>البريد الإلكتروني: {{ volunteer.email }}</li>
+                            <li>وقت التسجيل: {{ registration_time }}</li>
+                        </ul>
+                    </div>
+                    <p>يمكنك عرض جميع التسجيلات لهذه الفرصة في لوحة التحكم الخاصة بك.</p>
+                    <p>شكراً لك على إنشاء الفرص مع Forsa!</p>
+                """,
+            },
             # volunteer_registration_confirmation: Volunteer Registration Confirmation
             {
                 "name": "volunteer_registration_confirmation",
+                "language": "en",
                 "subject": "Volunteer Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -310,9 +605,39 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "volunteer_registration_confirmation",
+                "language": "ar",
+                "subject": "تأكيد تسجيل المتطوع",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>شكراً لك على التسجيل لفرصة التطوع: <strong>{{ opportunity.title_en }}</strong>.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <h3 style="margin-top: 0;">تفاصيل الفرصة:</h3>
+                        <p><strong>التاريخ:</strong> {{ opportunity.start_date|date:"F j, Y" }}
+                            {% if opportunity.end_date and opportunity.end_date != opportunity.start_date %}
+                            إلى {{ opportunity.end_date|date:"F j, Y" }}
+                            {% endif %}
+                        </p>
+                        {% if opportunity.start_time and opportunity.end_time %}
+                        <p><strong>الوقت:</strong> {{ opportunity.start_time|time:"g:i A" }} - {{ opportunity.end_time|time:"g:i A" }}</p>
+                        {% endif %}
+                        {% if opportunity.location_en %}
+                        <p><strong>الموقع:</strong> {{ opportunity.location_en }}</p>
+                        {% endif %}
+                    </div>
+                    {% if link %}
+                    <p>يمكنك الانضمام عبر WhatsApp باستخدام الرابط أدناه:</p>
+                    <p><a href="{{ link }}">{{ link }}</a></p>
+                    {% endif %}
+                    <p>يسعدنا انضمامك إلينا. يرجى التواصل معنا إذا كانت لديك أي أسئلة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # volunteer_unregistration_creator_notification: Volunteer Unregistration Creator Notification
             {
                 "name": "volunteer_unregistration_creator_notification",
+                "language": "en",
                 "subject": "Volunteer Unregistered",
                 "content": """
                     <p>Dear {{ opportunity.created_by.get_full_name }},</p>
@@ -326,9 +651,26 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "volunteer_unregistration_creator_notification",
+                "language": "ar",
+                "subject": "إلغاء تسجيل متطوع",
+                "content": """
+                    <p>عزيزي {{ opportunity.created_by.get_full_name }},</p>
+                    <p>قام متطوع بإلغاء التسجيل لفرصتك: <strong>{{ opportunity.title_en }}</strong></p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>اسم المتطوع:</strong> {{ user.get_full_name }}</p>
+                        <p><strong>البريد الإلكتروني:</strong> {{ user.email }}</p>
+                        <p style="margin-bottom: 0;"><strong>تم الإلغاء في:</strong> {{ unregistered_at }}</p>
+                    </div>
+                    <p>يمكنك مراجعة هذا التسجيل والتسجيلات الأخرى في لوحة التحكم الخاصة بك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # volunteer_bulk_registration_notification: Volunteer Bulk Registration Notification
             {
                 "name": "volunteer_bulk_registration_notification",
+                "language": "en",
                 "subject": "Bulk Volunteer Registration",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -345,9 +687,29 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "volunteer_bulk_registration_notification",
+                "language": "ar",
+                "subject": "تسجيل جماعي للمتطوعين",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تم تسجيلك لفرصة التطوع التالية من قبل مالك الفرصة:</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>المنظم:</strong> {{ opportunity.created_by.get_full_name }}</p>
+                        <p><strong>تم التسجيل في:</strong> {{ registered_at }}</p>
+                        {% if opportunity.link %}
+                        <p><strong>رابط الحدث:</strong> <a href="{{ opportunity.link }}">{{ opportunity.link }}</a></p>
+                        {% endif %}
+                    </div>
+                    <p>يمكنك العثور على المزيد من التفاصيل حول هذه الفرصة في لوحة التحكم الخاصة بك. إذا كانت لديك أي أسئلة، يرجى التواصل مع منظم الفرصة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # volunteer_bulk_unregistration_notification: Volunteer Bulk Unregistration Notification
             {
                 "name": "volunteer_bulk_unregistration_notification",
+                "language": "en",
                 "subject": "Bulk Volunteer Unregistration",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -361,14 +723,30 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "volunteer_bulk_unregistration_notification",
+                "language": "ar",
+                "subject": "إلغاء تسجيل جماعي للمتطوعين",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تم إلغاء تسجيلك من فرصة التطوع التالية من قبل مالك الفرصة:</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>المنظم:</strong> {{ opportunity.created_by.get_full_name }}</p>
+                        <p style="margin-bottom: 0;"><strong>تم الإلغاء في:</strong> {{ unregistered_at }}</p>
+                    </div>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل مع منظم الفرصة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # learn_serve_unregistration_notification: Learn & Serve Unregistration Notification
             {
                 "name": "learn_serve_unregistration_notification",
+                "language": "en",
                 "subject": "Learn & Serve Unregistration",
                 "content": """
                     <p>Dear {{ opportunity.created_by.get_full_name }},</p>
                     <p>A participant has unregistered from your Learn & Serve opportunity: <strong>{{ opportunity.title_en }}</strong></p>
-                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
                         <p style="margin-top: 0;"><strong>Participant Name:</strong> {{ user.get_full_name }}</p>
                         <p><strong>Email:</strong> {{ user.email }}</p>
                         <p style="margin-bottom: 0;"><strong>Unregistered on:</strong> {{ unregistered_at }}</p>
@@ -377,9 +755,26 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "learn_serve_unregistration_notification",
+                "language": "ar",
+                "subject": "إلغاء تسجيل التعلم والخدمة",
+                "content": """
+                    <p>عزيزي {{ opportunity.created_by.get_full_name }},</p>
+                    <p>قام مشارك بإلغاء التسجيل من فرصة التعلم والخدمة الخاصة بك: <strong>{{ opportunity.title_en }}</strong></p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>اسم المشارك:</strong> {{ user.get_full_name }}</p>
+                        <p><strong>البريد الإلكتروني:</strong> {{ user.email }}</p>
+                        <p style="margin-bottom: 0;"><strong>تم الإلغاء في:</strong> {{ unregistered_at }}</p>
+                    </div>
+                    <p>يمكنك مراجعة هذا التسجيل والتسجيلات الأخرى في لوحة التحكم الخاصة بك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # learn_serve_registration_creator_notification: Learn & Serve Registration Creator Notification
             {
                 "name": "learn_serve_registration_creator_notification",
+                  "language": "en",
                 "subject": "New Learn & Serve Registration",
                 "content": """
                     <p>Hello {{ opportunity.created_by.first_name }},</p>
@@ -396,9 +791,29 @@ class Command(BaseCommand):
                     <p>Thank you for creating opportunities with Fursa!</p>
                 """,
             },
+            {
+                "name": "learn_serve_registration_creator_notification",
+                "language": "ar",
+                "subject": "تسجيل جديد في التعلم والخدمة",
+                "content": """
+                    <p>مرحباً {{ opportunity.created_by.first_name }},</p>
+                    <p>قام مشارك جديد بالتسجيل لفرصة التعلم والخدمة الخاصة بك: <strong>{{ opportunity.title_en }}</strong></p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <p><strong>تفاصيل المشارك:</strong></p>
+                        <ul style="text-align: left; padding-left: 20px;">
+                            <li>الاسم: {{ attendee.get_full_name }}</li>
+                            <li>البريد الإلكتروني: {{ attendee.email }}</li>
+                            <li>وقت التسجيل: {{ registration_time }}</li>
+                        </ul>
+                    </div>
+                    <p>يمكنك عرض جميع التسجيلات لهذه الفرصة في لوحة التحكم الخاصة بك.</p>
+                    <p>شكراً لك على إنشاء الفرص مع Forsa!</p>
+                """,
+            },
             # learn_serve_registration_confirmation: Learn & Serve Registration Confirmation
             {
                 "name": "learn_serve_registration_confirmation",
+                  "language": "en",
                 "subject": "Learn & Serve Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -425,11 +840,42 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "learn_serve_registration_confirmation",
+                "language": "ar",
+                "subject": "تأكيد تسجيل التعلم والخدمة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>شكراً لك على التسجيل لفرصة التعلم والخدمة: <strong>{{ opportunity.title_en }}</strong>.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <h3 style="margin-top: 0;">تفاصيل الفرصة:</h3>
+                        <p><strong>التاريخ:</strong> {{ opportunity.start_date|date:"F j, Y" }}
+                            {% if opportunity.end_date and opportunity.end_date != opportunity.start_date %}
+                            إلى {{ opportunity.end_date|date:"F j, Y" }}
+                            {% endif %}
+                        </p>
+                        {% if opportunity.start_time and opportunity.end_time %}
+                        <p><strong>الوقت:</strong> {{ opportunity.start_time|time:"g:i A" }} - {{ opportunity.end_time|time:"g:i A" }}</p>
+                        {% endif %}
+                        {% if opportunity.location_en %}
+                        <p><strong>الموقع:</strong> {{ opportunity.location_en }}</p>
+                        {% endif %}
+                    </div>
+                    {% if link %}
+                    <p>يمكنك الانضمام إلى الاجتماع باستخدام الرابط أدناه:</p>
+                    <p><a href="{{ link }}">{{ link }}</a></p>
+                    {% endif %}
+                    <p>يسعدنا انضمامك إلينا. يرجى التواصل معنا إذا كانت لديك أي أسئلة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Opportunity Deletion Related Templates
             # opportunity_deletion_request_admin: Opportunity Deletion Request Admin
             {
                 "name": "opportunity_deletion_request_admin",
+                  "language": "en",
                 "subject": "Opportunity Deletion Request",
+                
                 "content": """
                     <p>Dear Admin,</p>
                     <p>A user has requested to delete an opportunity: <strong>{{ opportunity.title_en }}</strong></p>
@@ -445,9 +891,29 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "opportunity_deletion_request_admin",
+                "language": "ar",
+                "subject": "طلب حذف الفرصة",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>طلب مستخدم حذف فرصة: <strong>{{ opportunity.title_en }}</strong></p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>عنوان الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>أنشأها:</strong> {{ opportunity.created_by.get_full_name }}</p>
+                        <p><strong>بريد المنشئ:</strong> {{ opportunity.created_by.email }}</p>
+                        <p><strong>تاريخ الاستحقاق:</strong> {{ opportunity.due_date }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p style="margin-bottom: 0;"><strong>سبب الطلب:</strong> {{ reason|default:"لم يتم تقديم سبب" }}</p>
+                    </div>
+                    <p>يرجى مراجعة طلب الحذف في لوحة تحكم المشرف. يمكن حذف الفرصة فقط حتى أسبوع قبل تاريخ الاستحقاق.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # opportunity_deletion_rejected: Opportunity Deletion Rejected
             {
                 "name": "opportunity_deletion_rejected",
+                  "language": "en",
                 "subject": "Opportunity Deletion Rejected",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -464,9 +930,29 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "opportunity_deletion_rejected",
+                "language": "ar",
+                "subject": "تم رفض حذف الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تم رفض طلبك لحذف الفرصة <strong>{{ opportunity.title_en }}</strong>.</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>عنوان الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p><strong>تاريخ الرفض:</strong> {{ rejection_date }}</p>
+                        {% if rejection_reason %}
+                        <p style="margin-bottom: 0;"><strong>سبب الرفض:</strong> {{ rejection_reason }}</p>
+                        {% endif %}
+                    </div>
+                    <p>إذا كانت لديك أي أسئلة أو كنت بحاجة إلى توضيحات إضافية، يرجى التواصل مع فريق الدعم لدينا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # opportunity_deletion_approved: Opportunity Deletion Approved
             {
                 "name": "opportunity_deletion_approved",
+                  "language": "en",
                 "subject": "Opportunity Deletion Approved",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -480,9 +966,26 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "opportunity_deletion_approved",
+                "language": "ar",
+                "subject": "تمت الموافقة على حذف الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تمت الموافقة على طلبك لحذف الفرصة <strong>{{ opportunity.title_en }}</strong> وتمت إزالة الفرصة بنجاح.</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>عنوان الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p style="margin-bottom: 0;"><strong>تاريخ الموافقة:</strong> {{ approval_date }}</p>
+                    </div>
+                    <p>شكراً لك على استخدام منصتنا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # opportunity_deleted_notification: Opportunity Deleted Notification
             {
                 "name": "opportunity_deleted_notification",
+                  "language": "en",
                 "subject": "Opportunity Deleted",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -497,10 +1000,28 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "opportunity_deleted_notification",
+                "language": "ar",
+                "subject": "تم حذف الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم حذف فرصة قمت بالتسجيل لها من قبل المنظم.</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الفرصة:</strong> {{ opportunity.title_en }}</p>
+                        <p><strong>المنظم:</strong> {{ opportunity.created_by.get_full_name }}</p>
+                        <p><strong>تم الحذف في:</strong> {{ deletion_date }}</p>
+                    </div>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل مع منظم الفرصة مباشرة.</p>
+                    <p>نعتذر عن أي إزعاج قد يسببه هذا. يرجى التحقق من منصتنا للحصول على فرص أخرى متاحة تتناسب مع اهتماماتك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Fursa Friend Related Templates
             # fursa_friend_backup_notification: Fursa Friend Backup Notification
             {
                 "name": "fursa_friend_backup_notification",
+                  "language": "en",
                 "subject": "Fursa Friend Backup Needed",
                 "content": """
                     <p>Dear {{ friend.user.get_full_name }},</p>
@@ -527,9 +1048,39 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "fursa_friend_backup_notification",
+                "language": "ar",
+                "subject": "مطلوب دعم طوارئ من أصدقاء Forsa",
+                "content": """
+                    <p>عزيزي {{ friend.user.get_full_name }},</p>
+                    <p><strong>طارئ:</strong> فرصة التطوع '<strong>{{ opportunity.title_en }}</strong>' تحتاج إلى متطوعين إضافيين.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px; background-color: #fff9f9;">
+                        <h3 style="margin-top: 0; color: #e53e3e;">مطلوب دعم طوارئ</h3>
+                        <p>كصديق مميز في Forsa، مساعدتك مطلوبة عاجلاً لدعم فرصة التطوع هذه بغض النظر عن المهارات أو الاهتمامات.</p>
+                        <p><strong>المتطوعون المطلوبون:</strong> {{ volunteers_needed }} إضافيين</p>
+                        <h4 style="margin-top: 15px;">تفاصيل الفرصة:</h4>
+                        <p><strong>التاريخ:</strong> {{ opportunity.start_date|date:"F j, Y" }}
+                            {% if opportunity.end_date and opportunity.end_date != opportunity.start_date %}
+                            إلى {{ opportunity.end_date|date:"F j, Y" }}
+                            {% endif %}
+                        </p>
+                        {% if opportunity.start_time and opportunity.end_time %}
+                        <p><strong>الوقت:</strong> {{ opportunity.start_time|time:"g:i A" }} - {{ opportunity.end_time|time:"g:i A" }}</p>
+                        {% endif %}
+                        {% if opportunity.location_en %}
+                        <p><strong>الموقع:</strong> {{ opportunity.location_en }}</p>
+                        {% endif %}
+                    </div>
+                    <p>يرجى تسجيل الدخول إلى منصة Forsa للتسجيل لهذه الفرصة في أقرب وقت ممكن.</p>
+                    <p>شكراً لك على التفاني كصديق في Forsa!</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # fursa_friend_added: Fursa Friend Added
             {
                 "name": "fursa_friend_added",
+                  "language": "en",
                 "subject": "Welcome to Fursa Friends",
                 "content": """
                     <p>Dear {% if user.get_full_name %}{{ user.get_full_name }}{% else %}{{ user.email }}{% endif %},</p>
@@ -538,10 +1089,22 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "fursa_friend_added",
+                "language": "ar",
+                "subject": "مرحباً بك في أصدقاء Forsa",
+                "content": """
+                    <p>عزيزي {% if user.get_full_name %}{{ user.get_full_name }}{% else %}{{ user.email }}{% endif %},</p>
+                    <p>تهانينا! لقد تمت إضافتك إلى <strong>أصدقاء Forsa</strong> من قبل {% with admin_name=added_by.get_full_name %}{% if admin_name %}{{ admin_name }}{% else %}{{ added_by.email }}{% endif %}{% endwith %}.</p>
+                    <p>يسعدنا انضمامك إلى مجتمعنا. نتطلع إلى مشاركتك ومساهماتك!</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Event Related Templates
             # event_update_notification: Event Update Notification
             {
                 "name": "event_update_notification",
+                  "language": "en",
                 "subject": "Event Updated",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -550,9 +1113,21 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_update_notification",
+                "language": "ar",
+                "subject": "تم تحديث الحدث",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>تم تحديث الحدث المسجل <span style="font-weight: bold;">{{ event.title_en }}</span> الذي قمت بالتسجيل له.</p>
+                    <p>يرجى تسجيل الدخول إلى حسابك لعرض التفاصيل الكاملة.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # event_unregistration_notification: Event Unregistration Notification
             {
                 "name": "event_unregistration_notification",
+                  "language": "en",
                 "subject": "Event Unregistration",
                 "content": """
                     <p>Dear Event Creator,</p>
@@ -566,10 +1141,27 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_unregistration_notification",
+                "language": "ar",
+                "subject": "إلغاء تسجيل الحدث",
+                "content": """
+                    <p>عزيزي منشئ الحدث,</p>
+                    <p>قام مشارك بإلغاء التسجيل من حدثك: <strong>{{ event_title }}</strong></p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>اسم المشارك:</strong> {{ user_name }}</p>
+                        <p><strong>البريد الإلكتروني:</strong> {{ user_email }}</p>
+                        <p style="margin-bottom: 0;"><strong>تم الإلغاء في:</strong> {{ unregistration_time }}</p>
+                    </div>
+                    <p>يمكنك مراجعة هذا التسجيل والتسجيلات الأخرى في لوحة التحكم الخاصة بك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Event Registration Related Templates
             # event_registration_creator_notification: Event Registration Creator Notification
             {
                 "name": "event_registration_creator_notification",
+                  "language": "en",
                 "subject": "New Event Registration",
                 "content": """
                     <p>Hello {{ event.created_by.first_name }},</p>
@@ -586,9 +1178,29 @@ class Command(BaseCommand):
                     <p>Thank you for creating events with Fursa!</p>
                 """,
             },
+            {
+                "name": "event_registration_creator_notification",
+                "language": "ar",
+                "subject": "تسجيل جديد في الحدث",
+                "content": """
+                    <p>مرحباً {{ event.created_by.first_name }},</p>
+                    <p>قام مشارك جديد بالتسجيل لحدثك: <strong>{{ event.title_en }}</strong></p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <p><strong>تفاصيل المشارك:</strong></p>
+                        <ul style="text-align: left; padding-left: 20px;">
+                            <li>الاسم: {{ user.get_full_name }}</li>
+                            <li>البريد الإلكتروني: {{ user.email }}</li>
+                            <li>وقت التسجيل: {{ registration_time }}</li>
+                        </ul>
+                    </div>
+                    <p>يمكنك عرض جميع التسجيلات لهذا الحدث في لوحة التحكم الخاصة بك.</p>
+                    <p>شكراً لك على إنشاء الأحداث مع Forsa!</p>
+                """,
+            },
             # event_registration_confirmation: Event Registration Confirmation
             {
                 "name": "event_registration_confirmation",
+                  "language": "en",
                 "subject": "Event Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -611,10 +1223,36 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_registration_confirmation",
+                "language": "ar",
+                "subject": "تأكيد تسجيل الحدث",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>شكراً لك على التسجيل للحدث: <strong>{{ event.title_en }}</strong>.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <h3 style="margin-top: 0;">تفاصيل الحدث:</h3>
+                        <p><strong>التاريخ:</strong> {{ event.start_date|date:"F j, Y" }}
+                            {% if event.end_date and event.end_date != event.start_date %}
+                            إلى {{ event.end_date|date:"F j, Y" }}
+                            {% endif %}
+                        </p>
+                        {% if event.start_time and event.end_time %}
+                        <p><strong>الوقت:</strong> {{ event.start_time|time:"g:i A" }} - {{ event.end_time|time:"g:i A" }}</p>
+                        {% endif %}
+                        {% if event.location_en %}
+                        <p><strong>الموقع:</strong> {{ event.location_en }}</p>
+                        {% endif %}
+                    </div>
+                    <p>نتطلع إلى مشاركتك!</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Event Deletion Related Templates
             # event_deletion_request_admin: Event Deletion Request Admin
             {
                 "name": "event_deletion_request_admin",
+                  "language": "en",
                 "subject": "Event Deletion Request",
                 "content": """
                     <p>Dear Admin,</p>
@@ -633,9 +1271,31 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_deletion_request_admin",
+                "language": "ar",
+                "subject": "طلب حذف الحدث",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>تم تقديم طلب حذف للحدث: <strong>{{ event.title_en }}</strong>.</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>عنوان الحدث:</strong> {{ event.title_en }}</p>
+                        <p><strong>أنشأه:</strong> {{ event.created_by.user.get_full_name }}</p>
+                        <p><strong>بريد المنشئ:</strong> {{ event.created_by.user.email }}</p>
+                        <p><strong>تاريخ البدء:</strong> {{ event.start_date }}</p>
+                        <p><strong>تاريخ الانتهاء:</strong> {{ event.end_date }}</p>
+                        <p><strong>تاريخ الاستحقاق:</strong> {{ event.due_date }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p style="margin-bottom: 0;"><strong>سبب الطلب:</strong> {{ reason|default:"لم يتم تقديم سبب" }}</p>
+                    </div>
+                    <p>يرجى مراجعة طلب الحذف في لوحة تحكم المشرف. يمكن حذف الحدث فقط حتى أسبوع قبل تاريخ الاستحقاق.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # event_deletion_rejected: Event Deletion Rejected
             {
                 "name": "event_deletion_rejected",
+                  "language": "en",
                 "subject": "Event Deletion Rejected",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -650,9 +1310,27 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_deletion_rejected",
+                "language": "ar",
+                "subject": "تم رفض حذف الحدث",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تم رفض طلبك لحذف الحدث التالي:</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الحدث:</strong> {{ event.title_en }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p><strong>تم الرفض في:</strong> {{ rejection_date }}</p>
+                        <p><strong>سبب الرفض:</strong> {{ rejection_reason }}</p>
+                    </div>
+                    <p>يبقى حدثك نشطاً على منصتنا. إذا كانت لديك أي أسئلة حول هذا القرار أو كنت بحاجة إلى مساعدة إضافية، يرجى التواصل مع فريق الدعم لدينا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # event_deletion_approved: Event Deletion Approved
             {
                 "name": "event_deletion_approved",
+                  "language": "en",
                 "subject": "Event Deletion Approved",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -667,9 +1345,27 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_deletion_approved",
+                "language": "ar",
+                "subject": "تمت الموافقة على حذف الحدث",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تمت الموافقة على طلبك لحذف الحدث التالي:</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الحدث:</strong> {{ event.title_en }}</p>
+                        <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
+                        <p><strong>تمت الموافقة في:</strong> {{ approval_date }}</p>
+                    </div>
+                    <p>تمت إزالة الحدث من منصتنا ولم يعد ظاهراً للمستخدمين. تم إعلام جميع المشاركين المسجلين بهذا التغيير.</p>
+                    <p>شكراً لك على استخدام منصتنا. إذا كانت لديك أي أسئلة، يرجى التواصل مع فريق الدعم لدينا.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # event_deleted_notification: Event Deleted Notification
             {
                 "name": "event_deleted_notification",
+                  "language": "en",
                 "subject": "Event Deleted",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -684,10 +1380,28 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "event_deleted_notification",
+                "language": "ar",
+                "subject": "تم حذف الحدث",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>نأسف لإعلامك بأنه تم حذف حدث قمت بالتسجيل له من قبل المنظم.</p>
+                    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+                        <p style="margin-top: 0;"><strong>الحدث:</strong> {{ event.title_en }}</p>
+                        <p><strong>المنظم:</strong> {{ event.created_by.user.get_full_name }}</p>
+                        <p><strong>تم الحذف في:</strong> {{ deletion_date }}</p>
+                    </div>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل مع منظم الحدث مباشرة.</p>
+                    <p>نعتذر عن أي إزعاج قد يسببه هذا. يرجى التحقق من منصتنا للحصول على أحداث أخرى متاحة تتناسب مع اهتماماتك.</p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # Ban-Unban Related Templates
             # user_unban_email: User Unban Email
             {
                 "name": "user_unban_email",
+                  "language": "en",
                 "subject": "Your Account Has Been Unbanned",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -696,9 +1410,21 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Volunteer Team</p>
                 """,
             },
+            {
+                "name": "user_unban_email",
+                "language": "ar",
+                "subject": "تم رفع الحظر عن حسابك",
+                "content": """
+                    <p>مرحباً {{ user.first_name|default:"المستخدم" }},</p>
+                    <p>تم رفع الحظر عن حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى.</p>
+                    <p>نتطلع إلى استمرار مشاركتك.</p>
+                    <p>أطيب التحيات,<br>فريق المتطوعين</p>
+                """,
+            },
             # user_ban_notification_low_attendance: User Ban Notification Low Attendance
             {
                 "name": "user_ban_notification_low_attendance",
+                  "language": "en",
                 "subject": "Account Temporarily Banned Due to Low Attendance",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -716,9 +1442,30 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Volunteer Team</p>
                 """,
             },
+            {
+                "name": "user_ban_notification_low_attendance",
+                "language": "ar",
+                "subject": "تم حظر الحساب مؤقتاً بسبب قلة الحضور",
+                "content": """
+                    <p>مرحباً {{ user.first_name|default:"المستخدم" }},</p>
+                    <p>تم حظر حسابك مؤقتاً بسبب عدم الحضور إلى <strong>{{ non_attended_count }}</strong> فرص تطوعية.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <p><strong>تفاصيل الحظر:</strong></p>
+                        <ul style="text-align: left; padding-left: 20px;">
+                            <li>البريد الإلكتروني: {{ user.email }}</li>
+                            <li>الفرص المفوتة: {{ non_attended_count }}</li>
+                            <li>الحالة: محظور مؤقتاً</li>
+                            <li>المدة: سيتم رفع الحظر عن حسابك تلقائياً بعد 1 شهر</li>
+                        </ul>
+                    </div>
+                    <p>نحن نقدر مشاركتك ونتطلع إلى عودتك بعد فترة الحظر.</p>
+                    <p>أطيب التحيات,<br>فريق المتطوعين</p>
+                """,
+            },
             # user_ban_notification_by_admin: User Ban Notification by Admin
             {
                 "name": "user_ban_notification_by_admin",
+                  "language": "en",
                 "subject": "Your Account Has Been Banned",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -728,9 +1475,22 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Volunteer Team</p>
                 """,
             },
+            {
+                "name": "user_ban_notification_by_admin",
+                "language": "ar",
+                "subject": "تم حظر حسابك",
+                "content": """
+                    <p>مرحباً {{ user.first_name|default:"المستخدم" }},</p>
+                    <p>تم حظر حسابك للسبب التالي:</p>
+                    <p><strong>{{ reason }}</strong></p>
+                    <p>إذا كانت لديك أي أسئلة، يرجى التواصل مع الدعم.</p>
+                    <p>أطيب التحيات,<br>فريق المتطوعين</p>
+                """,
+            },
             # admin_user_ban_notification_low_attendance: Admin User Ban Notification Low Attendance
             {
                 "name": "admin_user_ban_notification_low_attendance",
+                  "language": "en",
                 "subject": "User Temporarily Banned Due to Low Attendance",
                 "content": """
                     <p>Hello Admin,</p>
@@ -749,12 +1509,34 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Volunteer System</p>
                 """,
             },
+            {
+                "name": "admin_user_ban_notification_low_attendance",
+                "language": "ar",
+                "subject": "تم حظر مستخدم مؤقتاً بسبب قلة الحضور",
+                "content": """
+                    <p>مرحباً المشرف,</p>
+                    <p>تم حظر مستخدم مؤقتاً من المنصة بسبب عدم الحضور.</p>
+                    <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+                        <p><strong>تفاصيل المستخدم المحظور:</strong></p>
+                        <ul style="text-align: left; padding-left: 20px;">
+                            <li>الاسم: {{ banned_user_full_name }}</li>
+                            <li>البريد الإلكتروني: {{ banned_user.email }}</li>
+                            <li>الفرص المفوتة: {{ non_attended_count }}</li>
+                            <li>الحالة: محظور مؤقتاً</li>
+                            <li>المدة: سيتم رفع الحظر تلقائياً بعد 1 شهر</li>
+                        </ul>
+                    </div>
+                    <p>يرجى مراجعة حساب المستخدم في لوحة تحكم المشرف لاتخاذ أي إجراء إضافي إذا لزم الأمر.</p>
+                    <p>أطيب التحيات,<br>نظام المتطوعين</p>
+                """,
+            },
             # role update notification template
             {
                 "name": "role_update_notification",
+                  "language": "en",
                 "subject": "Update on Your Opportunity Role",
                 "content": """
-                    <p>Dear {{ user.get_full_name }},,</p>
+                    <p>Dear {{ user.get_full_name }},</p>
 
                     <p>The role you are registered for in the opportunity
                     <strong>{{ opportunity.title_en }}</strong> has been updated.</p>
@@ -767,7 +1549,25 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "role_update_notification",
+                "language": "ar",
+                "subject": "تحديث على دورك في الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+
+                    <p>لقد تم تحديث الدور الذي قمت بالتسجيل له في الفرصة
+                    <strong>{{ opportunity.title_en }}</strong>.</p>
+
+                    <p>يرجى تسجيل الدخول إلى حسابك لعرض التفاصيل المحدثة.</p>
+
+                    <p>شكراً لك على مساهمتك والتزامك المستمر!</p>
+
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "scan_permission_granted",
+                  "language": "en",
                 "subject": "Scan Permission Granted",
                 "content": """
                     <p>Dear {{ user_name }},</p>
@@ -781,7 +1581,23 @@ class Command(BaseCommand):
                 """,
             },
             {
+                "name": "scan_permission_granted",
+                "language": "ar",
+                "subject": "تم منح إذن المسح",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+
+                    <p>لقد تم منح إذن المسح الخاص بك لـ {{ entity_type }}
+                    <strong>{{ entity_title }}</strong>.</p>
+
+                    <p>يمكنك الآن مسح المشاركين في هذا {{ entity_type }} باستخدام حسابك.</p>
+
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
                 "name": "scan_permission_revoked",
+                  "language": "en",
                 "subject": "Scan Permission Revoked",
                 "content": """
                     <p>Dear {{ user_name }},</p>
@@ -794,11 +1610,27 @@ class Command(BaseCommand):
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
+            {
+                "name": "scan_permission_revoked",
+                "language": "ar",
+                "subject": "تم إلغاء إذن المسح",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+
+                    <p>لقد تم إلغاء إذن المسح الخاص بك لـ {{ entity_type }}
+                    <strong>{{ entity_title }}</strong>.</p>
+
+                    <p>لم يعد لديك حق الوصول لمسح المشاركين في هذا {{ entity_type }}.</p>
+
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
         ]
 
         for template in templates:
             EmailTemplate.objects.update_or_create(
                 name=template["name"],
+                language=template["language"],  # Include language in the lookup
                 defaults={
                     "subject": template["subject"],
                     "content": template["content"].strip(),
@@ -806,6 +1638,6 @@ class Command(BaseCommand):
             )
             self.stdout.write(
                 self.style.SUCCESS(
-                    f"Template '{template['name']}' created/updated successfully."
+                    f"Template '{template['name']}' ({template['language']}) created/updated successfully."
                 )
             )

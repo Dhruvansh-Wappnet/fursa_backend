@@ -375,3 +375,77 @@ def unban_users_after_one_month():
     except Exception as e:
         logger.error(f"Error in unban_users_after_one_month task: {str(e)}")
         raise
+
+
+
+from django.core.mail import EmailMultiAlternatives
+from django.template import Context, Template
+from django.template.loader import render_to_string
+from django.utils.safestring import mark_safe
+from django.utils.html import strip_tags
+from apps.authentication.tasks import send_email_task
+
+from apps.email_template.models import EmailTemplate
+
+
+def render_email_template_string(template_string, context):
+    """
+    Renders a template string with a given context.
+    """
+    template = Template(template_string)
+    return template.render(Context(context))
+
+
+def render_email_template_with_base(template_content, context):
+    """
+    Renders the email content within a base template.
+    """
+    content = render_email_template_string(template_content, context)
+    return render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
+
+
+def send_dynamic_email(template_name, user, context, language=None):
+    """
+    Prepares and sends an email using a dynamic template via Celery task.
+    """
+    preferred_language = language or getattr(user, "preferred_language", "en")
+
+    # Try preferred language
+    email_template = EmailTemplate.objects.filter(
+        name=template_name, language=preferred_language
+    ).first()
+
+    # Fallback to English
+    if not email_template:
+        email_template = EmailTemplate.objects.filter(
+            name=template_name, language="en"
+        ).first()
+
+    if not email_template:
+        return  # No template found
+
+    try:
+        # Render subject and content
+        subject_template = Template(email_template.subject)
+        content_template = Template(email_template.content)
+
+        ctx = Context(context)
+        subject = str(subject_template.render(ctx))
+        raw_html_body = content_template.render(ctx)
+
+        # Final HTML (wrapped in base layout)
+        html_content = str(render_to_string("authentication/base.html", {
+            "email_body": raw_html_body
+        }))
+        plain_content = strip_tags(html_content)
+
+        # Send email asynchronously via Celery
+        send_email_task.delay(
+            subject=subject,
+            plain_message=str(plain_content),
+            recipient_list=[user.email],
+            html_message=str(html_content),
+        )
+
+    except Exception as e:
+        print(f"Failed to queue email for {user.email}: {e}")

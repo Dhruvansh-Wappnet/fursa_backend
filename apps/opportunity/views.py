@@ -26,9 +26,7 @@ from django.http import HttpResponse
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
-from django.template.loader import render_to_string
 from django.utils import timezone
-from django.utils.html import strip_tags
 from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
@@ -75,13 +73,10 @@ from .serializers import VolunteerOpportunityRoleSerializer
 from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.authentication.models import CustomUser as User
-from apps.authentication.tasks import send_email_task
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
 from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.event.models import EventRegistration
@@ -470,41 +465,15 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     user = registration.user
 
                     # Prepare email content
-                    try:
-                        template = EmailTemplate.objects.get(
-                            name="learn_serve_update_notification"
-                        )
-
-                        context = {
-                            "user": user,
-                            "opportunity": instance,
-                            "updated_fields": updated_fields,
-                        }
-
-                        subject = render_email_template_string(template.subject, context)
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    except EmailTemplate.DoesNotExist:
-                        subject = "Learn & Serve Opportunity Update Notification"
-                        html_message = render_to_string(
-                            "emails/learn_serve_update_notification.html",
-                            {
-                                "user": user,
-                                "opportunity": instance,
-                                "updated_fields": updated_fields,
-                            },
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    # Send email using Celery
-                    send_email_task.delay(
-                        subject,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
+                    context = {
+                        "user": user,
+                        "opportunity": instance,
+                        "updated_fields": updated_fields,
+                    }
+                    send_dynamic_email(
+                        template_name="learn_serve_update_notification",
+                        user=user,
+                        context=context,
                     )
 
                     # Create notification
@@ -929,41 +898,15 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     user = registration.user
 
                     # Prepare email content
-                    try:
-                        template = EmailTemplate.objects.get(
-                            name="opportunity_update_notification"
-                        )
-
-                        context = {
-                            "user": user,
-                            "opportunity": instance,
-                            "updated_fields": updated_fields,
-                        }
-
-                        subject = render_email_template_string(template.subject, context)
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    except EmailTemplate.DoesNotExist:
-                        subject = "Opportunity Update Notification"
-                        html_message = render_to_string(
-                            "emails/opportunity_update_notification.html",
-                            {
-                                "user": user,
-                                "opportunity": instance,
-                                "updated_fields": updated_fields,
-                            },
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    # Send using Celery task
-                    send_email_task.delay(
-                        subject,
-                        plain_message,
-                        [user.email],
-                        html_message=html_message,
+                    context = {
+                        "user": user,
+                        "opportunity": instance,
+                        "updated_fields": updated_fields,
+                    }
+                    send_dynamic_email(
+                        template_name="opportunity_update_notification",
+                        user=user,
+                        context=context,
                     )
 
                     # Create notification
@@ -1111,37 +1054,14 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
 
             for volunteer_registration in registered_volunteers:
                 volunteer = volunteer_registration.user
-                try:
-                    # Try dynamic template
-                    template = EmailTemplate.objects.get(name="role_update_notification")
-
-                    context = {
-                        "user": volunteer,
-                        "opportunity": opportunity,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = "Update on Your Volunteer Opportunity Role"
-                    html_message = render_to_string(
-                        "emails/role_update_notification.html",
-                        {
-                            "user": volunteer,
-                            "opportunity": opportunity,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                # Send email
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [volunteer.email],
-                    html_message=html_message,
+                context = {
+                    "user": volunteer,
+                    "opportunity": opportunity,
+                }
+                send_dynamic_email(
+                    template_name="role_update_notification",
+                    user=volunteer,
+                    context=context,
                 )
 
                 # Create notification
@@ -1428,42 +1348,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             registration_time = timezone.now()
 
             # Send email to the registered user using Celery
-            try:
-                # Get dynamic email template by name and language
-                template = EmailTemplate.objects.get(
-                    name="volunteer_registration_confirmation"
-                )
-
-                # Prepare context for dynamic rendering
-                context = {
-                    "user": request.user,
-                    "opportunity": opportunity,
-                    "link": opportunity.link,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "Registration Confirmation for Volunteer Opportunity"
-                html_message = render_to_string(
-                    "emails/volunteer_registration_confirmation.html",
-                    {
-                        "user": request.user,
-                        "opportunity": opportunity,
-                        "link": opportunity.link,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            # Send the email
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [request.user.email],
-                html_message=html_message,
+            context = {
+                "user": request.user,
+                "opportunity": opportunity,
+                "link": opportunity.link,
+            }
+            send_dynamic_email(
+                template_name="volunteer_registration_confirmation",
+                user=request.user,
+                context=context,
             )
 
             # Create notification for the user
@@ -1485,43 +1378,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # Send email notification to the opportunity creator
-            try:
-                # Fetch dynamic template
-                template = EmailTemplate.objects.get(
-                    name="volunteer_registration_creator_notification"
-                )
-
-                context = {
-                    "opportunity": opportunity,
-                    "volunteer": request.user,
-                    "registration_time": registration_time,
-                }
-
-                creator_subject = render_email_template_string(template.subject, context)
-                creator_html_message = render_email_template_with_base(
-                    template.content, context
-                )
-                creator_plain_message = strip_tags(creator_html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static file
-                creator_subject = f"New Registration: {opportunity.title_en}"
-                creator_html_message = render_to_string(
-                    "emails/volunteer_registration_creator_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "volunteer": request.user,
-                        "registration_time": registration_time,
-                    },
-                )
-                creator_plain_message = strip_tags(creator_html_message)
-
-            # Send email
-            send_email_task.delay(
-                creator_subject,
-                creator_plain_message,
-                [opportunity.created_by.email],
-                html_message=creator_html_message,
+            context = {
+                "opportunity": opportunity,
+                "volunteer": request.user,
+                "registration_time": registration_time,
+            }
+            send_dynamic_email(
+                template_name="volunteer_registration_creator_notification",
+                user=opportunity.created_by,
+                context=context,
             )
 
             # Create assignment if role_id or team_id is provided
@@ -1821,42 +1686,16 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                             stats.save()
 
                     # Send email notification to the volunteer
-                    try:
-                        template = EmailTemplate.objects.get(
-                            name="volunteer_bulk_registration_notification"
-                        )
-
-                        context = {
-                            "user": volunteer_user,
-                            "opportunity": opportunity,
-                            "link": opportunity.link,
-                            "registered_at": timezone.now(),
-                        }
-
-                        subject = render_email_template_string(template.subject, context)
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    except EmailTemplate.DoesNotExist:
-                        subject = "Registration Confirmation for Volunteer Opportunity"
-                        html_message = render_to_string(
-                            "emails/volunteer_bulk_registration_notification.html",
-                            {
-                                "user": volunteer_user,
-                                "opportunity": opportunity,
-                                "link": opportunity.link,
-                                "registered_at": timezone.now(),
-                            },
-                        )
-                        plain_message = strip_tags(html_message)
-
-                    send_email_task.delay(
-                        subject,
-                        plain_message,
-                        [volunteer_user.email],
-                        html_message=html_message,
+                    context = {
+                        "user": volunteer_user,
+                        "opportunity": opportunity,
+                        "link": opportunity.link,
+                        "registered_at": timezone.now(),
+                    }
+                    send_dynamic_email(
+                        template_name="volunteer_bulk_registration_notification",
+                        user=volunteer_user,
+                        context=context,
                     )
 
                     # Track successful registration
@@ -2058,40 +1897,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                                 stats.save()
 
                         # Send email notification to the volunteer
-                        try:
-                            template = EmailTemplate.objects.get(
-                                name="volunteer_bulk_unregistration_notification"
-                            )
-
-                            context = {
-                                "opportunity": opportunity,
-                                "user": volunteer_user,
-                                "unregistered_at": unregistered_at,
-                            }
-
-                            subject = render_email_template_string(template.subject, context)
-                            html_message = render_email_template_with_base(
-                                template.content, context
-                            )
-                            plain_message = strip_tags(html_message)
-
-                        except EmailTemplate.DoesNotExist:
-                            subject = "Volunteer Opportunity Unregistration Notification"
-                            html_message = render_to_string(
-                                "emails/volunteer_bulk_unregistration_notification.html",
-                                {
-                                    "opportunity": opportunity,
-                                    "user": volunteer_user,
-                                    "unregistered_at": unregistered_at,
-                                },
-                            )
-                            plain_message = strip_tags(html_message)
-
-                        send_email_task.delay(
-                            subject,
-                            plain_message,
-                            [volunteer_user.email],
-                            html_message=html_message,
+                        context = {
+                            "opportunity": opportunity,
+                            "user": volunteer_user,
+                            "unregistered_at": unregistered_at,
+                        }
+                        send_dynamic_email(
+                            template_name="volunteer_bulk_unregistration_notification",
+                            user=volunteer_user,
+                            context=context,
                         )
 
                         # Track successful unregistration
@@ -3144,38 +2958,15 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             opportunity = serializer.validated_data["opportunity"]
 
             # Send email to the registered user using Celery
-            try:
-                template = EmailTemplate.objects.get(
-                    name="learn_serve_registration_confirmation"
-                )
-
-                context = {
-                    "user": request.user,
-                    "opportunity": opportunity,
-                    "link": opportunity.link,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                subject = "Registration Confirmation for Learn & Serve Opportunity"
-                html_message = render_to_string(
-                    "emails/learn_serve_registration_confirmation.html",
-                    {
-                        "user": request.user,
-                        "opportunity": opportunity,
-                        "link": opportunity.link,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [request.user.email],
-                html_message=html_message,
+            context = {
+                "user": request.user,
+                "opportunity": opportunity,
+                "link": opportunity.link,
+            }
+            send_dynamic_email(
+                template_name="learn_serve_registration_confirmation",
+                user=request.user,
+                context=context,
             )
 
             # Create notification for the user
@@ -3188,40 +2979,15 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Send email notification to the opportunity creator
-            try:
-                template = EmailTemplate.objects.get(
-                    name="learn_serve_registration_creator_notification"
-                )
-
-                context = {
-                    "opportunity": opportunity,
-                    "attendee": request.user,
-                    "registration_time": registration_time,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                creator_subject = f"New Registration: {opportunity.title_en}"
-                creator_html_message = render_to_string(
-                    "emails/learn_serve_registration_creator_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "attendee": request.user,
-                        "registration_time": registration_time,
-                    },
-                )
-                plain_message = strip_tags(creator_html_message)
-                html_message = creator_html_message
-                subject = creator_subject
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            context = {
+                "opportunity": opportunity,
+                "attendee": request.user,
+                "registration_time": registration_time,
+            }
+            send_dynamic_email(
+                template_name="learn_serve_registration_creator_notification",
+                user=opportunity.created_by,
+                context=context,
             )
 
             # Create notification for the opportunity creator
@@ -4226,38 +3992,15 @@ class UnregisterVolunteerOpportunityView(APIView):
                     stats.save()
 
             # Send email notification to opportunity creator
-            try:
-                template = EmailTemplate.objects.get(
-                    name="volunteer_unregistration_creator_notification"
-                )
-
-                context = {
-                    "opportunity": opportunity,
-                    "user": user,
-                    "unregistered_at": unregistered_at,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                subject = "Volunteer Unregistration Notification"
-                html_message = render_to_string(
-                    "emails/volunteer_unregistration_creator_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "user": user,
-                        "unregistered_at": unregistered_at,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            context = {
+                "opportunity": opportunity,
+                "user": user,
+                "unregistered_at": unregistered_at,
+            }
+            send_dynamic_email(
+                template_name="volunteer_unregistration_creator_notification",
+                user=opportunity.created_by,
+                context=context,
             )
 
             # Create notification for opportunity creator
@@ -4329,38 +4072,15 @@ class UnregisterLearnServeOpportunityView(APIView):
             registration.delete()
 
             # Send email notification to opportunity creator
-            try:
-                template = EmailTemplate.objects.get(
-                    name="learn_serve_unregistration_notification"
-                )
-
-                context = {
-                    "opportunity": opportunity,
-                    "user": user,
-                    "unregistered_at": unregistered_at,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                subject = "Learn & Serve Unregistration Notification"
-                html_message = render_to_string(
-                    "emails/learn_serve_unregistration_notification.html",
-                    {
-                        "opportunity": opportunity,
-                        "user": user,
-                        "unregistered_at": unregistered_at,
-                    },
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [opportunity.created_by.email],
-                html_message=html_message,
+            context = {
+                "opportunity": opportunity,
+                "user": user,
+                "unregistered_at": unregistered_at,
+            }
+            send_dynamic_email(
+                template_name="learn_serve_unregistration_notification",
+                user=opportunity.created_by,
+                context=context,
             )
 
             # Create notification for opportunity creator
@@ -4473,41 +4193,18 @@ class RequestOpportunityDeletionView(APIView):
             # Send email notification to all admins
             admin_users = User.objects.filter(is_superuser=True, is_active=True)
             print("admin_users: ", admin_users)
+            context = {
+                "opportunity": opportunity,
+                "request_date": now,
+                "reason": reason,
+                "user": request.user,
+            }
 
             for admin in admin_users:
-                try:
-                    template = EmailTemplate.objects.get(
-                        name="opportunity_deletion_request_admin"
-                    )
-
-                    context = {
-                        "opportunity": opportunity,
-                        "request_date": now,
-                        "reason": reason,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    subject = title_en  # fallback to passed subject
-                    html_message = render_to_string(
-                        "emails/opportunity_deletion_request_admin.html",
-                        {
-                            "opportunity": opportunity,
-                            "request_date": now,
-                            "reason": reason,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                # Send via Celery
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [admin.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="opportunity_deletion_request_admin",
+                    user=admin,
+                    context=context,
                 )
 
             return CustomResponse(
@@ -4618,39 +4315,16 @@ class AdminOpportunityDeletionActionView(APIView):
                 )
 
                 # Send email notification to the user
-                try:
-                    template = EmailTemplate.objects.get(name="opportunity_deletion_approved")
-
-                    context = {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "approval_date": now,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = "Opportunity Deletion Approved"
-                    html_message = render_to_string(
-                        "emails/opportunity_deletion_approved.html",
-                        {
-                            "user": opportunity.created_by,
-                            "opportunity": opportunity,
-                            "request_date": request_date,
-                            "approval_date": now,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [opportunity.created_by.email],
-                    html_message=html_message,
+                context = {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "approval_date": now,
+                }
+                send_dynamic_email(
+                    template_name="opportunity_deletion_approved",
+                    user=user,
+                    context=context,
                 )
 
                 return CustomResponse(
@@ -4686,41 +4360,17 @@ class AdminOpportunityDeletionActionView(APIView):
                 )
 
                 # Send email notification to the user
-                try:
-                    template = EmailTemplate.objects.get(name="opportunity_deletion_rejected")
-
-                    context = {
-                        "user": opportunity.created_by,
-                        "opportunity": opportunity,
-                        "request_date": request_date,
-                        "rejection_date": now,
-                        "rejection_reason": rejection_reason,
-                    }
-
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = "Opportunity Deletion Request Rejected"
-                    html_message = render_to_string(
-                        "emails/opportunity_deletion_rejected.html",
-                        {
-                            "user": opportunity.created_by,
-                            "opportunity": opportunity,
-                            "request_date": request_date,
-                            "rejection_date": now,
-                            "rejection_reason": rejection_reason,
-                        },
-                    )
-                    plain_message = strip_tags(html_message)
-
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [opportunity.created_by.email],
-                    html_message=html_message,
+                context = {
+                    "user": opportunity.created_by,
+                    "opportunity": opportunity,
+                    "request_date": request_date,
+                    "rejection_date": now,
+                    "rejection_reason": rejection_reason,
+                }
+                send_dynamic_email(
+                    template_name="opportunity_deletion_rejected",
+                    user=user,
+                    context=context,
                 )
 
                 return CustomResponse(
@@ -4889,29 +4539,13 @@ class ScanPermissionBulkUpdateView(APIView):
             }
 
             # --- Email ---
-            try:
-                template_name = (
-                    "scan_permission_granted" if is_allowed else "scan_permission_revoked"
-                )
-                template = EmailTemplate.objects.get(name=template_name)
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-            except EmailTemplate.DoesNotExist:
-                # Fallback
-                subject = f"Scan Permission {'Granted' if is_allowed else 'Revoked'}"
-                html_message = render_to_string(
-                    f"emails/scan_permission_{'granted' if is_allowed else 'revoked'}.html",
-                    context,
-                )
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [affected_user.email],
-                html_message=html_message,
+            template_name = (
+                "scan_permission_granted" if is_allowed else "scan_permission_revoked"
+            )
+            send_dynamic_email(
+                template_name=template_name,
+                user=affected_user,
+                context=context,
             )
 
             # --- Notification ---
