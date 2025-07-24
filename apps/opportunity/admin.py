@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-from datetime import timedelta
 
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.template.loader import render_to_string
 from django.urls import path
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
-from django.utils.html import strip_tags
 from django.views.decorators.csrf import csrf_exempt
 
 from .constants import DeletionStatusChoices

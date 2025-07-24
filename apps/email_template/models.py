@@ -3,7 +3,8 @@ from __future__ import annotations
 from django.db import models
 from django_ckeditor_5.fields import CKEditor5Field
 
-from .constants import LANGUAGE_CHOICES, TEMPLATE_CHOICES
+from .constants import LANGUAGE_CHOICES
+from .constants import TEMPLATE_CHOICES
 from apps.base.models import BaseModel
 
 

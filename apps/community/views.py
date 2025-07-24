@@ -23,9 +23,9 @@ from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
-from apps.authentication.tasks import send_dynamic_email
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.notification.utils import create_notification_for_users

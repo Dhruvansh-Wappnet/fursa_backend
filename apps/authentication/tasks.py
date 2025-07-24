@@ -377,7 +377,6 @@ def unban_users_after_one_month():
         raise
 
 
-
 from django.core.mail import EmailMultiAlternatives
 from django.template import Context, Template
 from django.template.loader import render_to_string
@@ -434,9 +433,9 @@ def send_dynamic_email(template_name, user, context, language=None):
         raw_html_body = content_template.render(ctx)
 
         # Final HTML (wrapped in base layout)
-        html_content = str(render_to_string("authentication/base.html", {
-            "email_body": raw_html_body
-        }))
+        html_content = str(
+            render_to_string("authentication/base.html", {"email_body": raw_html_body})
+        )
         plain_content = strip_tags(html_content)
 
         # Send email asynchronously via Celery

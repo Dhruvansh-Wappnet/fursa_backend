@@ -43,10 +43,10 @@ from .serializers import EventRegistrationSerializer
 from .serializers import EventSerializer
 from .serializers import EventTimeSlotSerializer
 from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
-from apps.authentication.tasks import send_dynamic_email
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
 from apps.opportunity.constants import OpportunityStatusChoices
@@ -918,7 +918,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # 1. Send confirmation email to registered user
             send_dynamic_email(
-                template_name="event_registration_confirmation", user=request.user, context=context
+                template_name="event_registration_confirmation",
+                user=request.user,
+                context=context,
             )
 
             # 2. Notification for registered user
@@ -932,7 +934,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # 3. Send email to creator
             creator = (
-                event.created_by.user if hasattr(event.created_by, "user") else event.created_by
+                event.created_by.user
+                if hasattr(event.created_by, "user")
+                else event.created_by
             )
             send_dynamic_email(
                 template_name="event_registration_creator_notification",
@@ -951,7 +955,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
 
             # 5. Remaining slots
             total_required = event.participants_needed
-            total_registered = EventRegistration.objects.filter(event=event, is_deleted=False).count()
+            total_registered = EventRegistration.objects.filter(
+                event=event, is_deleted=False
+            ).count()
             remaining_slots = max(0, total_required - total_registered)
 
             return CustomResponse(
@@ -966,7 +972,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
         except ValidationError as e:
             # Check for slots error
-            if "event" in e.detail and "No remaining slots" in str(e.detail.get("event", [""])[0]):
+            if "event" in e.detail and "No remaining slots" in str(
+                e.detail.get("event", [""])[0]
+            ):
                 # Get slots information
                 if hasattr(serializer, "_remaining_slots"):
                     remaining_slots = getattr(serializer, "_remaining_slots", 0)
@@ -1011,7 +1019,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
             )
-        
+
     def update(self, request, *args, **kwargs):
         try:
             instance = self.get_object()

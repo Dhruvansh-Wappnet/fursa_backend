@@ -774,7 +774,7 @@ class Command(BaseCommand):
             # learn_serve_registration_creator_notification: Learn & Serve Registration Creator Notification
             {
                 "name": "learn_serve_registration_creator_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "New Learn & Serve Registration",
                 "content": """
                     <p>Hello {{ opportunity.created_by.first_name }},</p>
@@ -813,7 +813,7 @@ class Command(BaseCommand):
             # learn_serve_registration_confirmation: Learn & Serve Registration Confirmation
             {
                 "name": "learn_serve_registration_confirmation",
-                  "language": "en",
+                "language": "en",
                 "subject": "Learn & Serve Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -873,9 +873,8 @@ class Command(BaseCommand):
             # opportunity_deletion_request_admin: Opportunity Deletion Request Admin
             {
                 "name": "opportunity_deletion_request_admin",
-                  "language": "en",
+                "language": "en",
                 "subject": "Opportunity Deletion Request",
-                
                 "content": """
                     <p>Dear Admin,</p>
                     <p>A user has requested to delete an opportunity: <strong>{{ opportunity.title_en }}</strong></p>
@@ -913,7 +912,7 @@ class Command(BaseCommand):
             # opportunity_deletion_rejected: Opportunity Deletion Rejected
             {
                 "name": "opportunity_deletion_rejected",
-                  "language": "en",
+                "language": "en",
                 "subject": "Opportunity Deletion Rejected",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -952,7 +951,7 @@ class Command(BaseCommand):
             # opportunity_deletion_approved: Opportunity Deletion Approved
             {
                 "name": "opportunity_deletion_approved",
-                  "language": "en",
+                "language": "en",
                 "subject": "Opportunity Deletion Approved",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -985,7 +984,7 @@ class Command(BaseCommand):
             # opportunity_deleted_notification: Opportunity Deleted Notification
             {
                 "name": "opportunity_deleted_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Opportunity Deleted",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1021,7 +1020,7 @@ class Command(BaseCommand):
             # fursa_friend_backup_notification: Fursa Friend Backup Notification
             {
                 "name": "fursa_friend_backup_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Fursa Friend Backup Needed",
                 "content": """
                     <p>Dear {{ friend.user.get_full_name }},</p>
@@ -1080,7 +1079,7 @@ class Command(BaseCommand):
             # fursa_friend_added: Fursa Friend Added
             {
                 "name": "fursa_friend_added",
-                  "language": "en",
+                "language": "en",
                 "subject": "Welcome to Fursa Friends",
                 "content": """
                     <p>Dear {% if user.get_full_name %}{{ user.get_full_name }}{% else %}{{ user.email }}{% endif %},</p>
@@ -1104,7 +1103,7 @@ class Command(BaseCommand):
             # event_update_notification: Event Update Notification
             {
                 "name": "event_update_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Updated",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1127,7 +1126,7 @@ class Command(BaseCommand):
             # event_unregistration_notification: Event Unregistration Notification
             {
                 "name": "event_unregistration_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Unregistration",
                 "content": """
                     <p>Dear Event Creator,</p>
@@ -1161,7 +1160,7 @@ class Command(BaseCommand):
             # event_registration_creator_notification: Event Registration Creator Notification
             {
                 "name": "event_registration_creator_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "New Event Registration",
                 "content": """
                     <p>Hello {{ event.created_by.first_name }},</p>
@@ -1200,7 +1199,7 @@ class Command(BaseCommand):
             # event_registration_confirmation: Event Registration Confirmation
             {
                 "name": "event_registration_confirmation",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1252,7 +1251,7 @@ class Command(BaseCommand):
             # event_deletion_request_admin: Event Deletion Request Admin
             {
                 "name": "event_deletion_request_admin",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Deletion Request",
                 "content": """
                     <p>Dear Admin,</p>
@@ -1295,7 +1294,7 @@ class Command(BaseCommand):
             # event_deletion_rejected: Event Deletion Rejected
             {
                 "name": "event_deletion_rejected",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Deletion Rejected",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1330,7 +1329,7 @@ class Command(BaseCommand):
             # event_deletion_approved: Event Deletion Approved
             {
                 "name": "event_deletion_approved",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Deletion Approved",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1365,7 +1364,7 @@ class Command(BaseCommand):
             # event_deleted_notification: Event Deleted Notification
             {
                 "name": "event_deleted_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Event Deleted",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1401,7 +1400,7 @@ class Command(BaseCommand):
             # user_unban_email: User Unban Email
             {
                 "name": "user_unban_email",
-                  "language": "en",
+                "language": "en",
                 "subject": "Your Account Has Been Unbanned",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -1424,7 +1423,7 @@ class Command(BaseCommand):
             # user_ban_notification_low_attendance: User Ban Notification Low Attendance
             {
                 "name": "user_ban_notification_low_attendance",
-                  "language": "en",
+                "language": "en",
                 "subject": "Account Temporarily Banned Due to Low Attendance",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -1465,7 +1464,7 @@ class Command(BaseCommand):
             # user_ban_notification_by_admin: User Ban Notification by Admin
             {
                 "name": "user_ban_notification_by_admin",
-                  "language": "en",
+                "language": "en",
                 "subject": "Your Account Has Been Banned",
                 "content": """
                     <p>Hello {{ user.first_name|default:"User" }},</p>
@@ -1490,7 +1489,7 @@ class Command(BaseCommand):
             # admin_user_ban_notification_low_attendance: Admin User Ban Notification Low Attendance
             {
                 "name": "admin_user_ban_notification_low_attendance",
-                  "language": "en",
+                "language": "en",
                 "subject": "User Temporarily Banned Due to Low Attendance",
                 "content": """
                     <p>Hello Admin,</p>
@@ -1533,7 +1532,7 @@ class Command(BaseCommand):
             # role update notification template
             {
                 "name": "role_update_notification",
-                  "language": "en",
+                "language": "en",
                 "subject": "Update on Your Opportunity Role",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
@@ -1567,7 +1566,7 @@ class Command(BaseCommand):
             },
             {
                 "name": "scan_permission_granted",
-                  "language": "en",
+                "language": "en",
                 "subject": "Scan Permission Granted",
                 "content": """
                     <p>Dear {{ user_name }},</p>
@@ -1597,7 +1596,7 @@ class Command(BaseCommand):
             },
             {
                 "name": "scan_permission_revoked",
-                  "language": "en",
+                "language": "en",
                 "subject": "Scan Permission Revoked",
                 "content": """
                     <p>Dear {{ user_name }},</p>
