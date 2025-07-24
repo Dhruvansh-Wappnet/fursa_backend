@@ -19,6 +19,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.html import strip_tags
 from django.utils.timezone import now
 from django_filters import rest_framework as filters
@@ -161,18 +162,29 @@ class EventViewSet(viewsets.ModelViewSet):
                 )
 
         # Date range filter
+        filters = {}
+
+        # Validate and parse start_date
         if start_date:
             try:
-                queryset = queryset.filter(start_date__gte=start_date)
+                start_date = parse_date(start_date)
+                if not start_date:
+                    raise ValueError  # Handle None result from parse_date
+                filters["start_date__gte"] = start_date
             except ValueError:
                 return CustomResponse(
                     message_en="Invalid start_date format. Use YYYY-MM-DD.",
                     message_ar="تنسيق تاريخ البدء غير صالح. استخدم YYYY-MM-DD.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
+
+        # Validate and parse end_date
         if end_date:
             try:
-                queryset = queryset.filter(end_date__lte=end_date)
+                end_date = parse_date(end_date)
+                if not end_date:
+                    raise ValueError
+                filters["end_date__lte"] = end_date
             except ValueError:
                 return CustomResponse(
                     message_en="Invalid end_date format. Use YYYY-MM-DD.",
@@ -180,6 +192,9 @@ class EventViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
+        # Apply filter if valid dates exist
+        if filters:
+            queryset = queryset.filter(**filters)
         # Location filter (search both English and Arabic)
         if location:
             queryset = queryset.filter(
@@ -236,15 +251,24 @@ class EventViewSet(viewsets.ModelViewSet):
         if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
-                    user_interest_ids = list(
-                        self.request.user._interests.all().values_list("id", flat=True)
-                    )
-                    print("user_interest_ids: ", user_interest_ids)
-                    if user_interest_ids:
-                        queryset = queryset.filter(
-                            _interests__id__in=user_interest_ids
-                        ).distinct()
-                    print("queryset: ", queryset)
+                    user_interests = self.request.user._interests.all()
+                    if user_interests:
+                        # Create a Q object to hold all the filter conditions
+                        interest_query = Q()
+                        for interest in user_interests:
+                            # Add conditions to match either English or Arabic name
+                            interest_query |= Q(
+                                _interests__value_en__icontains=interest.value_en
+                            )
+                            interest_query |= Q(
+                                _interests__value_ar__icontains=interest.value_ar
+                            )
+
+                        # Filter the queryset
+                        queryset = queryset.filter(interest_query).distinct()
+                    else:
+                        # If the user has no interests, return an empty queryset
+                        queryset = queryset.none()
                 except Exception as e:  # noqa
                     import traceback
 

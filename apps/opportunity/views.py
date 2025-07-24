@@ -197,22 +197,33 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(to_age__lte=int(max_age))
 
         # Nationality filter
-        if nationality:
-            queryset = queryset.filter(opportunity_nationality=nationality)
+        if nationality == NationalityChoices.KUWAITIS:
+            queryset = queryset.filter(is_kuwaitis=True)
+        else:
+            queryset = queryset.filter(is_kuwaitis=False)
 
         # Match my interests filter - Apply when user is authenticated
         if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
-                    user_interest_ids = list(
-                        self.request.user._interests.all().values_list("id", flat=True)
-                    )
+                    user_interests = self.request.user._interests.all()
+                    if user_interests:
+                        # Create a Q object to hold all the filter conditions
+                        interest_query = Q()
+                        for interest in user_interests:
+                            # Add conditions to match either English or Arabic name
+                            interest_query |= Q(
+                                _interests__value_en__icontains=interest.value_en
+                            )
+                            interest_query |= Q(
+                                _interests__value_ar__icontains=interest.value_ar
+                            )
 
-                    if user_interest_ids:
-                        # If interests exist, filter opportunities using _interests field
-                        queryset = queryset.filter(
-                            _interests__id__in=user_interest_ids
-                        ).distinct()
+                        # Filter the queryset
+                        queryset = queryset.filter(interest_query).distinct()
+                    else:
+                        # If the user has no interests, return an empty queryset
+                        queryset = queryset.none()
                 except Exception as e:  # noqa
                     import traceback
 
@@ -247,20 +258,20 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         #         if self.request.user.nationality != NationalityChoices.KUWAITIS:
         #             queryset = queryset.filter(is_kuwaitis=False).distinct()
 
-        if self.request.user.is_authenticated:
-            if self.request.user.nationality == NationalityChoices.KUWAITIS:
-                # Kuwaiti users see all
-                pass
-            else:
-                # If non-Kuwaiti, they can see:
-                # - opportunities with is_kuwaitis=False
-                # - OR opportunities they created
-                queryset = queryset.filter(
-                    Q(is_kuwaitis=False) | Q(created_by=self.request.user)
-                ).distinct()
-        else:
-            # Not authenticated — can only see non-Kuwaiti
-            queryset = queryset.filter(is_kuwaitis=False).distinct()
+        # if self.request.user.is_authenticated:
+        #     if self.request.user.nationality == NationalityChoices.KUWAITIS:
+        #         # Kuwaiti users see all
+        #         pass
+        #     else:
+        #         # If non-Kuwaiti, they can see:
+        #         # - opportunities with is_kuwaitis=False
+        #         # - OR opportunities they created
+        #         queryset = queryset.filter(
+        #             Q(is_kuwaitis=False) | Q(created_by=self.request.user)
+        #         ).distinct()
+        # else:
+        #     # Not authenticated — can only see non-Kuwaiti
+        #     queryset = queryset.filter(is_kuwaitis=False).distinct()
 
         return queryset
 
@@ -682,8 +693,10 @@ class ListOpportunities(APIView):
 
         # Nationality filter (corrected field name)
         nationality = request.query_params.get("opportunity_nationality")
-        if nationality:
-            opportunities = opportunities.filter(opportunity_nationality=nationality)
+        if nationality == "kuwaitis":
+            opportunities = opportunities.filter(is_kuwaitis=True)
+        else:
+            opportunities = opportunities.filter(is_kuwaitis=False)
 
         # Relief filter
         is_relief = request.query_params.get("is_relief")
@@ -708,20 +721,26 @@ class ListOpportunities(APIView):
 
         # First check if the parameter exists and is true
         if match_my_interests and match_my_interests.lower() in ["true"]:
-            # Then check if user is authenticated
             if request.user.is_authenticated:
-                # Get user's interests from the _interests field directly
                 try:
-                    user_interest_ids = list(
-                        request.user._interests.all().values_list("id", flat=True)
-                    )
+                    user_interests = request.user._interests.all()
+                    if user_interests:
+                        # Create a Q object to hold all the filter conditions
+                        interest_query = Q()
+                        for interest in user_interests:
+                            # Add conditions to match either English or Arabic name
+                            interest_query |= Q(
+                                _interests__value_en__icontains=interest.value_en
+                            )
+                            interest_query |= Q(
+                                _interests__value_ar__icontains=interest.value_ar
+                            )
 
-                    if user_interest_ids:
-                        # If interests exist, filter opportunities using _interests field
-                        opportunities = opportunities.filter(
-                            _interests__id__in=user_interest_ids
-                        ).distinct()
-
+                        # Filter the queryset
+                        opportunities = opportunities.filter(interest_query).distinct()
+                    else:
+                        # If the user has no interests, return an empty queryset
+                        opportunities = opportunities.none()
                 except Exception as e:  # noqa
                     import traceback
 
@@ -741,20 +760,20 @@ class ListOpportunities(APIView):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        if request.user.is_authenticated:
-            if request.user.nationality == NationalityChoices.KUWAITIS:
-                # Kuwaiti users see all
-                pass
-            else:
-                # If non-Kuwaiti, they can see:
-                # - opportunities with is_kuwaitis=False
-                # - OR opportunities they created
-                opportunities = opportunities.filter(
-                    Q(is_kuwaitis=False) | Q(created_by=request.user)
-                ).distinct()
-        else:
-            # Not authenticated — can only see non-Kuwaiti
-            opportunities = opportunities.filter(is_kuwaitis=False).distinct()
+        # if request.user.is_authenticated:
+        #     if request.user.nationality == NationalityChoices.KUWAITIS:
+        #         # Kuwaiti users see all
+        #         pass
+        #     else:
+        #         # If non-Kuwaiti, they can see:
+        #         # - opportunities with is_kuwaitis=False
+        #         # - OR opportunities they created
+        #         opportunities = opportunities.filter(
+        #             Q(is_kuwaitis=False) | Q(created_by=request.user)
+        #         ).distinct()
+        # else:
+        #     # Not authenticated — can only see non-Kuwaiti
+        #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         # Annotate opportunities with a flag for future/past due_date
         today = now().date()
