@@ -198,14 +198,19 @@ class PostViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(title_en__icontains=title_en)
         if title_ar:
             queryset = queryset.filter(title_ar__icontains=title_ar)
+
+        # Date filters
+        filters = {}
         if start_date:
-            start_date = parse_date(start_date)
-            if start_date:
-                queryset = queryset.filter(created_at__date__gte=start_date)
+            parsed_start = parse_date(start_date)
+            if parsed_start:
+                filters["created_at__date__gte"] = parsed_start
         if end_date:
-            end_date = parse_date(end_date)
-            if end_date:
-                queryset = queryset.filter(created_at__date__lte=end_date)
+            parsed_end = parse_date(end_date)
+            if parsed_end:
+                filters["created_at__date__lte"] = parsed_end
+        if filters:
+            queryset = queryset.filter(**filters)
 
         # Filter by tags if provided (handles both single and multiple tags)
         if tags:
