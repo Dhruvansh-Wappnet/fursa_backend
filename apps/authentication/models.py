@@ -16,6 +16,7 @@ from .constants import UserType
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
 from apps.base.models import VerificationModel
+from apps.email_template.constants import LANGUAGE_CHOICES
 from apps.opportunity.constants import NationalityChoices
 
 
@@ -99,6 +100,7 @@ class CustomUser(BaseModel, AbstractUser):
     facebook_link = models.URLField(blank=True, null=True)
     twitter_link = models.URLField(blank=True, null=True)
     user_type = models.CharField(max_length=20, choices=UserType.choices)
+    preferred_language = models.CharField(max_length=2, choices=LANGUAGE_CHOICES, default="en")
     interests = models.ManyToManyField("Interest", related_name="users", blank=True)
     _interests = models.ManyToManyField(
         MasterChoice,

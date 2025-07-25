@@ -7,6 +7,7 @@ from django.db import models
 
 from apps.base.models import BaseModel
 from apps.base.models import MasterChoice
+from apps.email_template.constants import LANGUAGE_CHOICES
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
@@ -73,6 +74,7 @@ class Sponsor(BaseModel):
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
     )
+    preferred_language = models.CharField(max_length=2, choices=LANGUAGE_CHOICES, default="en")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

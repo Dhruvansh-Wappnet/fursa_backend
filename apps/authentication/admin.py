@@ -5,8 +5,6 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserCreationForm
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
-from django.template.defaultfilters import strip_tags
-from django.template.loader import render_to_string
 from django.urls import path
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
@@ -14,10 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from .models import CustomUser
 from .models import generate_manual_id
 from .models import UserTypeApproval
-from .tasks import send_email_task as send_mail_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from .tasks import send_dynamic_email
 from apps.notification.utils import create_notification_for_users  # Import the function
 
 
@@ -206,26 +201,10 @@ class CustomUserAdmin(UserAdmin):
         # Email context
         context = {"user": user, "reason": reason}
 
-        try:
-            # Attempt to fetch dynamic email template
-            template = EmailTemplate.objects.get(name="user_ban_notification_by_admin")
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-        except EmailTemplate.DoesNotExist:
-            # Fallback to static default
-            subject = "Account Banned"
-            html_message = render_to_string(
-                "community/user_ban_notification_by_admin.html", context
-            )
-            plain_message = strip_tags(html_message)
-
-        # Send email via Celery task
-        send_mail_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[user.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="user_ban_notification_by_admin",
+            user=user,
+            context=context,
         )
 
         # Create platform notification
@@ -256,24 +235,10 @@ class CustomUserAdmin(UserAdmin):
             "user": user,
         }
 
-        try:
-            # Try to fetch the dynamic email template
-            template = EmailTemplate.objects.get(name="user_unban_email")
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-        except EmailTemplate.DoesNotExist:
-            # Fallback to default subject & template
-            subject = "Account Unbanned"
-            html_message = render_to_string("community/user_unban_email.html", context)
-            plain_message = strip_tags(html_message)
-
-        # Send email
-        send_mail_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[user.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="user_unban_email",
+            user=user,
+            context=context,
         )
 
         # Create notification for the user

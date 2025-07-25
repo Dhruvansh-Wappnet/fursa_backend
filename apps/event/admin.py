@@ -1,26 +1,18 @@
 from __future__ import annotations
 
-from datetime import timedelta
-
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.template.loader import render_to_string
 from django.urls import path
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.html import format_html
-from django.utils.html import strip_tags
 from django.views.decorators.csrf import csrf_exempt
 
 from .constants import DeletionStatusChoices
 from .models import Event
 from .models import EventImage
 from .models import EventSponsorImage
-from apps.authentication.tasks import send_email_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
@@ -137,29 +129,15 @@ class EventAdmin(admin.ModelAdmin):
         event.rejected_reason = None
         event.save()
 
-        try:
-            template = EmailTemplate.objects.get(name="event_approval_email")
-            context = {
-                "user": event.created_by.user,
-                "event_title": event.title_en,
-            }
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-        except EmailTemplate.DoesNotExist:
-            subject = "Event Approved"
-            html_message = render_to_string(
-                "event/event_approval_email.html",
-                {"user": event.created_by.user, "event_title": event.title_en},
-            )
-            plain_message = f"Dear {event.created_by.user.first_name},\n\nYour event '{event.title_en}' has been approved.\n\nThank you for your contribution!"
+        context = {
+            "user": event.created_by.user,
+            "event_title": event.title_en,
+        }
 
-        # Send email
-        send_email_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[event.created_by.user.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="event_approval_email",
+            user=event.created_by.user,
+            context=context,
         )
 
         # Create notification
@@ -187,34 +165,16 @@ class EventAdmin(admin.ModelAdmin):
                 event.rejected_reason = rejection_reason
                 event.save()
 
-                try:
-                    template = EmailTemplate.objects.get(name="event_rejection_email")
-                    context = {
-                        "user": event.created_by.user,
-                        "event_title": event.title_en,
-                        "rejection_reason": rejection_reason,
-                    }
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-                except EmailTemplate.DoesNotExist:
-                    subject = "Event Rejected"
-                    html_message = render_to_string(
-                        "event/event_rejection_email.html",
-                        {
-                            "user": event.created_by.user,
-                            "event_title": event.title_en,
-                            "rejection_reason": rejection_reason,
-                        },
-                    )
-                    plain_message = f"Dear {event.created_by.user.first_name},\n\nYour event '{event.title_en}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
+                context = {
+                    "user": event.created_by.user,
+                    "event_title": event.title_en,
+                    "rejection_reason": rejection_reason,
+                }
 
-                # Send email
-                send_email_task.delay(
-                    subject=subject,
-                    plain_message=plain_message,
-                    recipient_list=[event.created_by.user.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="event_rejection_email",
+                    user=event.created_by.user,
+                    context=context,
                 )
 
                 # Create notification
@@ -256,32 +216,16 @@ class EventAdmin(admin.ModelAdmin):
         )
 
         # Send email notification to the creator
-        now = timezone.now()
-        # Get deletion request date (approximation)
-        request_date = now - timedelta(days=1)
-
-        context = {
+        context_creator = {
             "user": event.created_by.user,
             "event": event,
-            "request_date": request_date,
-            "approval_date": now,
+            # Note: request_date and approval_date are not included as they were approximations
         }
 
-        try:
-            template = EmailTemplate.objects.get(name="event_deletion_approved")
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-        except EmailTemplate.DoesNotExist:
-            subject = title_en  # fallback subject
-            html_message = render_to_string("emails/event_deletion_approved.html", context)
-            plain_message = strip_tags(html_message)
-
-        send_email_task.delay(
-            subject,
-            plain_message,
-            [event.created_by.user.email],
-            html_message=html_message,
+        send_dynamic_email(
+            template_name="event_deletion_approved",
+            user=event.created_by.user,
+            context=context_creator,
         )
 
         # Get all registered users for this event via registrations
@@ -305,35 +249,21 @@ class EventAdmin(admin.ModelAdmin):
             )
 
             # Send emails to registered users
+            context_registered = {
+                "event": event,
+                # Note: deletion_date is not included as it was an approximation
+            }
+
             from django.contrib.auth import get_user_model
 
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            context = {
-                "event": event,
-                "deletion_date": now,
-            }
-
-            try:
-                template = EmailTemplate.objects.get(name="event_deleted_notification")
-                subject = render_email_template_string(template.subject, context)
-                html_message_reg = render_email_template_with_base(template.content, context)
-                plain_message_reg = strip_tags(html_message_reg)
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = reg_title_en
-                html_message_reg = render_to_string(
-                    "emails/event_deleted_notification.html", context
-                )
-                plain_message_reg = strip_tags(html_message_reg)
-
             for user in registered_users:
-                send_email_task.delay(
-                    subject,
-                    plain_message_reg,
-                    [user.email],
-                    html_message=html_message_reg,
+                send_dynamic_email(
+                    template_name="event_deleted_notification",
+                    user=user,
+                    context=context_registered,
                 )
 
         return JsonResponse(
@@ -372,33 +302,17 @@ class EventAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the user
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
-
             context = {
                 "user": event.created_by.user,
                 "event": event,
-                "request_date": request_date,
-                "rejection_date": now,
                 "rejection_reason": rejection_reason,
+                # Note: request_date and rejection_date are not included as they were approximations
             }
 
-            try:
-                template = EmailTemplate.objects.get(name="event_deletion_rejected")
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-            except EmailTemplate.DoesNotExist:
-                subject = title_en  # fallback
-                html_message = render_to_string("emails/event_deletion_rejected.html", context)
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [event.created_by.user.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="event_deletion_rejected",
+                user=event.created_by.user,
+                context=context,
             )
 
             return JsonResponse(
@@ -430,32 +344,16 @@ class EventAdmin(admin.ModelAdmin):
             )
 
             # Send email notification to the creator
-            now = timezone.now()
-            # Get deletion request date (approximation)
-            request_date = now - timedelta(days=1)
-
-            context = {
+            context_creator = {
                 "user": event.created_by.user,
                 "event": event,
-                "request_date": request_date,
-                "approval_date": now,
+                # Note: request_date and approval_date are not included as they were approximations
             }
 
-            try:
-                template = EmailTemplate.objects.get(name="event_deletion_approved")
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-            except EmailTemplate.DoesNotExist:
-                subject = title_en  # fallback subject
-                html_message = render_to_string("emails/event_deletion_approved.html", context)
-                plain_message = strip_tags(html_message)
-
-            send_email_task.delay(
-                subject,
-                plain_message,
-                [event.created_by.user.email],
-                html_message=html_message,
+            send_dynamic_email(
+                template_name="event_deletion_approved",
+                user=event.created_by.user,
+                context=context_creator,
             )
 
             # Get all registered users for this event via registrations
@@ -481,37 +379,21 @@ class EventAdmin(admin.ModelAdmin):
                 )
 
                 # Send emails to registered users
+                context_registered = {
+                    "event": event,
+                    # Note: deletion_date is not included as it was an approximation
+                }
+
                 from django.contrib.auth import get_user_model
 
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                context = {
-                    "event": event,
-                    "deletion_date": now,
-                }
-
-                try:
-                    template = EmailTemplate.objects.get(name="event_deleted_notification")
-                    subject = render_email_template_string(template.subject, context)
-                    html_message_reg = render_email_template_with_base(
-                        template.content, context
-                    )
-                    plain_message_reg = strip_tags(html_message_reg)
-                except EmailTemplate.DoesNotExist:
-                    # Fallback to static template
-                    subject = reg_title_en
-                    html_message_reg = render_to_string(
-                        "emails/event_deleted_notification.html", context
-                    )
-                    plain_message_reg = strip_tags(html_message_reg)
-
                 for user in registered_users:
-                    send_email_task.delay(
-                        subject,
-                        plain_message_reg,
-                        [user.email],
-                        html_message=html_message_reg,
+                    send_dynamic_email(
+                        template_name="event_deleted_notification",
+                        user=user,
+                        context=context_registered,
                     )
 
         self.message_user(
@@ -551,35 +433,17 @@ class EventAdmin(admin.ModelAdmin):
                 )
 
                 # Send email notification to the user
-                now = timezone.now()
-                # Get deletion request date (approximation)
-                request_date = now - timedelta(days=1)
-
                 context = {
                     "user": event.created_by.user,
                     "event": event,
-                    "request_date": request_date,
-                    "rejection_date": now,
                     "rejection_reason": rejection_reason,
+                    # Note: request_date and rejection_date are not included as they were approximations
                 }
 
-                try:
-                    template = EmailTemplate.objects.get(name="event_deletion_rejected")
-                    subject = render_email_template_string(template.subject, context)
-                    html_message = render_email_template_with_base(template.content, context)
-                    plain_message = strip_tags(html_message)
-                except EmailTemplate.DoesNotExist:
-                    subject = title_en  # fallback
-                    html_message = render_to_string(
-                        "emails/event_deletion_rejected.html", context
-                    )
-                    plain_message = strip_tags(html_message)
-
-                send_email_task.delay(
-                    subject,
-                    plain_message,
-                    [event.created_by.user.email],
-                    html_message=html_message,
+                send_dynamic_email(
+                    template_name="event_deletion_rejected",
+                    user=event.created_by.user,
+                    context=context,
                 )
 
             self.message_user(request, f"{updated} deletion request(s) successfully rejected.")

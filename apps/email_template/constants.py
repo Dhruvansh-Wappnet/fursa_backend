@@ -85,5 +85,18 @@ TEMPLATE_CHOICES = [
     # Scan Permission Related Templates
     ("scan_permission_granted", "Scan Permission Granted"),
     ("scan_permission_revoked", "Scan Permission Revoked"),
+    # Opportunity Reminder Email Templates
+    ("volunteer_three_day_reminder", "3-Day Reminder for Volunteer Opportunity"),
+    ("volunteer_day_of_notification", "Day-Of Notification for Volunteer Opportunity"),
+    ("volunteer_completion_notification", "Completion Notification for Volunteer Opportunity"),
+    ("learnserve_three_day_reminder", "3-Day Reminder for Learn & Serve Opportunity"),
+    ("learnserve_day_of_notification", "Day-Of Notification for Learn & Serve Opportunity"),
+    (
+        "learnserve_completion_notification",
+        "Completion Notification for Learn & Serve Opportunity",
+    ),
+    ("event_three_day_reminder", "3-Day Reminder for Event"),
+    ("event_day_of_notification", "Day-Of Notification for Event"),
+    ("event_completion_notification", "Completion Notification for Event"),
     # Add more as needed
 ]

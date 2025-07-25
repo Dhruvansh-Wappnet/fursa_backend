@@ -2,14 +2,8 @@ from __future__ import annotations
 
 import logging
 
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-
 from apps.authentication.models import CustomUser as User
-from apps.authentication.tasks import send_email_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 
@@ -82,7 +76,6 @@ def send_event_update_notification(event, updated_fields):
         updated_fields: List of field names that were updated
     """
     try:
-        # Get all registered users for this event
         registered_users = User.objects.filter(
             event_registrations__event=event, is_active=True
         ).distinct()
@@ -90,59 +83,37 @@ def send_event_update_notification(event, updated_fields):
         if not registered_users.exists():
             return
 
-        # Create notification title and message
+        # Notification
         title_en = f"Event Update: {event.title_en}"
         title_ar = f"تحديث الحدث: {event.title_ar}"
-
         message_en = f"Your registered event '{event.title_en}' has been updated."
         message_ar = f"تم تحديث الحدث المسجل لديك '{event.title_ar}'."
 
-        # Create notification
         notification = Notification.objects.create(
-            title_en=title_en, title_ar=title_ar, message_en=message_en, message_ar=message_ar
+            title_en=title_en,
+            title_ar=title_ar,
+            message_en=message_en,
+            message_ar=message_ar,
         )
 
-        # Create user notifications
         user_notifications = [
             UserNotification(user=user, notification=notification) for user in registered_users
         ]
         UserNotification.objects.bulk_create(user_notifications)
 
-        # Send emails
+        # Send dynamic email
         for user in registered_users:
-            # Prepare email content
-            subject = title_en
-            try:
-                # Fetch dynamic email template by name and language
-                template = EmailTemplate.objects.get(name="event_update_notification")
+            context = {
+                "user": user,
+                "event": event,
+                "updated_fields": updated_fields,
+            }
 
-                context = {
-                    "user": user,
-                    "event": event,
-                    "updated_fields": updated_fields,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template if not found
-                subject = f"{event.title_en} has been updated"
-                html_message = render_to_string(
-                    "emails/event_update_notification.html",
-                    {
-                        "user": user,
-                        "event": event,
-                        "updated_fields": updated_fields,
-                    },
+            sent = send_dynamic_email("event_update_notification", user, context)
+            if not sent:
+                logger.warning(
+                    f"No email sent (missing template) for user {user.email} on event {event.id}"
                 )
-                plain_message = strip_tags(html_message)
-
-            # Send email using Celery task
-            send_email_task.delay(
-                subject, plain_message, [user.email], html_message=html_message
-            )
 
         logger.info(
             f"Event update notifications sent for event {event.id} to {len(registered_users)} users"
@@ -161,7 +132,6 @@ def send_opportunity_update_notification(opportunity, updated_fields):
         updated_fields: List of field names that were updated
     """
     try:
-        # Get all registered users for this opportunity
         if hasattr(opportunity, "volunteer_opportunity_registrations"):
             registered_users = User.objects.filter(
                 volunteer_opportunity_registrations__opportunity=opportunity, is_active=True
@@ -174,29 +144,37 @@ def send_opportunity_update_notification(opportunity, updated_fields):
         if not registered_users.exists():
             return
 
-        # Create notification title and message
+        # Notification
         title_en = f"Opportunity Update: {opportunity.title_en}"
         title_ar = f"تحديث الفرصة: {opportunity.title_ar}"
-
         message_en = f"Your registered opportunity '{opportunity.title_en}' has been updated."
         message_ar = f"تم تحديث الفرصة المسجلة لديك '{opportunity.title_ar}'."
 
-        # Create notification
         notification = Notification.objects.create(
-            title_en=title_en, title_ar=title_ar, message_en=message_en, message_ar=message_ar
+            title_en=title_en,
+            title_ar=title_ar,
+            message_en=message_en,
+            message_ar=message_ar,
         )
 
-        # Create user notifications
         user_notifications = [
             UserNotification(user=user, notification=notification) for user in registered_users
         ]
         UserNotification.objects.bulk_create(user_notifications)
 
-        # Send emails
+        # Send dynamic email
         for user in registered_users:
-            send_email_task.delay(
-                subject=title_en, plain_message=message_en, recipient_list=[user.email]
-            )
+            context = {
+                "user": user,
+                "opportunity": opportunity,
+                "updated_fields": updated_fields,
+            }
+
+            sent = send_dynamic_email("opportunity_update_notification", user, context)
+            if not sent:
+                logger.warning(
+                    f"No email sent (missing template) for user {user.email} on opportunity {opportunity.id}"
+                )
 
         logger.info(
             f"Opportunity update notifications sent for opportunity {opportunity.id} to {len(registered_users)} users"
