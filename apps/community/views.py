@@ -5,7 +5,9 @@ import re
 from django.db import models
 from django.db import transaction
 from django.db.models import Q
+from django.template.loader import render_to_string
 from django.utils.dateparse import parse_date
+from django.utils.html import strip_tags
 from googletrans import Translator
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -23,9 +25,13 @@ from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import render_email_template_with_base
+from apps.authentication.tasks import send_advanced_email_task
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.email_template.models import EmailTemplate
+from apps.email_template.utils import render_email_template_string
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.notification.utils import create_notification_for_users
@@ -269,7 +275,7 @@ class PostViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = self.request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -362,7 +368,7 @@ class PostViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -515,7 +521,7 @@ class PostViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="contact-creator")
     def contact_creator(self, request, pk=None):
         """
-        Send a message to the post creator via email.
+        Send a message to the post creator via email using their preferred language.
         """
         try:
             post = self.get_object()
@@ -526,26 +532,62 @@ class PostViewSet(viewsets.ModelViewSet):
                     {"message": {"en": "Message is required.", "ar": "الرسالة مطلوبة."}}
                 )
 
-            # Prepare email context
+            recipient = post.user
+            recipient_language = getattr(recipient, "preferred_language", "en")
+
+            # Build the context for the email
             context = {
                 "post": post,
                 "sender": request.user,
+                "sender_name": request.user.get_full_name(),
+                "sender_email": request.user.email,
                 "message": message,
             }
 
-            send_dynamic_email(
-                template_name="contact_post_creator_email",
-                user=post.user,
-                context=context,
+            try:
+                # Try dynamic template in preferred language
+                template = EmailTemplate.objects.filter(
+                    name="contact_post_creator_email", language=recipient_language
+                ).first()
+                print("template: ", template)
+
+                # Fallback to English if not found
+                if not template:
+                    template = EmailTemplate.objects.filter(
+                        name="contact_post_creator_email", language="en"
+                    ).first()
+
+                if not template:
+                    raise EmailTemplate.DoesNotExist()
+
+                subject = render_email_template_string(template.subject, context)
+                html_message = render_email_template_with_base(template.content, context)
+                plain_message = strip_tags(html_message)
+
+            except EmailTemplate.DoesNotExist:
+                # Fallback to static template
+                subject = f"Message regarding your post: {post.title_en or post.title_ar}"
+                html_message = render_to_string(
+                    "community/contact_post_creator_email.html", context
+                )
+                plain_message = strip_tags(html_message)
+
+            # Send email using Celery
+            send_advanced_email_task.delay(
+                subject=subject,
+                plain_message=plain_message,
+                recipient_list=[recipient.email],
+                reply_to=[request.user.email],
+                html_message=html_message,
             )
 
-            # Create notification for the post creator
+            # Optional: Create internal notification for recipient
             create_notification_for_users(
                 title_en=f"New message regarding your post '{post.title_en}'",
                 title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",
-                message_en=f'{request.user.get_full_name()} has sent you a message regarding your post: "{message}"',
-                message_ar=f'أرسل لك {request.user.get_full_name()} رسالة بخصوص منشورك: "{message}"',
-                user_ids=[post.user.id],
+                message_en=f'{request.user.get_full_name()} has sent you a message: "{message}"',
+                message_ar=f'أرسل لك {request.user.get_full_name()} رسالة: "{message}"',
+                user_ids=[recipient.id],
             )
 
             return CustomResponse(
@@ -668,7 +710,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = self.request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -844,7 +886,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)

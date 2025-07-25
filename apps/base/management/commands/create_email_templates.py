@@ -1624,6 +1624,206 @@ class Command(BaseCommand):
                     <p>أطيب التحيات,<br>فريق Forsa</p>
                 """,
             },
+            {
+                "name": "volunteer_three_day_reminder",
+                "language": "en",
+                "subject": "Reminder: Volunteer Opportunity in 3 Days",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>This is a reminder that the volunteer opportunity <strong>{{ opportunity_title }}</strong> starts in 3 days ({{ start_date }}).</p>
+                    <p>We look forward to your participation!</p>
+                    <p>Best regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "volunteer_three_day_reminder",
+                "language": "ar",
+                "subject": "تذكير: الفرصة التطوعية بعد 3 أيام",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>هذه رسالة تذكير بأن الفرصة التطوعية <strong>{{ opportunity_title }}</strong> ستبدأ بعد 3 أيام ({{ start_date }})،</p>
+                    <p>نتطلع إلى مشاركتك!</p>
+                    <p>أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "volunteer_day_of_notification",
+                "language": "en",
+                "subject": "Today is Your Volunteer Opportunity!",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Your volunteer opportunity <strong>{{ opportunity_title }}</strong> is happening today ({{ start_date }}).</p>
+                    <p>Thank you for being part of this journey.</p>
+                    <p>Best regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "volunteer_day_of_notification",
+                "language": "ar",
+                "subject": "اليوم هو موعد الفرصة التطوعية الخاصة بك!",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>الفرصة التطوعية الخاصة بك <strong>{{ opportunity_title }}</strong> تقام اليوم ({{ start_date }}).</p>
+                    <p>شكرًا لكونك جزءًا من هذه التجربة.</p>
+                    <p>أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "volunteer_completion_notification",
+                "language": "en",
+                "subject": "Thank You: Volunteer Opportunity Completed",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Thank you for participating in the volunteer opportunity <strong>{{ opportunity_title }}</strong> which completed on {{ end_date }}.</p>
+                    <p>We truly appreciate your efforts and contribution!</p>
+                    <p>Warm regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "volunteer_completion_notification",
+                "language": "ar",
+                "subject": "شكرًا لك: تم الانتهاء من الفرصة التطوعية",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>شكرًا لمشاركتك في الفرصة التطوعية <strong>{{ opportunity_title }}</strong> التي انتهت في {{ end_date }}.</p>
+                    <p>نحن نقدر جهودك ومساهمتك!</p>
+                    <p>مع أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            # leanr serve reminder
+            {
+                "name": "learnserve_three_day_reminder",
+                "language": "en",
+                "subject": "Reminder: Learn & Serve Opportunity in 3 Days",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Your Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> starts in 3 days ({{ start_date }}).</p>
+                    <p>We're excited to have you onboard!</p>
+                    <p>Regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "learnserve_three_day_reminder",
+                "language": "ar",
+                "subject": "تذكير: فرصة التعلم والخدمة بعد 3 أيام",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>فرصة التعلم والخدمة <strong>{{ opportunity_title }}</strong> ستبدأ بعد 3 أيام ({{ start_date }}).</p>
+                    <p>نتطلع إلى مشاركتك معنا!</p>
+                    <p>أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "learnserve_day_of_notification",
+                "language": "en",
+                "subject": "Today is Your Learn & Serve Opportunity!",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Your Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> starts today ({{ start_date }}).</p>
+                    <p>We're glad to have you join us.</p>
+                    <p>Warm regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "learnserve_day_of_notification",
+                "language": "ar",
+                "subject": "اليوم هو موعد فرصة التعلم والخدمة الخاصة بك!",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>فرصة التعلم والخدمة الخاصة بك <strong>{{ opportunity_title }}</strong> تبدأ اليوم ({{ start_date }}).</p>
+                    <p>يسعدنا انضمامك إلينا.</p>
+                    <p>مع أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "learnserve_completion_notification",
+                "language": "en",
+                "subject": "Thank You: Learn & Serve Opportunity Completed",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Thank you for completing the Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> on {{ end_date }}.</p>
+                    <p>Your involvement made a difference!</p>
+                    <p>Best regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "learnserve_completion_notification",
+                "language": "ar",
+                "subject": "شكرًا: تم الانتهاء من فرصة التعلم والخدمة",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>شكرًا لمشاركتك في فرصة التعلم والخدمة <strong>{{ opportunity_title }}</strong> التي انتهت في {{ end_date }}.</p>
+                    <p>لقد أحدثت فرقًا بمشاركتك!</p>
+                    <p>أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            # event_reminder_templates
+            {
+                "name": "event_three_day_reminder",
+                "language": "en",
+                "subject": "Reminder: Upcoming Event in 3 Days",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>This is a reminder that your event <strong>{{ event_title }}</strong> is scheduled for {{ start_date }} (in 3 days).</p>
+                    <p>Looking forward to your participation!</p>
+                    <p>Regards,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "event_three_day_reminder",
+                "language": "ar",
+                "subject": "تذكير: الحدث بعد 3 أيام",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>تذكير بأن الحدث <strong>{{ event_title }}</strong> مقرر في {{ start_date }} (بعد 3 أيام).</p>
+                    <p>نتطلع إلى مشاركتك!</p>
+                    <p>مع التحية,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "event_day_of_notification",
+                "language": "en",
+                "subject": "Your Event is Today!",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>This is to inform you that your event <strong>{{ event_title }}</strong> is happening today ({{ start_date }}).</p>
+                    <p>Thank you for joining us!</p>
+                    <p>Sincerely,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "event_day_of_notification",
+                "language": "ar",
+                "subject": "حدثك اليوم!",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>هذا لإبلاغك بأن الحدث الخاص بك <strong>{{ event_title }}</strong> يقام اليوم ({{ start_date }}).</p>
+                    <p>شكرًا لانضمامك إلينا!</p>
+                    <p>مع أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
+            {
+                "name": "event_completion_notification",
+                "language": "en",
+                "subject": "Thank You: Event Completed",
+                "content": """
+                    <p>Dear {{ user_name }},</p>
+                    <p>Thank you for attending the event <strong>{{ event_title }}</strong> on {{ end_date }}.</p>
+                    <p>Your presence meant a lot to us!</p>
+                    <p>Best wishes,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "event_completion_notification",
+                "language": "ar",
+                "subject": "شكرًا لك: تم الانتهاء من الحدث",
+                "content": """
+                    <p>عزيزي {{ user_name }},</p>
+                    <p>شكرًا لحضورك الحدث <strong>{{ event_title }}</strong> في {{ end_date }}.</p>
+                    <p>وجودك كان مهمًا بالنسبة لنا!</p>
+                    <p>أطيب الأمنيات,<br>فريق فرصة</p>
+                """,
+            },
         ]
 
         for template in templates:

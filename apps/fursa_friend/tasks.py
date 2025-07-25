@@ -4,15 +4,10 @@ import logging
 from datetime import timedelta
 
 from celery import shared_task
-from django.template.loader import render_to_string
 from django.utils import timezone
-from django.utils.html import strip_tags
 
 from .models import FursaFriend
-from apps.authentication.tasks import send_email_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.opportunity.constants import OpportunityStatusChoices
@@ -75,11 +70,6 @@ def notify_friends_for_volunteer_backup():
                 message_ar=message_ar,
             )
 
-            try:
-                template = EmailTemplate.objects.get(name="fursa_friend_backup_notification")
-            except EmailTemplate.DoesNotExist:
-                template = None
-
             email_success_count = 0
 
             for friend in fursa_friends:
@@ -94,40 +84,15 @@ def notify_friends_for_volunteer_backup():
                 }
 
                 try:
-                    if template:
-                        rendered_subject = render_email_template_string(
-                            template.subject, context
-                        )
-                        html_message = render_email_template_with_base(
-                            template.content, context
-                        )
-                        plain_message = strip_tags(html_message)
-                    else:
-                        html_message = render_to_string(
-                            "emails/fursa_friend_backup_notification.html", context
-                        )
-                        plain_message = (
-                            f"Dear {friend.user.get_full_name()},\n\n"
-                            f"Volunteer opportunity '{opp.title_en}' scheduled for {opp.start_date} needs additional {volunteers_needed} volunteers.\n\n"
-                            f"Opportunity Details:\n"
-                            f"- Date: {opp.start_date}\n"
-                            f"- Time: {opp.start_time or 'Not specified'}\n"
-                            f"- Location: {opp.location_en or 'Not specified'}\n"
-                            f"- Volunteers needed: {volunteers_needed} more\n\n"
-                            f"Please log in to the Fursa platform to register.\n\n"
-                            f"Thank you for your support.\n\n"
-                            f"Best regards,\nFursa Team"
-                        )
-                        rendered_subject = context["title"]
-
-                    send_email_task.delay(
-                        subject=rendered_subject,
-                        plain_message=plain_message,
-                        recipient_list=[friend.user.email],
-                        html_message=html_message,
+                    sent = send_dynamic_email(
+                        "fursa_friend_backup_notification", friend.user, context
                     )
-                    email_success_count += 1
-
+                    if sent:
+                        email_success_count += 1
+                    else:
+                        logger.warning(
+                            f"No email template found for fursa_friend_backup_notification for {friend.user.email}."
+                        )
                 except Exception as e:
                     logger.error(
                         f"Email failed for {friend.user.email} on opportunity {opp.id}: {str(e)}"

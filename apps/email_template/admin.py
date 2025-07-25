@@ -15,6 +15,7 @@ from .models import EmailTemplate
 class EmailTemplateAdmin(admin.ModelAdmin):
     list_display = ("name", "subject", "language")
     list_filter = ("language",)
+    search_fields = ("name", "subject", "content")
     readonly_fields = ("preview_link",)
 
     def preview_link(self, obj):

@@ -10,7 +10,6 @@ from .models import OTPVerification
 from .models import TokenVerification
 from .tasks import send_advanced_email_task
 from .tasks import send_dynamic_email
-from .tasks import send_email_task
 from apps.base.constants import VerificationType as vt
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string

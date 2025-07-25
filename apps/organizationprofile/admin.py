@@ -2,19 +2,14 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.http import JsonResponse
-from django.template.loader import render_to_string  # Import render_to_string for templates
 from django.urls import path
 from django.urls import reverse
 from django.utils.html import format_html
-from django.utils.html import strip_tags
 
 from .constants import OrganizationStatusChoices
 from .models import OrganizationDocument
 from .models import OrganizationProfile
-from apps.authentication.tasks import send_email_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 
 
 class OrganizationDocumentInline(admin.TabularInline):
@@ -112,42 +107,25 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         profile.rejection_reason = None
         profile.save()
 
-        # Use fallback if no name
         organization_name = profile.company_name or "organization profile"
 
-        try:
-            template = EmailTemplate.objects.get(name="organization_profile_approval")
+        context = {
+            "user": profile.user,
+            "organization_name": organization_name,
+        }
 
-            context = {
-                "user": profile.user,
-                "organization_name": organization_name,
-            }
-
-            subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
-            plain_message = strip_tags(html_message)
-
-        except EmailTemplate.DoesNotExist:
-            subject = "Organization Profile Approved"
-            html_message = render_to_string(
-                "organizationprofile/organizationprofile_approval_email.html",
-                {"user": profile.user, "organization_name": organization_name},
-            )
-            plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been approved.\n\nThank you for your contribution!"
-
-        send_email_task.delay(
-            subject=subject,
-            plain_message=plain_message,
-            recipient_list=[profile.user.email],
-            html_message=html_message,
-        )
+        # Only use dynamic email
+        send_dynamic_email("organization_profile_approval", profile.user, context)
 
         return JsonResponse({"success": True, "message": "Profile approved successfully."})
 
     def reject_profile(self, request, profile_id):
         """Reject organization profile"""
         if request.method == "POST":
-            rejection_reason = request.POST.get("reason")
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
+
             profile = OrganizationProfile.objects.get(id=profile_id)
             profile.organization_status = OrganizationStatusChoices.REJECTED
             profile.rejection_reason = rejection_reason
@@ -155,37 +133,14 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
 
             organization_name = profile.company_name or "your organization profile"
 
-            try:
-                template = EmailTemplate.objects.get(name="organization_profile_rejection")
+            context = {
+                "user": profile.user,
+                "organization_name": organization_name,
+                "rejection_reason": rejection_reason,
+            }
 
-                context = {
-                    "user": profile.user,
-                    "organization_name": organization_name,
-                    "rejection_reason": rejection_reason,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                subject = "Organization Profile Rejected"
-                html_message = render_to_string(
-                    "organizationprofile/organizationprofile_rejection_email.html",
-                    {
-                        "user": profile.user,
-                        "organization_name": organization_name,
-                        "rejection_reason": rejection_reason,
-                    },
-                )
-                plain_message = f"Dear {profile.user.first_name},\n\nYour organization profile '{organization_name}' has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please feel free to contact us."
-
-            send_email_task.delay(
-                subject=subject,
-                plain_message=plain_message,
-                recipient_list=[profile.user.email],
-                html_message=html_message,
-            )
+            # Only use dynamic email
+            send_dynamic_email("organization_profile_rejection", profile.user, context)
 
             return JsonResponse({"success": True, "message": "Profile rejected successfully."})
 
