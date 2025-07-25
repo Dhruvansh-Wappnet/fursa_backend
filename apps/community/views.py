@@ -25,12 +25,13 @@ from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
+from apps.authentication.tasks import render_email_template_with_base
 from apps.authentication.tasks import send_advanced_email_task
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.notification.utils import create_notification_for_users
@@ -274,7 +275,7 @@ class PostViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = self.request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -299,27 +300,10 @@ class PostViewSet(viewsets.ModelViewSet):
                 "detected_words": detected_words,
                 "post_title": post_title,
             }
-
-            try:
-                template = EmailTemplate.objects.get(name="forbidden_words_user_email")
-                user_subject = render_email_template_string(template.subject, user_context)
-                user_html_message = render_email_template_with_base(
-                    template.content, user_context
-                )
-                user_plain_message = strip_tags(user_html_message)
-            except EmailTemplate.DoesNotExist:
-                user_subject = "Forbidden Words Detected in Your Post"
-                user_html_message = render_to_string(
-                    "community/forbidden_words_user_email.html", user_context
-                )
-                user_plain_message = strip_tags(user_html_message)
-
-            # Send the email
-            send_advanced_email_task.delay(
-                user_subject,
-                user_plain_message,
-                [user.email],
-                html_message=user_html_message,
+            send_dynamic_email(
+                template_name="forbidden_words_user_email",
+                user=user,
+                context=user_context,
             )
 
             admin_context = {
@@ -327,28 +311,12 @@ class PostViewSet(viewsets.ModelViewSet):
                 "detected_words": detected_words,
                 "post_title": post_title,
             }
-
-            try:
-                template = EmailTemplate.objects.get(name="forbidden_words_admin_email")
-                admin_subject = render_email_template_string(template.subject, admin_context)
-                admin_html_message = render_email_template_with_base(
-                    template.content, admin_context
+            for admin in admins:
+                send_dynamic_email(
+                    template_name="forbidden_words_admin_email",
+                    user=admin,
+                    context=admin_context,
                 )
-                admin_plain_message = strip_tags(admin_html_message)
-            except EmailTemplate.DoesNotExist:
-                admin_subject = "Forbidden Words Detected in a User's Post"
-                admin_html_message = render_to_string(
-                    "community/forbidden_words_admin_email.html", admin_context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-
-            # Send email to all admins
-            send_advanced_email_task.delay(
-                admin_subject,
-                admin_plain_message,
-                admin_emails,
-                html_message=admin_html_message,
-            )
 
         # Save the post with the appropriate `is_displayed` value
         instance = serializer.save(user=self.request.user, is_displayed=is_displayed)
@@ -400,7 +368,7 @@ class PostViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -431,27 +399,10 @@ class PostViewSet(viewsets.ModelViewSet):
                 "detected_words": detected_words,
                 "post_title": post_title,
             }
-
-            try:
-                template = EmailTemplate.objects.get(name="forbidden_words_user_email")
-                user_subject = render_email_template_string(template.subject, user_context)
-                user_html_message = render_email_template_with_base(
-                    template.content, user_context
-                )
-                user_plain_message = strip_tags(user_html_message)
-            except EmailTemplate.DoesNotExist:
-                user_subject = "Forbidden Words Detected in Your Post"
-                user_html_message = render_to_string(
-                    "community/forbidden_words_user_email.html", user_context
-                )
-                user_plain_message = strip_tags(user_html_message)
-
-            # Send the email
-            send_advanced_email_task.delay(
-                user_subject,
-                user_plain_message,
-                [user.email],
-                html_message=user_html_message,
+            send_dynamic_email(
+                template_name="forbidden_words_user_email",
+                user=user,
+                context=user_context,
             )
 
             # Send emails to admins
@@ -460,28 +411,12 @@ class PostViewSet(viewsets.ModelViewSet):
                 "detected_words": detected_words,
                 "post_title": post_title,
             }
-
-            try:
-                template = EmailTemplate.objects.get(name="forbidden_words_admin_email")
-                admin_subject = render_email_template_string(template.subject, admin_context)
-                admin_html_message = render_email_template_with_base(
-                    template.content, admin_context
+            for admin in admins:
+                send_dynamic_email(
+                    template_name="forbidden_words_admin_email",
+                    user=admin,
+                    context=admin_context,
                 )
-                admin_plain_message = strip_tags(admin_html_message)
-            except EmailTemplate.DoesNotExist:
-                admin_subject = "Forbidden Words Detected in a User's Post"
-                admin_html_message = render_to_string(
-                    "community/forbidden_words_admin_email.html", admin_context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-
-            # Send email to all admins
-            send_advanced_email_task.delay(
-                admin_subject,
-                admin_plain_message,
-                admin_emails,
-                html_message=admin_html_message,
-            )
 
         # Update the post with the appropriate `is_displayed` value
         instance = serializer.save(is_displayed=is_displayed)
@@ -586,7 +521,7 @@ class PostViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="contact-creator")
     def contact_creator(self, request, pk=None):
         """
-        Send a message to the post creator via email.
+        Send a message to the post creator via email using their preferred language.
         """
         try:
             post = self.get_object()
@@ -597,19 +532,38 @@ class PostViewSet(viewsets.ModelViewSet):
                     {"message": {"en": "Message is required.", "ar": "الرسالة مطلوبة."}}
                 )
 
-            # Prepare email context
+            recipient = post.user
+            recipient_language = getattr(recipient, "preferred_language", "en")
+
+            # Build the context for the email
             context = {
                 "post": post,
                 "sender": request.user,
+                "sender_name": request.user.get_full_name(),
+                "sender_email": request.user.email,
                 "message": message,
             }
 
-            # Try to load the dynamic email template
             try:
-                template = EmailTemplate.objects.get(name="contact_post_creator_email")
+                # Try dynamic template in preferred language
+                template = EmailTemplate.objects.filter(
+                    name="contact_post_creator_email", language=recipient_language
+                ).first()
+                print("template: ", template)
+
+                # Fallback to English if not found
+                if not template:
+                    template = EmailTemplate.objects.filter(
+                        name="contact_post_creator_email", language="en"
+                    ).first()
+
+                if not template:
+                    raise EmailTemplate.DoesNotExist()
+
                 subject = render_email_template_string(template.subject, context)
                 html_message = render_email_template_with_base(template.content, context)
                 plain_message = strip_tags(html_message)
+
             except EmailTemplate.DoesNotExist:
                 # Fallback to static template
                 subject = f"Message regarding your post: {post.title_en or post.title_ar}"
@@ -618,22 +572,22 @@ class PostViewSet(viewsets.ModelViewSet):
                 )
                 plain_message = strip_tags(html_message)
 
-            # Send email using advanced Celery task
+            # Send email using Celery
             send_advanced_email_task.delay(
                 subject=subject,
                 plain_message=plain_message,
-                recipient_list=[post.user.email],
-                reply_to=[request.user.email],  # Reply-To header
+                recipient_list=[recipient.email],
+                reply_to=[request.user.email],
                 html_message=html_message,
             )
 
-            # Create notification for the post creator
+            # Optional: Create internal notification for recipient
             create_notification_for_users(
                 title_en=f"New message regarding your post '{post.title_en}'",
                 title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",
-                message_en=f'{request.user.get_full_name()} has sent you a message regarding your post: "{message}"',
-                message_ar=f'أرسل لك {request.user.get_full_name()} رسالة بخصوص منشورك: "{message}"',
-                user_ids=[post.user.id],
+                message_en=f'{request.user.get_full_name()} has sent you a message: "{message}"',
+                message_ar=f'أرسل لك {request.user.get_full_name()} رسالة: "{message}"',
+                user_ids=[recipient.id],
             )
 
             return CustomResponse(
@@ -756,7 +710,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = self.request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -783,52 +737,19 @@ class ReplyViewSet(viewsets.ModelViewSet):
             }
 
             # --- Send email to the user ---
-            try:
-                user_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_user_email"
-                )
-                user_subject = render_email_template_string(user_template.subject, context)
-                user_html_message = render_email_template_with_base(
-                    user_template.content, context
-                )
-                user_plain_message = strip_tags(user_html_message)
-            except EmailTemplate.DoesNotExist:
-                user_subject = "Forbidden Words Detected in Your Reply"
-                user_html_message = render_to_string(
-                    "community/forbidden_words_reply_user_email.html", context
-                )
-                user_plain_message = strip_tags(user_html_message)
-
-            send_advanced_email_task.delay(
-                user_subject,
-                user_plain_message,
-                [user.email],
-                html_message=user_html_message,
+            send_dynamic_email(
+                template_name="forbidden_words_reply_user_email",
+                user=user,
+                context=context,
             )
 
             # --- Send email to the admins ---
-            try:
-                admin_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_admin_email"
+            for admin in admins:
+                send_dynamic_email(
+                    template_name="forbidden_words_reply_admin_email",
+                    user=admin,
+                    context=context,
                 )
-                admin_subject = render_email_template_string(admin_template.subject, context)
-                admin_html_message = render_email_template_with_base(
-                    admin_template.content, context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-            except EmailTemplate.DoesNotExist:
-                admin_subject = "Forbidden Words Detected in a User's Reply"
-                admin_html_message = render_to_string(
-                    "community/forbidden_words_reply_admin_email.html", context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-
-            send_advanced_email_task.delay(
-                admin_subject,
-                admin_plain_message,
-                admin_emails,
-                html_message=admin_html_message,
-            )
 
         # Save the reply with the appropriate `is_displayed` value
         if parent_id:
@@ -965,7 +886,7 @@ class ReplyViewSet(viewsets.ModelViewSet):
             # Notify user and admins
             user = request.user
             admins = User.objects.filter(is_staff=True, is_active=True)
-            admin_emails = [admin.email for admin in admins]
+            admin_emails = [admin.email for admin in admins]  # noqa
 
             # Prepare notification and email content
             forbidden_words_str = ", ".join(detected_words)
@@ -998,52 +919,19 @@ class ReplyViewSet(viewsets.ModelViewSet):
             }
 
             # --- Send email to the user ---
-            try:
-                user_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_user_email"
-                )
-                user_subject = render_email_template_string(user_template.subject, context)
-                user_html_message = render_email_template_with_base(
-                    user_template.content, context
-                )
-                user_plain_message = strip_tags(user_html_message)
-            except EmailTemplate.DoesNotExist:
-                user_subject = "Forbidden Words Detected in Your Reply"
-                user_html_message = render_to_string(
-                    "community/forbidden_words_reply_user_email.html", context
-                )
-                user_plain_message = strip_tags(user_html_message)
-
-            send_advanced_email_task.delay(
-                user_subject,
-                user_plain_message,
-                [user.email],
-                html_message=user_html_message,
+            send_dynamic_email(
+                template_name="forbidden_words_reply_user_email",
+                user=user,
+                context=context,
             )
 
             # --- Send email to the admins ---
-            try:
-                admin_template = EmailTemplate.objects.get(
-                    name="forbidden_words_reply_admin_email"
+            for admin in admins:
+                send_dynamic_email(
+                    template_name="forbidden_words_reply_admin_email",
+                    user=admin,
+                    context=context,
                 )
-                admin_subject = render_email_template_string(admin_template.subject, context)
-                admin_html_message = render_email_template_with_base(
-                    admin_template.content, context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-            except EmailTemplate.DoesNotExist:
-                admin_subject = "Forbidden Words Detected in a User's Reply"
-                admin_html_message = render_to_string(
-                    "community/forbidden_words_reply_admin_email.html", context
-                )
-                admin_plain_message = strip_tags(admin_html_message)
-
-            send_advanced_email_task.delay(
-                admin_subject,
-                admin_plain_message,
-                admin_emails,
-                html_message=admin_html_message,
-            )
 
         # Update the reply with the appropriate is_displayed value
         instance = serializer.save(is_displayed=is_displayed)

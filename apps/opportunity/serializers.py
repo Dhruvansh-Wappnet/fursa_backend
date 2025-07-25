@@ -3702,11 +3702,8 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
             "volunteer_name",
             "opportunity_id",
             "opportunity_title",
-            "entry_time",
-            "exit_time",
             "attended_date",
             "total_hours",
-            "attendance_status",
             "attendance_type",
             "created_at",
             "updated_at",
@@ -3721,8 +3718,6 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
             "attended_date",
             "created_at",
             "updated_at",
-            "entry_time",
-            "exit_time",
         ]
 
     def get_volunteer_name(self, obj):

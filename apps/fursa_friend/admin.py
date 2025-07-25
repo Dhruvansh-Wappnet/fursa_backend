@@ -3,17 +3,12 @@ from __future__ import annotations
 from django import forms
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
-from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import format_html
-from django.utils.html import strip_tags
 
 from .models import FursaFriend
 from apps.authentication.models import CustomUser as User
-from apps.authentication.tasks import send_email_task
-from apps.email_template.models import EmailTemplate
-from apps.email_template.utils import render_email_template_string
-from apps.email_template.utils import render_email_template_with_base
+from apps.authentication.tasks import send_dynamic_email
 from apps.notification.utils import create_notification_for_users
 
 
@@ -92,13 +87,14 @@ class FursaFriendAdmin(admin.ModelAdmin):
             obj.added_by = request.user
         super().save_model(request, obj, form, change)
 
-        # Only send notification/email when a new FursaFriend is created
+        # Only send notification and email if it's a new FursaFriend
         if is_new:
-            # Notification
+            # Send in-app notification
             title_en = "Welcome to Fursa Friends!"
             title_ar = "مرحبًا بك في أصدقاء فرصة!"
             message_en = f"You have been added to the Fursa Friends group by {request.user.get_full_name() or request.user.email}."
             message_ar = f"تمت إضافتك إلى مجموعة أصدقاء فرصة بواسطة {request.user.get_full_name() or request.user.email}."
+
             create_notification_for_users(
                 title_en=title_en,
                 title_ar=title_ar,
@@ -107,34 +103,13 @@ class FursaFriendAdmin(admin.ModelAdmin):
                 user_ids=[obj.user.id],
             )
 
-            # Email
-            subject = title_en
-            try:
-                # Try to load dynamic template
-                template = EmailTemplate.objects.get(name="fursa_friend_added")
+            # Send welcome email using dynamic template only
+            context = {
+                "user": obj.user,
+                "added_by": request.user,
+            }
 
-                context = {
-                    "user": obj.user,
-                    "added_by": request.user,
-                }
-
-                subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
-                plain_message = strip_tags(html_message)
-
-            except EmailTemplate.DoesNotExist:
-                # Fallback to static template
-                subject = "You’ve been added as a friend on Fursa"
-                html_message = render_to_string(
-                    "emails/fursa_friend_added.html",
-                    {"user": obj.user, "added_by": request.user},
-                )
-                plain_message = strip_tags(html_message)
-
-            # Send the email using Celery
-            send_email_task.delay(
-                subject, plain_message, [obj.user.email], html_message=html_message
-            )
+            send_dynamic_email("fursa_friend_added", obj.user, context)
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("user", "added_by")

@@ -20,7 +20,6 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 from selenium import webdriver  # noqa
-from selenium.common.exceptions import TimeoutException  # noqa
 from selenium.webdriver.chrome.options import Options  # noqa
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By  # noqa
@@ -32,7 +31,7 @@ from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityRegistration
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityRegistration
-from apps.authentication.tasks import send_email_task
+from apps.authentication.tasks import send_dynamic_email
 from apps.event.models import Event
 from apps.event.models import EventRegistration
 from apps.notification.models import Notification
@@ -103,121 +102,98 @@ def update_opportunity_status():
 
 @shared_task
 def send_three_day_reminder():
-    """Task to send reminder 3 days before opportunity/event starts"""
     today = timezone.now().date()
     target_date = today + timedelta(days=3)
+    logger.info(f"Sending 3-day reminder for opportunities on {today}")
+    logger.info(f"Sending 3-day reminder for opportunities on {target_date}")
 
     # Volunteer Opportunities
-    opportunities = VolunteerOpportunity.objects.filter(
-        start_date=target_date, opportunity_status=OpportunityStatusChoices.UPCOMING
+    volunteer_opps = VolunteerOpportunity.objects.filter(
+        start_date=target_date,
+        opportunity_status=OpportunityStatusChoices.UPCOMING,
     )
-
-    for opp in opportunities:
-        registrations = VolunteerOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
-            notification = Notification.objects.create(
+    for opp in volunteer_opps:
+        for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
+            Notification.objects.create(
                 title_en=f"Upcoming Volunteer Opportunity: {opp.title_en}",
                 title_ar=f"فرصة تطوعية قادمة: {opp.title_ar}",
-                message_en=f"This is a reminder that your volunteer opportunity '{opp.title_en}' starts in 3 days on {opp.start_date}.",
-                message_ar=f"هذا تذكير بأن فرصتك التطوعية '{opp.title_ar}' ستبدأ بعد 3 أيام في {opp.start_date}.",
+                message_en=f"Reminder: Your opportunity '{opp.title_en}' starts in 3 days.",
+                message_ar=f"تذكير: فرصتك التطوعية '{opp.title_ar}' تبدأ بعد 3 أيام.",
             )
-            UserNotification.objects.create(user=reg.user, notification=notification)
-
-            # Send email
-            subject = f"Reminder: Upcoming Volunteer Opportunity - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"This is a reminder that your volunteer opportunity '{opp.title_en}' starts in 3 days on {opp.start_date}.\n\n"
-                f"Best regards,\nVolunteer Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="volunteer_three_day_reminder",
+                user=reg.user,
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "start_date": opp.start_date,
+                },
             )
 
-    # LearnServe Opportunities
-    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
-        start_date=target_date, opportunity_status=OpportunityStatusChoices.UPCOMING
+    # Learn & Serve Opportunities
+    learnserve_opps = LearnServeOpportunity.objects.filter(
+        start_date=target_date,
+        opportunity_status=OpportunityStatusChoices.UPCOMING,
     )
-
-    for opp in learn_serve_opportunities:
-        registrations = LearnServeOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
-            notification = Notification.objects.create(
-                title_en=f"Upcoming Learn & Serve Opportunity: {opp.title_en}",
+    logger.info(
+        f"Sending 3-day reminder for {learnserve_opps.count()} Learn & Serve opportunities."
+    )
+    for opp in learnserve_opps:
+        logger.info(f"Processing Learn & Serve opportunity {opp.id}")
+        for reg in LearnServeOpportunityRegistration.objects.filter(opportunity=opp):
+            logger.info(
+                f"Sending 3-day reminder for Learn & Serve opportunity {opp.id} to user {reg.user.id}"
+            )
+            Notification.objects.create(
+                title_en=f"Upcoming Learn & Serve: {opp.title_en}",
                 title_ar=f"فرصة تعلم وخدمة قادمة: {opp.title_ar}",
-                message_en=f"This is a reminder that your Learn & Serve opportunity '{opp.title_en}' starts in 3 days on {opp.start_date}.",
-                message_ar=f"هذا تذكير بأن فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' ستبدأ بعد 3 أيام في {opp.start_date}.",
+                message_en=f"Reminder: Your Learn & Serve opportunity '{opp.title_en}' starts in 3 days.",
+                message_ar=f"تذكير: فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
             )
-            UserNotification.objects.create(user=reg.user, notification=notification)
-
-            # Send email
-            subject = f"Reminder: Upcoming Learn & Serve Opportunity - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"This is a reminder that your Learn & Serve opportunity '{opp.title_en}' starts in 3 days on {opp.start_date}.\n\n"
-                f"Best regards,\nLearn & Serve Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="learnserve_three_day_reminder",
+                user=reg.user,
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "start_date": opp.start_date,
+                },
             )
 
     # Events
     events = Event.objects.filter(
-        start_date=target_date, approval_status=OrganizationStatusChoices.APPROVED
+        start_date=target_date,
+        approval_status=OrganizationStatusChoices.APPROVED,
     )
-
     for event in events:
-        registrations = EventRegistration.objects.filter(
-            event=event, registration_status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
-            notification = Notification.objects.create(
+        for reg in EventRegistration.objects.filter(event=event):
+            Notification.objects.create(
                 title_en=f"Upcoming Event: {event.title_en}",
                 title_ar=f"حدث قادم: {event.title_ar}",
-                message_en=f"This is a reminder that your event '{event.title_en}' starts in 3 days on {event.start_date}.",
-                message_ar=f"هذا تذكير بأن الحدث الخاص بك '{event.title_ar}' سيبدأ بعد 3 أيام في {event.start_date}.",
+                message_en=f"Reminder: Your event '{event.title_en}' starts in 3 days.",
+                message_ar=f"تذكير: الحدث الخاص بك '{event.title_ar}' يبدأ بعد 3 أيام.",
             )
-            UserNotification.objects.create(user=reg.user, notification=notification)
-
-            # Send email
-            subject = f"Reminder: Upcoming Event - {event.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"This is a reminder that your event '{event.title_en}' starts in 3 days on {event.start_date}.\n\n"
-                f"Best regards,\nEvent Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="event_three_day_reminder",
+                user=reg.user,
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": event.title_en,
+                    "start_date": event.start_date,
+                },
             )
 
 
 @shared_task
 def send_day_of_notification():
-    """Task to send notification on the day of the opportunity/event"""
+    """Send same-day notifications for Volunteer, Learn & Serve, and Event opportunities"""
     today = timezone.now().date()
 
     # Volunteer Opportunities
-    opportunities = VolunteerOpportunity.objects.filter(
+    for opp in VolunteerOpportunity.objects.filter(
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
-    )
-
-    for opp in opportunities:
-        registrations = VolunteerOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
+    ):
+        for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
             notification = Notification.objects.create(
                 title_en=f"Today: Volunteer Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تطوعية - {opp.title_ar}",
@@ -226,29 +202,17 @@ def send_day_of_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Today: Volunteer Opportunity - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Your volunteer opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.\n\n"
-                f"Best regards,\nVolunteer Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="volunteer_day_of_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": opp},
             )
 
-    # LearnServe Opportunities
-    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+    # Learn & Serve Opportunities
+    for opp in LearnServeOpportunity.objects.filter(
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
-    )
-
-    for opp in learn_serve_opportunities:
-        registrations = LearnServeOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
+    ):
+        for reg in LearnServeOpportunityRegistration.objects.filter(opportunity=opp):
             notification = Notification.objects.create(
                 title_en=f"Today: Learn & Serve Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
@@ -257,29 +221,17 @@ def send_day_of_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Today: Learn & Serve Opportunity - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Your Learn & Serve opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.\n\n"
-                f"Best regards,\nLearn & Serve Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="learnserve_day_of_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": opp},
             )
 
     # Events
-    events = Event.objects.filter(
+    for event in Event.objects.filter(
         start_date=today, approval_status=OrganizationStatusChoices.APPROVED
-    )
-
-    for event in events:
-        registrations = EventRegistration.objects.filter(
-            event=event, registration_status=OrganizationStatusChoices.APPROVED
-        )
-
-        for reg in registrations:
-            # Create notification with both languages
+    ):
+        for reg in EventRegistration.objects.filter(event=event):
             notification = Notification.objects.create(
                 title_en=f"Today: Event - {event.title_en}",
                 title_ar=f"اليوم: حدث - {event.title_ar}",
@@ -288,36 +240,28 @@ def send_day_of_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Today: Event - {event.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Your event '{event.title_en}' starts today at {event.start_time}! We look forward to your participation.\n\n"
-                f"Best regards,\nEvent Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="event_day_of_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": event},
             )
 
 
 @shared_task
 def send_completion_notification():
-    """Task to send notification after opportunity/event completion"""
+    """Send thank you notifications after opportunity/event completion (1 day after end_date)"""
     today = timezone.now().date()
     yesterday = today - timedelta(days=1)
 
     # Volunteer Opportunities
-    opportunities = VolunteerOpportunity.objects.filter(
+    volunteer_opps = VolunteerOpportunity.objects.filter(
         end_date=yesterday, opportunity_status=OpportunityStatusChoices.COMPLETED
     )
 
-    for opp in opportunities:
-        registrations = VolunteerOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
+    for opp in volunteer_opps:
+        registrations = VolunteerOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
-            # Create notification with both languages
             notification = Notification.objects.create(
                 title_en=f"Thank You: Volunteer Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت الفرصة التطوعية - {opp.title_ar}",
@@ -326,29 +270,21 @@ def send_completion_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Thank You: Volunteer Opportunity Completed - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!\n\n"
-                f"Best regards,\nVolunteer Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="volunteer_completion_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": opp},
             )
 
-    # LearnServe Opportunities
-    learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+    # Learn & Serve Opportunities
+    learnserve_opps = LearnServeOpportunity.objects.filter(
         end_date=yesterday, opportunity_status=OpportunityStatusChoices.COMPLETED
     )
 
-    for opp in learn_serve_opportunities:
-        registrations = LearnServeOpportunityRegistration.objects.filter(
-            opportunity=opp, status=OrganizationStatusChoices.APPROVED
-        )
+    for opp in learnserve_opps:
+        registrations = LearnServeOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
-            # Create notification with both languages
             notification = Notification.objects.create(
                 title_en=f"Thank You: Learn & Serve Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
@@ -357,15 +293,10 @@ def send_completion_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Thank You: Learn & Serve Opportunity Completed - {opp.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!\n\n"
-                f"Best regards,\nLearn & Serve Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="learnserve_completion_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": opp},
             )
 
     # Events
@@ -374,12 +305,9 @@ def send_completion_notification():
     )
 
     for event in events:
-        registrations = EventRegistration.objects.filter(
-            event=event, registration_status=OrganizationStatusChoices.APPROVED
-        )
+        registrations = EventRegistration.objects.filter(event=event)
 
         for reg in registrations:
-            # Create notification with both languages
             notification = Notification.objects.create(
                 title_en=f"Thank You: Event Completed - {event.title_en}",
                 title_ar=f"شكرًا: اكتمل الحدث - {event.title_ar}",
@@ -388,15 +316,10 @@ def send_completion_notification():
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
-            # Send email
-            subject = f"Thank You: Event Completed - {event.title_en}"
-            plain_message = (
-                f"Dear {reg.user.get_full_name()},\n\n"
-                f"Thank you for participating in '{event.title_en}' which completed on {event.end_date}. We appreciate your attendance!\n\n"
-                f"Best regards,\nEvent Team"
-            )
-            send_email_task.delay(
-                subject=subject, plain_message=plain_message, recipient_list=[reg.user.email]
+            send_dynamic_email(
+                template_name="event_completion_notification",
+                user=reg.user,
+                context={"user": reg.user, "opportunity": event},
             )
 
 

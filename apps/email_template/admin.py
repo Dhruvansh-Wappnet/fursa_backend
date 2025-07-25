@@ -13,7 +13,9 @@ from .models import EmailTemplate
 
 
 class EmailTemplateAdmin(admin.ModelAdmin):
-    list_display = ("name", "subject")
+    list_display = ("name", "subject", "language")
+    list_filter = ("language",)
+    search_fields = ("name", "subject", "content")
     readonly_fields = ("preview_link",)
 
     def preview_link(self, obj):
@@ -39,12 +41,6 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         content = request.POST.get("content", "")
         html = render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
         return HttpResponse(html)
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
 
     class Media:
         js = ("admin/js/email_template_preview.js",)
