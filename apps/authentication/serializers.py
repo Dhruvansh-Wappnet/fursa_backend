@@ -92,6 +92,7 @@ class UserSerializer(serializers.ModelSerializer):
             "nationality",
             "manual_id",
             "is_banned",
+            "preferred_language",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -215,6 +216,7 @@ class UserSerializer(serializers.ModelSerializer):
         return True
 
     def create(self, validated_data):
+        print("Creating user with data:", validated_data)
         user_type = validated_data.pop("user_type", None)
         nickname = validated_data.pop("nickname", None)
         gender = validated_data.pop("gender", None)
@@ -620,6 +622,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "password_length",
             "nationality",
             "gender_display",
+            "preferred_language",
         ]
         extra_kwargs = {
             "password": {"read_only": True},
@@ -628,6 +631,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "birth_year": {"required": False},
             "country_code": {"required": False},
             "nationality": {"required": False},
+            "preferred_language": {"required": False},
         }
 
     def get_gender_display(self, obj):
@@ -739,6 +743,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "latitude",
             "longitude",
             "nationality",
+            "preferred_language",
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
@@ -836,6 +841,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
+        print("Creating user with data:", validated_data)
         email = validated_data.get("email")
         user_type = validated_data.get("user_type")
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)  # noqa

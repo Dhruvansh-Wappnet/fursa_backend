@@ -67,6 +67,7 @@ class SponsorSerializer(serializers.ModelSerializer):
             "updated_at",
             "sponsor_documents",
             "new_sponsor_documents",
+            "preferred_language",
         ]
         read_only_fields = ["created_at", "updated_at"]
 

@@ -360,6 +360,7 @@ class PostSerializer(serializers.ModelSerializer):
     replies_count = serializers.SerializerMethodField()
     is_creator = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
+    nickname = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Post
@@ -386,6 +387,7 @@ class PostSerializer(serializers.ModelSerializer):
             "tags",
             "created_at",
             "updated_at",
+            "nickname",
         ]
         read_only_fields = [
             "user",
@@ -394,6 +396,16 @@ class PostSerializer(serializers.ModelSerializer):
             "mentioned_users",
             "is_displayed",
         ]
+
+    def get_nickname(self, obj):
+        """
+        Return the volunteer's nickname if available, otherwise return None.
+        """
+        user = obj.user
+        volunteer_profile = getattr(user, "volunteer_profile", None)
+        if volunteer_profile and volunteer_profile.nickname:
+            return volunteer_profile.nickname
+        return None
 
     def get_is_creator(self, obj):
         user = self.context["request"].user

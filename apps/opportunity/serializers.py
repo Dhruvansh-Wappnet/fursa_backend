@@ -46,6 +46,50 @@ from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 
 
+def check_time_conflict_for_user(
+    user, start_date, end_date, start_time, end_time, exclude_opportunity_id=None
+):
+    """
+    Checks if the user has any created or registered opportunities that overlap with the given date/time.
+    """
+
+    # Opportunities created by the user (exclude current if updating)
+    created_vol_opps = VolunteerOpportunity.objects.filter(created_by=user, is_deleted=False)
+    created_ls_opps = LearnServeOpportunity.objects.filter(created_by=user, is_deleted=False)
+    if exclude_opportunity_id:
+        created_vol_opps = created_vol_opps.exclude(id=exclude_opportunity_id)
+        created_ls_opps = created_ls_opps.exclude(id=exclude_opportunity_id)
+
+    # Opportunities registered by the user
+    registered_vol_opps = VolunteerOpportunity.objects.filter(
+        registrations__user=user, registrations__is_deleted=False, is_deleted=False
+    )
+    registered_ls_opps = LearnServeOpportunity.objects.filter(
+        learn_serve_registrations__user=user,
+        learn_serve_registrations__is_deleted=False,
+        is_deleted=False,
+    )
+
+    all_opps = (
+        list(created_vol_opps)
+        + list(created_ls_opps)
+        + list(registered_vol_opps)
+        + list(registered_ls_opps)
+    )
+
+    for opp in all_opps:
+        # Skip if missing dates/times
+        if not opp.start_date or not opp.end_date or not opp.start_time or not opp.end_time:
+            continue
+        # Check date overlap
+        if end_date < opp.start_date or opp.end_date < start_date:
+            continue
+        # Check time overlap
+        if start_time < opp.end_time and end_time > opp.start_time:
+            return opp
+    return None
+
+
 # Translation helper for opportunity data
 def translate_opportunity_data(data, source_lang=None):
     if source_lang is None:
@@ -91,7 +135,12 @@ def translate_interest_name(name, source_lang="en", target_lang="ar"):
         response = requests.post(
             f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
             headers={"Content-Type": "application/json"},
-            json={"q": name, "source": source_lang, "target": target_lang, "format": "text"},
+            json={
+                "q": name,
+                "source": source_lang,
+                "target": target_lang,
+                "format": "text",
+            },
         )
         response.raise_for_status()
         return response.json()["data"]["translations"][0]["translatedText"]
@@ -244,7 +293,6 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         queryset=MasterChoice.objects.filter(
             choice_type__name="volunteer_opportunity_interest"
         ),
-        # source="_interests",
         many=True,
         write_only=True,
         required=False,
@@ -547,6 +595,38 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                                 }
                             }
                         )
+
+        user = request.user
+        # Get dates/times from data or instance
+        start_date = data.get("start_date") or (
+            self.instance.start_date if self.instance else None
+        )
+        end_date = data.get("end_date") or (self.instance.end_date if self.instance else None)
+        start_time = data.get("start_time") or (
+            self.instance.start_time if self.instance else None
+        )
+        end_time = data.get("end_time") or (self.instance.end_time if self.instance else None)
+
+        # Only check if all fields are present
+        if start_date and end_date and start_time and end_time:
+            exclude_id = self.instance.id if self.instance else None
+            conflict = check_time_conflict_for_user(
+                user,
+                start_date,
+                end_date,
+                start_time,
+                end_time,
+                exclude_opportunity_id=exclude_id,
+            )
+            if conflict:
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": {
+                            "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
+                            "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
+                        }
+                    }
+                )
         return data
 
     def create(self, validated_data):
@@ -735,9 +815,11 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             sponsor_image_data = {
                 "volunteer_opportunity": opportunity,
                 "image": None,  # Explicitly set to null
-                "organization": OrganizationProfile.objects.get(id=organization_id)
-                if organization_id
-                else None,
+                "organization": (
+                    OrganizationProfile.objects.get(id=organization_id)
+                    if organization_id
+                    else None
+                ),
                 "position": int(position) if position else None,
             }
 
@@ -1464,6 +1546,42 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 data["location_en"] = location_en
                 data["location_ar"] = location_ar
 
+            request = self.context["request"]
+            user = request.user
+
+            start_date = data.get("start_date") or (
+                self.instance.start_date if self.instance else None
+            )
+            end_date = data.get("end_date") or (
+                self.instance.end_date if self.instance else None
+            )
+            start_time = data.get("start_time") or (
+                self.instance.start_time if self.instance else None
+            )
+            end_time = data.get("end_time") or (
+                self.instance.end_time if self.instance else None
+            )
+
+            if start_date and end_date and start_time and end_time:
+                exclude_id = self.instance.id if self.instance else None
+                conflict = check_time_conflict_for_user(
+                    user,
+                    start_date,
+                    end_date,
+                    start_time,
+                    end_time,
+                    exclude_opportunity_id=exclude_id,
+                )
+                if conflict:
+                    raise serializers.ValidationError(
+                        {
+                            "non_field_errors": {
+                                "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
+                                "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
+                            }
+                        }
+                    )
+
             return data
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
@@ -1817,9 +1935,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 sponsor_image_data = {
                     "learn_serve_opportunity": opportunity,
                     "image": None,
-                    "organization": OrganizationProfile.objects.get(id=organization_id)
-                    if organization_id
-                    else None,
+                    "organization": (
+                        OrganizationProfile.objects.get(id=organization_id)
+                        if organization_id
+                        else None
+                    ),
                     "position": int(position) if position else None,
                 }
                 if sponsor_image_data["organization"] or sponsor_image_data["position"]:
@@ -2691,14 +2811,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             }
                         )
 
-                # 5. Check if the opportunity_status is "upcoming"
-                # if opportunity.opportunity_status != OpportunityStatusChoices.UPCOMING:
-                #     raise ValidationError(
-                #         {
-                #             "opportunity": f"Registration is only allowed for upcoming opportunities. Current status: {opportunity.opportunity_status}."
-                #         }
-                #     )
-
                 # 4. Check total registrations against participants_needed
                 total_registrations = VolunteerOpportunityRegistration.objects.filter(
                     opportunity=opportunity, is_deleted=False
@@ -2772,20 +2884,19 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                         }
                     )
 
-                # 6. Check for conflicts with other opportunities
+                # 6. Check for conflicts with other opportunities (registrations)
                 existing_registrations = VolunteerOpportunityRegistration.objects.filter(
                     user=user, is_deleted=False
                 ).exclude(opportunity=opportunity)
 
-                if existing_registrations.exists():
-                    new_start_date = opportunity.start_date
-                    new_end_date = opportunity.end_date
-                    new_start_time = opportunity.start_time
-                    new_end_time = opportunity.end_time
+                new_start_date = opportunity.start_date
+                new_end_date = opportunity.end_date
+                new_start_time = opportunity.start_time
+                new_end_time = opportunity.end_time
 
+                if existing_registrations.exists():
                     for registration in existing_registrations:
                         existing_opportunity = registration.opportunity
-
                         if (
                             existing_opportunity.opportunity_status
                             == OpportunityStatusChoices.UPCOMING
@@ -2811,15 +2922,12 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             ):
                                 # Find overlapping days
                                 overlap_start = max(new_start_date, existing_start_date)
-                                overlap_end = min(new_end_date, existing_end_date)  # noqa
-
                                 # For simplicity, assume time applies uniformly across all days
-                                # Check if times overlap
                                 if (
                                     new_start_time < existing_end_time
                                     and new_end_time > existing_start_time
                                 ):
-                                    conflicting_date = overlap_start  # First overlapping day
+                                    conflicting_date = overlap_start
                                     raise ValidationError(
                                         {
                                             "conflict": {
@@ -2838,7 +2946,32 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                             }
                                         }
                                     )
-                            # If no time conflict (or times not provided), no conflict
+
+                # 7. Check for conflicts with opportunities CREATED by the user
+                created_opps = VolunteerOpportunity.objects.filter(
+                    created_by=user, is_deleted=False
+                ).exclude(id=opportunity.id)
+                for opp in created_opps:
+                    if (
+                        not opp.start_date
+                        or not opp.end_date
+                        or not opp.start_time
+                        or not opp.end_time
+                    ):
+                        continue
+                    # Date overlap
+                    if new_end_date < opp.start_date or opp.end_date < new_start_date:
+                        continue
+                    # Time overlap
+                    if new_start_time < opp.end_time and new_end_time > opp.start_time:
+                        raise ValidationError(
+                            {
+                                "conflict": {
+                                    "en": f"You cannot register for this opportunity due to a time conflict with another opportunity you created: {opp.title_en}.",
+                                    "ar": f"لا يمكنك التسجيل في هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى أنشأتها: {opp.title_ar}.",
+                                }
+                            }
+                        )
 
             return data
 
@@ -3077,10 +3210,12 @@ class VolunteerOpportunityAssignmentSerializer(serializers.ModelSerializer):
         queryset=VolunteerOpportunityRegistration.objects.filter(is_deleted=False)
     )
     team = serializers.PrimaryKeyRelatedField(
-        queryset=VolunteerOpportunityTeam.objects.filter(is_deleted=False), allow_null=True
+        queryset=VolunteerOpportunityTeam.objects.filter(is_deleted=False),
+        allow_null=True,
     )
     role = serializers.PrimaryKeyRelatedField(
-        queryset=VolunteerOpportunityRole.objects.filter(is_deleted=False), allow_null=True
+        queryset=VolunteerOpportunityRole.objects.filter(is_deleted=False),
+        allow_null=True,
     )
     user = UserSerializer(
         source="registration.user", read_only=True
@@ -3217,7 +3352,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             time_slot = None
 
             # 1. Check if user is a volunteer
-
             if user.is_banned:
                 raise ValidationError(
                     {
@@ -3279,8 +3413,8 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
 
             # 6. Check if due_date has passed
             if opportunity.due_date:
-                due_date_only = opportunity.due_date.date()  # Extract date from DateTimeField
-                current_date = timezone.now().date()  # Extract date from current datetime
+                due_date_only = opportunity.due_date.date()
+                current_date = timezone.now().date()
                 if due_date_only < current_date:
                     raise serializers.ValidationError(
                         {
@@ -3326,19 +3460,19 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                         }
                     )
 
-            # 5. Check for conflicts with other opportunities
+            # 5. Check for conflicts with other opportunities (registrations)
             existing_registrations = (
                 LearnServeOpportunityRegistration.objects.filter(user=user, is_deleted=False)
                 .exclude(opportunity=opportunity)
                 .select_related("opportunity")
             )
 
-            if existing_registrations.exists():
-                new_start_date = opportunity.start_date
-                new_end_date = opportunity.end_date
-                new_start_time = opportunity.start_time
-                new_end_time = opportunity.end_time
+            new_start_date = opportunity.start_date
+            new_end_date = opportunity.end_date
+            new_start_time = opportunity.start_time
+            new_end_time = opportunity.end_time
 
+            if existing_registrations.exists():
                 for registration in existing_registrations:
                     existing_opportunity = registration.opportunity
                     # Only check conflicts with upcoming opportunities
@@ -3365,16 +3499,12 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             and existing_start_time
                             and existing_end_time
                         ):
-                            # Find overlapping days
                             overlap_start = max(new_start_date, existing_start_date)
-                            overlap_end = min(new_end_date, existing_end_date)  # noqa
-
-                            # Check if times overlap
                             if (
                                 new_start_time < existing_end_time
                                 and new_end_time > existing_start_time
                             ):
-                                conflicting_date = overlap_start  # First overlapping day
+                                conflicting_date = overlap_start
                                 raise serializers.ValidationError(
                                     {
                                         "conflict": {
@@ -3393,6 +3523,32 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                                         }
                                     }
                                 )
+
+            # 6. Check for conflicts with opportunities CREATED by the user
+            created_opps = LearnServeOpportunity.objects.filter(
+                created_by=user, is_deleted=False
+            ).exclude(id=opportunity.id)
+            for opp in created_opps:
+                if (
+                    not opp.start_date
+                    or not opp.end_date
+                    or not opp.start_time
+                    or not opp.end_time
+                ):
+                    continue
+                # Date overlap
+                if new_end_date < opp.start_date or opp.end_date < new_start_date:
+                    continue
+                # Time overlap
+                if new_start_time < opp.end_time and new_end_time > opp.start_time:
+                    raise serializers.ValidationError(
+                        {
+                            "conflict": {
+                                "en": f"You cannot register for this opportunity due to a time conflict with another opportunity you created: {opp.title_en}.",
+                                "ar": f"لا يمكنك التسجيل في هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى أنشأتها: {opp.title_ar}.",
+                            }
+                        }
+                    )
 
             # 7. Add age validation (ensure age meets or exceeds required age)
             user_age = calculate_age(user.birth_year)
@@ -3414,16 +3570,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             if required_age_from is None:
                 required_age_from = 7  # Default minimum age if not specified
 
-            # if required_age_from is None:
-            #     raise ValidationError(
-            #         {
-            #             "opportunity": {
-            #                 "en": "Minimum required age for this opportunity is not specified.",
-            #                 "ar": "الحد الأدنى للعمر المطلوب لهذه الفرصة غير محدد.",
-            #             }
-            #         }
-            #     )
-
             if required_age_to is None:
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
@@ -3438,7 +3584,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
             else:
                 # If to_age is specified, check if user_age is within the range
                 if user_age < required_age_from or user_age > required_age_to:
-                    # required_age = f"{required_age_from} - {required_age_to}"
                     raise ValidationError(
                         {
                             "age": {
@@ -3909,16 +4054,18 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
             year=current_year,
             defaults={
                 "volunteer_hours": hours_contributed,
-                "opportunities_participated": 1
-                if not VolunteerOpportunityAttendance.objects.filter(
-                    registration__user=volunteer.user,
-                    registration__opportunity=registration.opportunity,
-                    attendance_status=AttendanceStatusChoices.COMPLETED,
-                    is_deleted=False,
-                )
-                .exclude(id=attendance.id)
-                .exists()
-                else 0,
+                "opportunities_participated": (
+                    1
+                    if not VolunteerOpportunityAttendance.objects.filter(
+                        registration__user=volunteer.user,
+                        registration__opportunity=registration.opportunity,
+                        attendance_status=AttendanceStatusChoices.COMPLETED,
+                        is_deleted=False,
+                    )
+                    .exclude(id=attendance.id)
+                    .exists()
+                    else 0
+                ),
             },
         )
 
@@ -4159,7 +4306,12 @@ class ScanPermissionBulkSerializer(serializers.Serializer):
                 attrs["event"] = event
             except Event.DoesNotExist:
                 raise serializers.ValidationError(
-                    {"event_id": {"en": "Event does not exist.", "ar": "الحدث غير موجود."}}
+                    {
+                        "event_id": {
+                            "en": "Event does not exist.",
+                            "ar": "الحدث غير موجود.",
+                        }
+                    }
                 )
         # Validate users
         user_ids = attrs["user_ids"]
