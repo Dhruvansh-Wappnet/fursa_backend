@@ -19,11 +19,12 @@ admin.site.register(MasterChoice)
 
 
 class BannerImageAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "image_preview", "created_at")
+    list_display = ("id", "name", "image_preview", "banner_url", "created_at")
     readonly_fields = ("image_preview",)
     fields = (
         "name",
         "image",
+        "banner_url",
     )
 
     def image_preview(self, obj):

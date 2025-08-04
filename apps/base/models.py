@@ -92,6 +92,12 @@ class BannerImage(BaseModel):
 
     image = models.ImageField(upload_to=get_banner_image_path)
     name = models.CharField(max_length=255, blank=True, null=True)
+    banner_url = models.URLField(
+        max_length=500,
+        blank=True,
+        null=True,
+        help_text="Optional URL to redirect when banner is clicked.",
+    )
 
     def __str__(self):
         return f"Banner Image {self.id}"

@@ -70,7 +70,7 @@ class BannerImageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BannerImage
-        fields = ["id", "name", "image", "created_at"]
+        fields = ["id", "name", "image", "banner_url", "created_at"]
 
 
 class BannerImageWithStatsResponseSerializer(serializers.Serializer):
