@@ -130,13 +130,18 @@ class VolunteerProfile(BaseModel):
         if not self.qr_code:
             try:
                 qr_code_path = get_qr_code_path(self, f"{self.uuid}.png")
-                img = generate_qr_code(str(self.uuid))
+
+                # Generate full verification URL instead of just UUID
+                verification_url = f"{settings.FRONTEND_HOST}/verify-report/{self.uuid}"
+                img = generate_qr_code(verification_url)
+
                 buffer = BytesIO()
                 img.save(buffer, format="PNG")
                 buffer.seek(0)
                 file_content = ContentFile(buffer.read())
                 saved_filename = default_storage.save(qr_code_path, file_content)
                 self.qr_code = saved_filename
+
             except Exception as e:
                 print(f"Failed to generate QR code for VolunteerProfile {self.uuid}: {e}")
                 self.qr_code = None

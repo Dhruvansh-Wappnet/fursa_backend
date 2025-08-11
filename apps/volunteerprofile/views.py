@@ -16,6 +16,7 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.base.models import MasterChoice
@@ -38,6 +39,31 @@ from apps.volunteerprofile.serializers import VolunteerDetailViewSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileSerializer
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
 from apps.volunteerprofile.serializers import VolunteerStatisticsSummaryListSerializer
+from apps.volunteerprofile.serializers import VolunteerVerificationSerializer
+
+
+class VolunteerVerificationAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, uuid):
+        print("Volunteer Verification API View")
+        try:
+            volunteer = VolunteerProfile.objects.get(uuid=uuid)
+            result = {
+                "success": True,
+                "message": "Verification successful.",
+                "volunteer": VolunteerVerificationSerializer(volunteer).data,
+            }
+            return Response(result, status=status.HTTP_200_OK)
+        except VolunteerProfile.DoesNotExist:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Verification failed. Volunteer not found.",
+                    "volunteer": None,
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
 
 class VolunteerProfileView(generics.RetrieveUpdateAPIView):
