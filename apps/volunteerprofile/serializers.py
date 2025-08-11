@@ -257,6 +257,30 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         }
 
 
+# --- Volunteer Verification Serializer ---
+class VolunteerVerificationSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source="user.email", read_only=True)
+    nickname = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = VolunteerProfile
+        fields = [
+            "id",
+            "uuid",
+            "email",
+            "nickname",
+            "is_verified",
+            "is_public",
+            "total_volunteer_hours",
+            "total_opportunities",
+            "total_certificates",
+            "opportunities_organized",
+            "current_rank",
+            "current_year_hours",
+            "current_badge",
+        ]
+
+
 class BadgeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Badge

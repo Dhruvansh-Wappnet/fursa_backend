@@ -11,6 +11,7 @@ from .views import VolunteerDetailView
 from .views import VolunteerProfileView
 from .views import VolunteerQRCodeView
 from .views import VolunteerStatisticsListView
+from .views import VolunteerVerificationAPIView
 
 urlpatterns = [
     path("volunteer-profile/", VolunteerProfileView.as_view(), name="volunteer-profile"),
@@ -34,4 +35,7 @@ urlpatterns = [
     path("user-certificates/", UserCertificateView.as_view(), name="user-certificates"),
     path("download-qr-code/", QRCodeDownloadView.as_view(), name="download-qr-code"),
     path("volunteer-detail/", VolunteerDetailView.as_view(), name="volunteer-detail"),
+    path(
+        "verify/<uuid:uuid>/", VolunteerVerificationAPIView.as_view(), name="volunteer-verify"
+    ),
 ]
