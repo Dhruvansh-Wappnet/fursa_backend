@@ -85,6 +85,8 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         child=serializers.FileField(), write_only=True, required=False
     )
 
+    badge_info = serializers.SerializerMethodField()
+
     # statistics
     organization_hours = serializers.SerializerMethodField(read_only=True)
     learn_opportunity_organized = serializers.SerializerMethodField(read_only=True)
@@ -117,6 +119,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "interests",
             "interest_names",
             "documents",
+            "badge_info",
             "new_documents",
             "longitude",
             "latitude",
@@ -129,6 +132,15 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
             "vol_opportunity_organized",
             "sponsored_count",
         ]
+
+    def get_badge_info(self, obj):
+        """
+        Return badge info for organization user as dict with id and name.
+        """
+        badge = getattr(obj.user, "badge", None)  # CustomUser badge
+        if badge:
+            return {"id": badge.id, "name": badge.name}
+        return None
 
     def get_organization_hours(self, obj):
         stats = obj.user.organization_statistics.aggregate(

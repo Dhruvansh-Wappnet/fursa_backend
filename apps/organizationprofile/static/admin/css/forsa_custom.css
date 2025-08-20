@@ -305,8 +305,18 @@ ul.nav-sidebar>li:nth-child(17) {
     /* Use solid icons */
 }
 
-/* Volunteer icon */
+/* badge icon */
 .nav-item:nth-of-type(30) .fa-circle:before {
+    content: "\f559";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+/* Volunteer icon */
+.nav-item:nth-of-type(31) .fa-circle:before {
     content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";

@@ -605,6 +605,18 @@ class TopVolunteersView(generics.ListAPIView):
     permission_classes = [AllowAny]
     pagination_class = CustomPagination
 
+    def get_badge_info(self, user):
+        """
+        Returns badge info for a given user.
+        """
+        badge = getattr(user, "badge", None)
+        if badge:
+            return {
+                "id": badge.id,
+                "name": badge.name,
+            }
+        return None
+
     def get(self, request, *args, **kwargs):
         current_year = datetime.now().year
 
@@ -631,6 +643,7 @@ class TopVolunteersView(generics.ListAPIView):
                     (v.volunteer_hours or 0.0) + (v.opportunities_organized or 0)
                 ),
                 "user": v.user,  # Include user object for profile_pic
+                "badge_info": self.get_badge_info(v.user),
             }
             for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
         ]
@@ -658,6 +671,7 @@ class TopVolunteersView(generics.ListAPIView):
                     (s.vol_opportunity_organized or 0) + (s.learn_opportunity_organized or 0)
                 ),
                 "user": t.user,  # Include user object for profile_pic
+                "badge_info": self.get_badge_info(t.user),
             }
             for t in team_profiles
             for s in team_stats
@@ -695,6 +709,7 @@ class TopVolunteersView(generics.ListAPIView):
                     + (s.learn_opportunity_organized or 0)
                 ),
                 "user": o.user,  # Include user object for profile_pic
+                "badge_info": self.get_badge_info(o.user),
             }
             for o in org_profiles
             for s in org_stats

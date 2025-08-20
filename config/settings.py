@@ -306,6 +306,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
         "schedule": crontab(hour=3, minute=0),  # Every day at 3 AM
     },
+    "assign_badges_to_users": {
+        "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
 }
 
 
