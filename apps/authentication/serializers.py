@@ -1249,17 +1249,29 @@ class PublicProfileSerializer(serializers.ModelSerializer):
     user_type = serializers.CharField(read_only=True)
     is_volunteer_team = serializers.SerializerMethodField(read_only=True)
     is_public = serializers.SerializerMethodField(read_only=True)
+    badge_info = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "profile_data", "user_type", "is_volunteer_team", "is_public"]
+        fields = [
+            "id",
+            "profile_data",
+            "user_type",
+            "is_volunteer_team",
+            "is_public",
+            "badge_info",
+        ]
+
+    def get_badge_info(self, obj):
+        """
+        Return badge info for the user as dict with id and name.
+        """
+        badge = getattr(obj, "badge", None)  # Directly from User model
+        if badge:
+            return {"id": badge.id, "name": badge.name}
+        return None
 
     def get_is_public(self, obj):
-        print(
-            obj.volunteer_profile.is_public
-            if hasattr(obj, "volunteer_profile")
-            else "No volunteer profile"
-        )
         if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.is_public:
             return True
         return False

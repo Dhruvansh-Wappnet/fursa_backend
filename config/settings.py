@@ -308,7 +308,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "assign_badges_to_users": {
         "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(minute="*/1"),  # Runs every minute
     },
 }
 
