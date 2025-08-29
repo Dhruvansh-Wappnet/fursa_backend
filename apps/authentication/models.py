@@ -116,6 +116,13 @@ class CustomUser(BaseModel, AbstractUser):
     is_banned = models.BooleanField(default=False)
     banned_time = models.DateTimeField(blank=True, null=True)
     manually_banned = models.BooleanField(default=True)
+    badge = models.ForeignKey(
+        "volunteerprofile.Badge",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users_with_badge",
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]

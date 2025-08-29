@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 import unicodedata
 
-import requests
 from django.conf import settings
 from rest_framework import serializers
 
@@ -117,52 +116,51 @@ def detect_forbidden_words(title_en, title_ar, idea_text_en, idea_text_ar):
     return detected_words
 
 
-def translate_data(data, source_lang=None):
-    if source_lang is None:
-        source_lang = data.get("primary_language", LanguageChoices.ENGLISH)
+def duplicate_content_to_both_languages(data):
+    """
+    Instead of translating, duplicate the same content to both language fields.
+    This ensures frontend can display content regardless of which language field it requests.
+    """
+    duplicated_data = data.copy()
 
+    # Handle Post data (has title and idea_text fields)
     is_post = "idea_text_en" in data or "idea_text_ar" in data
-    if source_lang == LanguageChoices.ENGLISH:
-        source, target = "en", "ar"
-        title_source = data.get("title_en") if is_post else None
-        text_source = data.get("idea_text_en" if is_post else "text_en")
+
+    if is_post:
+        # Handle title fields
+        title_en = data.get("title_en")
+        title_ar = data.get("title_ar")
+
+        if title_en and not title_ar:
+            # User provided English title, duplicate to Arabic field
+            duplicated_data["title_ar"] = title_en
+        elif title_ar and not title_en:
+            # User provided Arabic title, duplicate to English field
+            duplicated_data["title_en"] = title_ar
+
+        # Handle idea_text fields
+        idea_text_en = data.get("idea_text_en")
+        idea_text_ar = data.get("idea_text_ar")
+
+        if idea_text_en and not idea_text_ar:
+            # User provided English idea text, duplicate to Arabic field
+            duplicated_data["idea_text_ar"] = idea_text_en
+        elif idea_text_ar and not idea_text_en:
+            # User provided Arabic idea text, duplicate to English field
+            duplicated_data["idea_text_en"] = idea_text_ar
     else:
-        source, target = "ar", "en"
-        title_source = data.get("title_ar") if is_post else None
-        text_source = data.get("idea_text_ar" if is_post else "text_ar")
+        # Handle Reply data (has text fields)
+        text_en = data.get("text_en")
+        text_ar = data.get("text_ar")
 
-    translated_data = data.copy()
+        if text_en and not text_ar:
+            # User provided English text, duplicate to Arabic field
+            duplicated_data["text_ar"] = text_en
+        elif text_ar and not text_en:
+            # User provided Arabic text, duplicate to English field
+            duplicated_data["text_en"] = text_ar
 
-    def translate_text(text, source, target):
-        if not text:
-            return None
-        try:
-            response = requests.post(
-                f"https://translation.googleapis.com/language/translate/v2?key={settings.GOOGLE_TRANSLATE_API_KEY}",
-                headers={"Content-Type": "application/json"},
-                json={"q": text, "source": source, "target": target, "format": "text"},
-            )
-            response.raise_for_status()
-            return response.json()["data"]["translations"][0]["translatedText"]
-        except Exception as e:  # noqa
-            # Log error and return original text as fallback
-            return text
-
-    if source == LanguageChoices.ENGLISH:
-        if is_post and title_source:
-            translated_data["title_ar"] = translate_text(title_source, source, target)
-        if text_source:
-            translated_data["idea_text_ar" if is_post else "text_ar"] = translate_text(
-                text_source, source, target
-            )
-    else:
-        if is_post and title_source:
-            translated_data["title_en"] = translate_text(title_source, source, target)
-        if text_source:
-            translated_data["idea_text_en" if is_post else "text_en"] = translate_text(
-                text_source, source, target
-            )
-    return translated_data
+    return duplicated_data
 
 
 class PostImageSerializer(serializers.ModelSerializer):
@@ -300,7 +298,7 @@ class ReplySerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         images_data = validated_data.pop("images", [])
-        validated_data = translate_data(validated_data)
+        validated_data = duplicate_content_to_both_languages(validated_data)
         validated_data["user"] = self.context["request"].user
         reply = Reply.objects.create(**validated_data)
         for image in images_data:
@@ -309,13 +307,10 @@ class ReplySerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         images_data = validated_data.pop("images", None)
-        retranslate = (
-            self.context["request"].query_params.get("retranslate", "false").lower() == "true"
-        )
-        if retranslate:
-            validated_data = translate_data(
-                validated_data, source_lang=instance.primary_language
-            )
+
+        # Apply content duplication instead of translation
+        validated_data = duplicate_content_to_both_languages(validated_data)
+
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
@@ -483,7 +478,7 @@ class PostSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         images_data = validated_data.pop("images", [])
-        validated_data = translate_data(validated_data)
+        validated_data = duplicate_content_to_both_languages(validated_data)
         validated_data["user"] = self.context["request"].user
         post = Post.objects.create(**validated_data)
         for image in images_data:
@@ -493,65 +488,8 @@ class PostSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         images_data = validated_data.pop("images", None)
 
-        # Always check for content changes in either language
-        content_updated = False
-        primary_language = instance.primary_language
-
-        # For handling tags properly, we need to check if any content field has changed
-        if (
-            "idea_text_en" in validated_data
-            or "title_en" in validated_data
-            or "idea_text_ar" in validated_data
-            or "title_ar" in validated_data
-        ):
-            content_updated = True
-
-        # We'll always force retranslation when content is updated to ensure tag consistency
-        retranslate = (
-            self.context["request"].query_params.get("retranslate", "false").lower() == "true"
-            or content_updated
-        )
-
-        # If primary language content is updated, translate to other language
-        if content_updated:
-            # First, set up the translation data based on which fields are provided
-            data_to_translate = {}
-
-            # If we have English content, prioritize that for translation to Arabic
-            if "idea_text_en" in validated_data:
-                data_to_translate["idea_text_en"] = validated_data["idea_text_en"]
-                # Force Arabic translation to be updated
-                validated_data["idea_text_ar"] = None
-
-            if "title_en" in validated_data:
-                data_to_translate["title_en"] = validated_data["title_en"]
-                # Force Arabic translation to be updated
-                validated_data["title_ar"] = None
-
-            # If we have Arabic content, prioritize that for translation to English
-            if "idea_text_ar" in validated_data:
-                data_to_translate["idea_text_ar"] = validated_data["idea_text_ar"]
-                # Force English translation to be updated
-                validated_data["idea_text_en"] = None
-
-            if "title_ar" in validated_data:
-                data_to_translate["title_ar"] = validated_data["title_ar"]
-                # Force English translation to be updated
-                validated_data["title_en"] = None
-
-            # Set primary language in data for translation function
-            data_to_translate["primary_language"] = primary_language
-
-            # Translate data
-            translated_data = translate_data(data_to_translate, source_lang=primary_language)
-
-            # Update the validated_data with translations
-            for key, value in translated_data.items():
-                if key != "primary_language" and value is not None:
-                    validated_data[key] = value
-        elif retranslate:
-            # If just retranslate flag is set without content changes
-            validated_data = translate_data(validated_data, source_lang=primary_language)
+        # Apply content duplication instead of translation
+        validated_data = duplicate_content_to_both_languages(validated_data)
 
         # Update instance attributes
         for attr, value in validated_data.items():

@@ -82,7 +82,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
     is_public = serializers.BooleanField(required=False)
     is_verified = serializers.BooleanField(required=False)
 
-    # badge_info = serializers.SerializerMethodField()
+    badge_info = serializers.SerializerMethodField()
     statistics = serializers.SerializerMethodField()
 
     class Meta:
@@ -115,7 +115,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "current_rank",
             # "current_badge",
             "current_year_hours",
-            # "badge_info",
+            "badge_info",
             "statistics",
             "_interests",
             "interest_display",
@@ -217,29 +217,15 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
 
         return instance
 
-    # def get_badge_info(self, obj):
-    #     if not obj.current_badge:
-    #         return None
-
-    #     badge_details = {
-    #         "GOLD": {
-    #             "color": "#FFD700",
-    #             "icon": "gold-medal",
-    #             "description": "Top performer with 100+ volunteer hours",
-    #         },
-    #         "SILVER": {
-    #             "color": "#C0C0C0",
-    #             "icon": "silver-medal",
-    #             "description": "Outstanding volunteer with 50+ hours",
-    #         },
-    #         "BRONZE": {
-    #             "color": "#CD7F32",
-    #             "icon": "bronze-medal",
-    #             "description": "Active volunteer with 20+ hours",
-    #         },
-    #     }
-
-    #     return badge_details.get(obj.current_badge, None)
+    def get_badge_info(self, obj):
+        """
+        Return badge info as a dictionary with id and name.
+        If no badge assigned, return None.
+        """
+        badge = obj.user.badge
+        if badge:
+            return {"id": badge.id, "name": badge.name}
+        return None
 
     def get_statistics(self, obj):
         return {
@@ -308,6 +294,7 @@ class TopVolunteerIndividualSerializer(serializers.Serializer):
     gender_display = serializers.SerializerMethodField()
     is_public = serializers.SerializerMethodField()
     user_type = serializers.SerializerMethodField()
+    badge_info = serializers.DictField(allow_null=True)
 
     def get_user_type(self, obj):
         return "volunteer"
@@ -352,6 +339,7 @@ class TopVolunteerTeamSerializer(serializers.Serializer):
     executed_opportunities = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
     user_type = serializers.SerializerMethodField()
+    badge_info = serializers.DictField(allow_null=True)
 
     def get_user_type(self, obj):
         return "organization"
@@ -371,6 +359,7 @@ class TopCompanyGovernmentSerializer(serializers.Serializer):
     sponsored_count = serializers.IntegerField()
     profile_pic = serializers.SerializerMethodField()
     user_type = serializers.SerializerMethodField()
+    badge_info = serializers.DictField(allow_null=True)
 
     def get_user_type(self, obj):
         return "organization"

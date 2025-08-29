@@ -11,7 +11,7 @@ from .models import BannerImage
 from .models import ChoiceType
 from .models import Config
 from .models import MasterChoice
-
+from apps.volunteerprofile.models import Badge
 
 # Register your models here.
 admin.site.register(ChoiceType)
@@ -106,3 +106,17 @@ class ConfigAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Disallow deletion from admin
         return False
+
+
+class BadgeAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "min_hours", "max_hours", "description_short")
+    search_fields = ("name", "description")
+    ordering = ("-min_hours",)
+
+    def description_short(self, obj):
+        return obj.description[:50] + ("..." if len(obj.description) > 50 else "")
+
+    description_short.short_description = "Description"
+
+
+admin.site.register(Badge, BadgeAdmin)
