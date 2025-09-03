@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from datetime import date
 from datetime import datetime
 from datetime import timedelta
@@ -2657,7 +2658,21 @@ class ListAllOpportunities(APIView):
 
         # Combine and sort data
         combined_data = serialized_volunteer + serialized_learn_serve + serialized_events
-        combined_data.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+
+        order = {"in_progress": 1, "upcoming": 2, "completed": 3}
+
+        def _normalize_status(s):
+            if not s:
+                return ""
+            s = s.strip().lower()
+            s = s.replace("-", "_").replace(" ", "_")
+            if s == "inprogress":
+                s = "in_progress"
+            return s
+
+        combined_data.sort(
+            key=lambda x: order.get(_normalize_status(x.get("opportunity_status")), 99)
+        )
 
         # Apply pagination if requested
         page_param = request.query_params.get("page")
@@ -3359,6 +3374,24 @@ class FeedbackLikeView(APIView):
         )
 
 
+def validate_uuid_or_none(raw_value):
+    """
+    Validates a scanned QR value.
+    - Returns the cleaned UUID string if valid
+    - Returns None if invalid
+    """
+    if not raw_value:
+        return None
+
+    # Make sure it's a string and strip spaces or quotes
+    value = str(raw_value).strip().strip('"').strip("'")
+
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
 class VolunteerAttendanceView(APIView):
     """
     API View to handle volunteer QR code scanning for attendance tracking.
@@ -3371,17 +3404,16 @@ class VolunteerAttendanceView(APIView):
         opportunity_id = request.data.get("opportunity_id")
         event_id = request.data.get("event_id")
         volunteer_uuid = request.data.get("volunteer_uuid")
-        print(f"Received data: {request.data}")
-        volunteer_ids = request.data.get("volunteer_ids")  # expecting list of UUID strings
-        print("volunteer_uuid", volunteer_uuid)
-        print("volunteer_ids", volunteer_ids)
+        volunteer_ids = request.data.get("volunteer_ids")
 
+        # BASIC VALIDATION
         if not opportunity_id and not event_id:
             return CustomResponse(
                 message_en="Either 'opportunity_id' or 'event_id' must be provided.",
                 message_ar="يجب توفير إما 'opportunity_id' أو 'event_id'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
+
         if opportunity_id and event_id:
             return CustomResponse(
                 message_en="Only one of 'opportunity_id' or 'event_id' must be provided.",
@@ -3403,7 +3435,8 @@ class VolunteerAttendanceView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        has_permission = False
+        uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
+        is_single_scan = len(uuids) == 1
 
         # OPPORTUNITY FLOW
         if opportunity_id:
@@ -3418,98 +3451,109 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            if (
+            if not (
                 opportunity.created_by == request.user
                 or ScanPermission.objects.filter(
                     user=request.user, opportunity=opportunity, is_allowed=True
                 ).exists()
             ):
-                has_permission = True
-            if not has_permission:
                 return CustomResponse(
                     message_en="You don't have permission to manage attendance for this opportunity.",
                     message_ar="ليس لديك إذن لإدارة الحضور لهذه الفرصة.",
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
-            uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
             responses = []
+            for raw_uuid in uuids:
+                valid_uuid = validate_uuid_or_none(raw_uuid)
+                if not valid_uuid:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Scanned QR code is not valid.",
+                            message_ar="رمز QR الممسوح غير صالح.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    responses.append({"uuid": raw_uuid, "status": "invalid"})
+                    continue
 
-            for v_uuid in uuids:
-                try:
-                    volunteer = VolunteerProfile.objects.get(uuid=v_uuid)
-                    registration = VolunteerOpportunityRegistration.objects.get(
-                        opportunity=opportunity, user=volunteer.user
+                volunteer = VolunteerProfile.objects.filter(uuid=valid_uuid).first()
+                if not volunteer:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Volunteer does not exist in the platform.",
+                            message_ar="المتطوع غير موجود في المنصة.",
+                            status_code=status.HTTP_404_NOT_FOUND,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "not_found"})
+                    continue
+
+                registration = VolunteerOpportunityRegistration.objects.filter(
+                    opportunity=opportunity, user=volunteer.user
+                ).first()
+                if not registration:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Volunteer is not registered for this opportunity.",
+                            message_ar="المتطوع غير مسجل لهذه الفرصة.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "not_registered"})
+                    continue
+
+                if VolunteerOpportunityAttendance.objects.filter(
+                    registration=registration, attended_date=date.today(), is_attended=True
+                ).exists():
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Attendance already recorded for today.",
+                            message_ar="تم تسجيل الحضور بالفعل لهذا اليوم.",
+                            status_code=status.HTTP_409_CONFLICT,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "already_attended"})
+                    continue
+
+                with transaction.atomic():
+                    attendance = VolunteerOpportunityAttendance.objects.create(
+                        registration=registration
+                    )
+                    hours_to_add = attendance.total_hours or 0
+                    volunteer.total_volunteer_hours += hours_to_add
+                    volunteer.save(update_fields=["total_volunteer_hours"])
+
+                    stat, created = VolunteerStatistics.objects.get_or_create(
+                        user=volunteer.user,
+                        year=attendance.attended_date.year,
+                        defaults={
+                            "volunteer_hours": hours_to_add,
+                            "opportunities_participated": 0,
+                            "opportunities_organized": 0,
+                            "certificates_earned": 0,
+                        },
+                    )
+                    if not created:
+                        stat.volunteer_hours += hours_to_add
+                        stat.save(update_fields=["volunteer_hours"])
+
+                if is_single_scan:
+                    return CustomResponse(
+                        message_en="Attendance recorded successfully.",
+                        message_ar="تم تسجيل الحضور بنجاح.",
+                        status_code=status.HTTP_200_OK,
                     )
 
-                    if VolunteerOpportunityAttendance.objects.filter(
-                        registration=registration, attended_date=date.today(), is_attended=True
-                    ).exists():
-                        responses.append(
-                            {
-                                "uuid": v_uuid,
-                                "status": "already_attended",
-                                "message": "Attendance already recorded for today.",
-                            }
-                        )
-                        continue
+                responses.append({"uuid": valid_uuid, "status": "success"})
 
-                    with transaction.atomic():
-                        attendance = VolunteerOpportunityAttendance.objects.create(
-                            registration=registration
-                        )
-                        hours_to_add = attendance.total_hours or 0
-                        volunteer.total_volunteer_hours += hours_to_add
-                        volunteer.save(update_fields=["total_volunteer_hours"])
-
-                        stat, created = VolunteerStatistics.objects.get_or_create(
-                            user=volunteer.user,
-                            year=attendance.attended_date.year,
-                            defaults={
-                                "volunteer_hours": hours_to_add,
-                                "opportunities_participated": 0,
-                                "opportunities_organized": 0,
-                                "certificates_earned": 0,
-                            },
-                        )
-                        if not created:
-                            stat.volunteer_hours += hours_to_add
-                            stat.save(update_fields=["volunteer_hours"])
-
-                        volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
-                        responses.append(
-                            {
-                                "uuid": v_uuid,
-                                "status": "success",
-                                "volunteer_name": volunteer_name,
-                                "attended_date": attendance.attended_date,
-                                "total_hours": attendance.total_hours,
-                                "is_attended": attendance.is_attended,
-                            }
-                        )
-
-                except VolunteerProfile.DoesNotExist:
-                    responses.append(
-                        {
-                            "uuid": v_uuid,
-                            "status": "error",
-                            "message": "Volunteer does not exist.",
-                        }
-                    )
-                except VolunteerOpportunityRegistration.DoesNotExist:
-                    responses.append(
-                        {
-                            "uuid": v_uuid,
-                            "status": "error",
-                            "message": "No registration found.",
-                        }
-                    )
-
+            # Bulk return
+            if any(r["status"] == "success" for r in responses):
+                return CustomResponse(
+                    message_en="Attendance recorded successfully for one or more volunteers.",
+                    message_ar="تم تسجيل الحضور بنجاح لمتطوع واحد أو أكثر.",
+                    status_code=status.HTTP_200_OK,
+                )
             return CustomResponse(
-                message_en="Bulk attendance processing completed.",
-                message_ar="تم الانتهاء من معالجة الحضور الجماعي.",
-                data=responses,
-                status_code=status.HTTP_200_OK,
+                message_en="No attendance recorded. Please check scanned codes.",
+                message_ar="لم يتم تسجيل أي حضور. يرجى التحقق من الرموز الممسوحة.",
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
         # EVENT FLOW
@@ -3523,98 +3567,109 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            if (
+            if not (
                 event.created_by.user == request.user
                 or ScanPermission.objects.filter(
                     user=request.user, event=event, is_allowed=True
                 ).exists()
             ):
-                has_permission = True
-            if not has_permission:
                 return CustomResponse(
                     message_en="You don't have permission to manage attendance for this event.",
                     message_ar="ليس لديك إذن لإدارة الحضور لهذا الحدث.",
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
-            uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
             responses = []
+            for raw_uuid in uuids:
+                valid_uuid = validate_uuid_or_none(raw_uuid)
+                if not valid_uuid:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Scanned QR code is not valid.",
+                            message_ar="رمز QR الممسوح غير صالح.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    responses.append({"uuid": raw_uuid, "status": "invalid"})
+                    continue
 
-            for v_uuid in uuids:
-                try:
-                    volunteer = VolunteerProfile.objects.get(uuid=v_uuid)
-                    registration = EventRegistration.objects.get(
-                        event=event, user=volunteer.user
+                volunteer = VolunteerProfile.objects.filter(uuid=valid_uuid).first()
+                if not volunteer:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Volunteer does not exist in the platform.",
+                            message_ar="المتطوع غير موجود في المنصة.",
+                            status_code=status.HTTP_404_NOT_FOUND,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "not_found"})
+                    continue
+
+                registration = EventRegistration.objects.filter(
+                    event=event, user=volunteer.user
+                ).first()
+                if not registration:
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Volunteer is not registered for this event.",
+                            message_ar="المتطوع غير مسجل لهذا الحدث.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "not_registered"})
+                    continue
+
+                if EventOpportunityAttendance.objects.filter(
+                    registration=registration, attended_date=date.today(), is_attended=True
+                ).exists():
+                    if is_single_scan:
+                        return CustomResponse(
+                            message_en="Attendance already recorded for today.",
+                            message_ar="تم تسجيل الحضور بالفعل لهذا اليوم.",
+                            status_code=status.HTTP_200_OK,
+                        )
+                    responses.append({"uuid": valid_uuid, "status": "already_attended"})
+                    continue
+
+                with transaction.atomic():
+                    attendance = EventOpportunityAttendance.objects.create(
+                        registration=registration
+                    )
+                    hours_to_add = attendance.total_hours or 0
+                    volunteer.total_volunteer_hours += hours_to_add
+                    volunteer.save(update_fields=["total_volunteer_hours"])
+
+                    stat, created = VolunteerStatistics.objects.get_or_create(
+                        user=volunteer.user,
+                        year=attendance.attended_date.year,
+                        defaults={
+                            "volunteer_hours": hours_to_add,
+                            "opportunities_participated": 0,
+                            "opportunities_organized": 0,
+                            "certificates_earned": 0,
+                        },
+                    )
+                    if not created:
+                        stat.volunteer_hours += hours_to_add
+                        stat.save(update_fields=["volunteer_hours"])
+
+                if is_single_scan:
+                    return CustomResponse(
+                        message_en="Attendance recorded successfully.",
+                        message_ar="تم تسجيل الحضور بنجاح.",
+                        status_code=status.HTTP_200_OK,
                     )
 
-                    if EventOpportunityAttendance.objects.filter(
-                        registration=registration, attended_date=date.today(), is_attended=True
-                    ).exists():
-                        responses.append(
-                            {
-                                "uuid": v_uuid,
-                                "status": "already_attended",
-                                "message": "Attendance already recorded for today.",
-                            }
-                        )
-                        continue
+                responses.append({"uuid": valid_uuid, "status": "success"})
 
-                    with transaction.atomic():
-                        attendance = EventOpportunityAttendance.objects.create(
-                            registration=registration
-                        )
-                        hours_to_add = attendance.total_hours or 0
-                        volunteer.total_volunteer_hours += hours_to_add
-                        volunteer.save(update_fields=["total_volunteer_hours"])
-
-                        stat, created = VolunteerStatistics.objects.get_or_create(
-                            user=volunteer.user,
-                            year=attendance.attended_date.year,
-                            defaults={
-                                "volunteer_hours": hours_to_add,
-                                "opportunities_participated": 0,
-                                "opportunities_organized": 0,
-                                "certificates_earned": 0,
-                            },
-                        )
-                        if not created:
-                            stat.volunteer_hours += hours_to_add
-                            stat.save(update_fields=["volunteer_hours"])
-
-                        volunteer_name = volunteer.user.get_full_name() or volunteer.user.email
-                        responses.append(
-                            {
-                                "uuid": v_uuid,
-                                "status": "success",
-                                "volunteer_name": volunteer_name,
-                                "attended_date": attendance.attended_date,
-                                "total_hours": attendance.total_hours,
-                                "is_attended": attendance.is_attended,
-                            }
-                        )
-
-                except VolunteerProfile.DoesNotExist:
-                    responses.append(
-                        {
-                            "uuid": v_uuid,
-                            "status": "error",
-                            "message": "Volunteer does not exist.",
-                        }
-                    )
-                except EventRegistration.DoesNotExist:
-                    responses.append(
-                        {
-                            "uuid": v_uuid,
-                            "status": "error",
-                            "message": "No registration found.",
-                        }
-                    )
-
+            # Bulk return
+            if any(r["status"] == "success" for r in responses):
+                return CustomResponse(
+                    message_en="Attendance recorded successfully for one or more volunteers.",
+                    message_ar="تم تسجيل الحضور بنجاح لمتطوع واحد أو أكثر.",
+                    status_code=status.HTTP_200_OK,
+                )
             return CustomResponse(
-                message_en="Bulk attendance processing completed.",
-                message_ar="تم الانتهاء من معالجة الحضور الجماعي.",
-                data=responses,
-                status_code=status.HTTP_200_OK,
+                message_en="No attendance recorded. Please check scanned codes.",
+                message_ar="لم يتم تسجيل أي حضور. يرجى التحقق من الرموز الممسوحة.",
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
 
 
