@@ -334,14 +334,20 @@ def generate_certificates_for_completed_learnserve_opportunities():
     )
 
     for opportunity in completed_opportunities:
-        # Check if the _learning_type value_en (converted to lowercase) is 'internship' or 'courses'
-        if (
-            opportunity._certificate_type
-            and opportunity._certificate_type.value_en.lower() == "forsa certificate"
-        ) and (
-            opportunity._learning_type
-            and opportunity._learning_type.value_en.lower() in ["internship", "courses"]
-        ):
+        certificate_type = (
+            opportunity._certificate_type.value_en.lower()
+            if opportunity._certificate_type
+            else None
+        )
+        learning_type = (
+            opportunity._learning_type.value_en.lower() if opportunity._learning_type else None
+        )
+
+        # Case 1: Forsa Certificates (keep logic same)
+        if certificate_type == "forsa certificate" and learning_type in [
+            "internship",
+            "courses",
+        ]:
             registrations = LearnServeOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_attended=True, is_certified=False
             )
@@ -365,7 +371,6 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         ),
                     }
 
-                    # Render HTML for certificate
                     html_string = render_to_string("Certificate/certificate.html", context)
                     with tempfile.NamedTemporaryFile(
                         suffix=".html", delete=False, mode="w", encoding="utf-8"
@@ -373,14 +378,11 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         temp_html.write(html_string)
                         temp_html_path = temp_html.name
 
-                    # Setup Selenium driver with better options for cropping
                     chrome_options = Options()
                     chrome_options.add_argument("--headless")
                     chrome_options.add_argument("--disable-gpu")
                     chrome_options.add_argument("--window-size=1200,990")
-                    chrome_options.add_argument(
-                        "--force-device-scale-factor=2"
-                    )  # Higher scale for better quality
+                    chrome_options.add_argument("--force-device-scale-factor=2")
                     chrome_options.add_argument("--no-sandbox")
                     chrome_options.add_argument("--disable-dev-shm-usage")
                     chrome_options.add_argument("--disable-web-security")
@@ -389,17 +391,13 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     service = Service("/usr/bin/chromedriver")
                     driver = webdriver.Chrome(service=service, options=chrome_options)
 
-                    # Load URL
                     url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
                     driver.get(url)
                     WebDriverWait(driver, 10).until(
                         lambda d: d.execute_script("return document.readyState") == "complete"
                     )
-
-                    # Wait for any fonts or images to load
                     time.sleep(2)
 
-                    # Optimize page styling and remove margins/padding
                     driver.execute_script(
                         """
                         document.body.style.margin = '0';
@@ -407,8 +405,6 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         document.body.style.overflow = 'hidden';
                         document.documentElement.style.margin = '0';
                         document.documentElement.style.padding = '0';
-
-                        // Find the certificate container and ensure it has no extra spacing
                         var certificates = document.querySelectorAll('.certificate, [class*="certificate"], [id*="certificate"]');
                         certificates.forEach(function(cert) {
                             cert.style.margin = '0';
@@ -417,68 +413,43 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     """
                     )
 
-                    # Get the certificate element dimensions for precise cropping
                     certificate_element = driver.find_element(By.TAG_NAME, "body")
-                    location = certificate_element.location  # noqa
-                    size = certificate_element.size  # noqa
-
-                    # Take screenshot of the specific element instead of full page
                     png_data = certificate_element.screenshot_as_png
                     driver.quit()
                     os.remove(temp_html_path)
 
-                    # --- REMOVE TOP AND BOTTOM WHITE SPACE ONLY ---
                     image = Image.open(BytesIO(png_data)).convert("RGBA")
-
-                    # Convert to numpy array for better processing
-
                     img_array = np.array(image)
-
-                    # Create mask for non-white pixels (aggressive threshold)
                     mask = ~(
                         (img_array[:, :, 0] >= 200)
                         & (img_array[:, :, 1] >= 200)
                         & (img_array[:, :, 2] >= 200)
                     )
-
-                    # Find content boundaries - focus on top and bottom only
                     height, width = mask.shape
+                    top_boundary, bottom_boundary = 0, height - 1
 
-                    # Find first row with content (top boundary)
-                    top_boundary = 0
                     for y in range(height):
-                        if np.any(mask[y, :]):  # If any pixel in this row is not white
+                        if np.any(mask[y, :]):
                             top_boundary = y
                             break
-
-                    # Find last row with content (bottom boundary)
-                    bottom_boundary = height - 1
                     for y in range(height - 1, -1, -1):
-                        if np.any(mask[y, :]):  # If any pixel in this row is not white
+                        if np.any(mask[y, :]):
                             bottom_boundary = y
                             break
 
-                    # Keep original left and right boundaries (no horizontal cropping)
-                    left_boundary = 0
-                    right_boundary = width
-
-                    # Crop only top and bottom, keep left and right as original
                     if top_boundary < bottom_boundary:
                         cropped_image = image.crop(
-                            (left_boundary, top_boundary, right_boundary, bottom_boundary + 1)
+                            (0, top_boundary, width, bottom_boundary + 1)
                         )
                     else:
-                        # Fallback if detection fails
                         cropped_image = image
 
-                    # Convert to RGB and save
                     buffer = BytesIO()
                     cropped_image.convert("RGB").save(
                         buffer, format="PNG", optimize=True, quality=95
                     )
                     image_data = buffer.getvalue()
 
-                    # --- Save image to storage
                     filename = f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
                     relative_path = os.path.join(
                         "learn_serve_certificates", str(opportunity.id), filename
@@ -489,7 +460,6 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     image_file = ContentFile(image_data)
                     default_storage.save(full_path, image_file)
 
-                    # --- Save file path in model
                     if hasattr(registration._meta.get_field("certificate_image"), "upload_to"):
                         registration.certificate_image.name = full_path
                     else:
@@ -497,6 +467,12 @@ def generate_certificates_for_completed_learnserve_opportunities():
 
                     registration.is_certified = True
                     registration.save()
+
+                    # Update volunteer statistics
+                    volunteer_profile = getattr(registration.user, "volunteer_profile", None)
+                    if volunteer_profile:
+                        volunteer_profile.total_certificates += 1
+                        volunteer_profile.save(update_fields=["total_certificates"])
 
                     logger.info(
                         f"Certificate generated for {registration.user.id} at {relative_path}"
@@ -506,8 +482,33 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     logger.error(
                         f"Error generating certificate for user {registration.user.id}: {e}"
                     )
-                    # Make sure to cleanup driver if there's an error
                     try:
                         driver.quit()
-                    except:  # noqa
+                    except:
                         pass
+
+        # Case 2: Organization Certificates
+        elif certificate_type == "organization certificate":
+            registrations = LearnServeOpportunityRegistration.objects.filter(
+                opportunity=opportunity, is_attended=True, is_certified=False
+            )
+
+            for registration in registrations:
+                try:
+                    registration.is_certified = True
+                    registration.save()
+
+                    # Update volunteer statistics
+                    volunteer_profile = getattr(registration.user, "volunteer_profile", None)
+                    if volunteer_profile:
+                        volunteer_profile.total_certificates += 1
+                        volunteer_profile.save(update_fields=["total_certificates"])
+
+                    logger.info(
+                        f"Organization certificate credited to user {registration.user.id}"
+                    )
+
+                except Exception as e:
+                    logger.error(
+                        f"Error updating organization certificate for user {registration.user.id}: {e}"  # noqa
+                    )
