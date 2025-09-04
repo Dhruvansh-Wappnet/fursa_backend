@@ -264,7 +264,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "update-opportunity-status": {
         "task": "apps.opportunity.tasks.update_opportunity_status",
-        "schedule": crontab(),  # Runs at midnight every day
+        "schedule": crontab(minute="*/2"),  # Runs at midnight every day
     },
     "send-three-day-reminder": {
         "task": "apps.opportunity.tasks.send_three_day_reminder",

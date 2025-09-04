@@ -4,7 +4,12 @@ from datetime import datetime
 from datetime import timezone
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import models
+from django.db.models import Max
 from django.db.models import Q  # Add this import
+from django.db.models import Value
+from django.db.models.functions import Coalesce
+from django.db.models.functions import Greatest
 from django.forms import ValidationError
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -211,6 +216,96 @@ class AllProfilesListView(generics.ListAPIView):
                 if volunteer_team_type
                 else OrganizationProfile.objects.none()
             )
+
+            # For Volunteers - all activities they participate in OR create
+            volunteer_qs = volunteer_qs.annotate(
+                # Volunteer Opportunity activities (as participant)
+                latest_opportunity_created=Max("user__volunteer_opportunities__updated_at"),
+                latest_opportunity_registration=Max(
+                    "user__volunteer_opportunity_registrations__updated_at"
+                ),
+                latest_opportunity_feedback=Max("user__opportunity_feedbacks__updated_at"),
+                # Event activities (as participant)
+                # latest_event_created=Max("user__organizer_profile__events__updated_at"),
+                # latest_event_registration=Max("user__event_registrations__updated_at"),
+                # latest_event_feedback=Max("user__event_feedbacks__updated_at"),
+                # Learn & Serve Opportunity activities (as participant)
+                latest_learn_serve_created=Max("user__learn_serve_opportunities__updated_at"),
+                latest_learn_serve_registration=Max(
+                    "user__learn_serve_opportunity_registrations__updated_at"
+                ),
+                # Combine all activities with null handling
+                latest_activity=Greatest(
+                    Coalesce(
+                        "latest_opportunity_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_opportunity_registration",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_opportunity_feedback",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    # Coalesce("latest_event_created", Value(datetime.min.replace(tzinfo=timezone.utc))),
+                    # Coalesce("latest_event_registration", Value(datetime.min.replace(tzinfo=timezone.utc))),
+                    # Coalesce("latest_event_feedback", Value(datetime.min.replace(tzinfo=timezone.utc))),
+                    Coalesce(
+                        "latest_learn_serve_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_learn_serve_registration",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    output_field=models.DateTimeField(),
+                ),
+            ).order_by("-latest_activity")
+
+            # Organizations: opportunities + events they CREATED
+            org_qs = org_qs.annotate(
+                latest_opportunity_created=Max("user__volunteer_opportunities__updated_at"),
+                latest_learn_serve_created=Max("user__learn_serve_opportunities__updated_at"),
+                latest_event_created=Max("user__organizer_profile__events__updated_at"),
+                latest_activity=Greatest(
+                    Coalesce(
+                        "latest_opportunity_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_learn_serve_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_event_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    output_field=models.DateTimeField(),
+                ),
+            ).order_by("-latest_activity")
+
+            # Volunteer Teams: opportunities + events they CREATED
+            volunteer_team_qs = volunteer_team_qs.annotate(
+                latest_opportunity_created=Max("user__volunteer_opportunities__updated_at"),
+                latest_learn_serve_created=Max("user__learn_serve_opportunities__updated_at"),
+                latest_event_created=Max("user__organizer_profile__events__updated_at"),
+                latest_activity=Greatest(
+                    Coalesce(
+                        "latest_opportunity_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_learn_serve_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    Coalesce(
+                        "latest_event_created",
+                        Value(datetime.min.replace(tzinfo=timezone.utc)),
+                    ),
+                    output_field=models.DateTimeField(),
+                ),
+            ).order_by("-latest_activity")
 
             if search_term:
                 parts = search_term.split()

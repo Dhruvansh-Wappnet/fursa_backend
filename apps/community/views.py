@@ -161,7 +161,7 @@ class PostViewSet(viewsets.ModelViewSet):
     queryset = Post.objects.filter(is_deleted=False)
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
+        if self.action in ["list", "retrieve", "by_tag"]:
             return [AllowAny()]
         return [IsAuthenticated()]
 

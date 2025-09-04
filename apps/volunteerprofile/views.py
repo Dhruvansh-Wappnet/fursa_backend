@@ -788,9 +788,11 @@ class UserCertificateView(APIView):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        certificates_qs = LearnServeOpportunityRegistration.objects.filter(
-            user=user, is_certified=True
-        ).select_related("opportunity")
+        certificates_qs = (
+            LearnServeOpportunityRegistration.objects.filter(user=user, is_certified=True)
+            .filter(Q(certificate_image__isnull=False) & ~Q(certificate_image=""))
+            .select_related("opportunity")
+        )
 
         certificates = [
             {
