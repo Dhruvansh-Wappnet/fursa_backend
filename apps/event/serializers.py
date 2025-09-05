@@ -1415,12 +1415,25 @@ class EventRegistrationSerializer(serializers.ModelSerializer):
                         volunteer._gender.value_en.lower() if volunteer._gender else None
                     )
 
-                    if volunteer_gender != event.gender.value_en.lower():
+                    if not volunteer_gender:
                         raise serializers.ValidationError(
                             {
                                 "gender": {
-                                    "en": "This event is only available for a specific gender, and your gender does not match the requirement.",
-                                    "ar": "هذا الحدث متاح فقط لجنس معين، وجنسك لا يتطابق مع المتطلب.",
+                                    "en": "Your gender is not set in your profile. Please update your profile.",
+                                    "ar": "لم يتم تحديد جنسك في ملفك الشخصي. يرجى تحديث ملفك الشخصي.",
+                                }
+                            }
+                        )
+
+                    event_gender = event.gender.value_en.lower()
+
+                    # Match logic: allow "both" or exact match
+                    if event_gender != "both" and volunteer_gender != event_gender:
+                        raise serializers.ValidationError(
+                            {
+                                "gender": {
+                                    "en": "Your gender does not match the required gender for this event.",
+                                    "ar": "جنسك لا يتطابق مع الجنس المطلوب لهذا الحدث.",
                                 }
                             }
                         )
