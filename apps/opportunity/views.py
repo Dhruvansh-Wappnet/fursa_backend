@@ -193,10 +193,11 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(to_age__lte=int(max_age))
 
         # Nationality filter
-        if nationality == NationalityChoices.KUWAITIS:
-            queryset = queryset.filter(is_kuwaitis=True)
-        else:
-            queryset = queryset.filter(is_kuwaitis=False)
+        if nationality:
+            if nationality == NationalityChoices.KUWAITIS:
+                queryset = queryset.filter(is_kuwaitis=True)
+            else:
+                queryset = queryset.filter(is_kuwaitis=False)
 
         # Match my interests filter - Apply when user is authenticated
         if match_my_interests and match_my_interests.lower() in ["true"]:
@@ -663,10 +664,11 @@ class ListOpportunities(APIView):
 
         # Nationality filter (corrected field name)
         nationality = request.query_params.get("opportunity_nationality")
-        if nationality == "kuwaitis":
-            opportunities = opportunities.filter(is_kuwaitis=True)
-        else:
-            opportunities = opportunities.filter(is_kuwaitis=False)
+        if nationality:
+            if nationality == "kuwaitis":
+                opportunities = opportunities.filter(is_kuwaitis=True)
+            elif nationality == "non-kuwaitis":
+                opportunities = opportunities.filter(is_kuwaitis=False)
 
         # Relief filter
         is_relief = request.query_params.get("is_relief")
