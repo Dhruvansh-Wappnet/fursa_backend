@@ -42,6 +42,9 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         html = render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
         return HttpResponse(html)
 
+    def has_add_permission(self, request):
+        return False
+
     class Media:
         js = ("admin/js/email_template_preview.js",)
 
