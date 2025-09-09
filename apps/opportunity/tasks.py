@@ -60,6 +60,14 @@ def update_opportunity_status():
 
         if opp.opportunity_status != new_status:
             opp.opportunity_status = new_status
+
+            # Change private volunteer opportunities to public when completed
+            if new_status == OpportunityStatusChoices.COMPLETED and not opp.is_public:
+                opp.is_public = True
+                logger.info(
+                    f"Volunteer opportunity {opp.id} ({opp.title_en}) changed from private to public upon completion."
+                )
+
             opp.save()
 
     # Update LearnServe Opportunities
@@ -346,7 +354,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
         # Case 1: Forsa Certificates (keep logic same)
         if certificate_type == "forsa certificate" and learning_type in [
             "internship",
-            "courses",
+            "course",
         ]:
             registrations = LearnServeOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_attended=True, is_certified=False
@@ -501,7 +509,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     # Update volunteer statistics
                     volunteer_profile = getattr(registration.user, "volunteer_profile", None)
                     if volunteer_profile:
-                        volunteer_profile.total_certificates += 1
+                        volunteer_profile.total_certificates += 0
                         volunteer_profile.save(update_fields=["total_certificates"])
 
                     logger.info(

@@ -205,6 +205,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
     gender_display = serializers.SerializerMethodField()
     is_public = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField(read_only=True)
+    nickname = serializers.SerializerMethodField()
 
     class Meta:
         model = User  # Assuming CustomUser, not User
@@ -228,8 +229,16 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "gender_display",
             "is_public",
             "user_contact_number",
+            "nickname",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
+
+    def get_nickname(self, obj):
+        if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.nickname
+        elif obj.user_type == UserType.ORGANIZATIONS:
+            return obj.get_full_name()
+        return None
 
     def get_user_contact_number(self, obj):
         if not obj.country_code:

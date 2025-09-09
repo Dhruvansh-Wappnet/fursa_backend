@@ -41,6 +41,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import DeletionStatusChoices
+from .constants import INTEREST_MAPPING
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
@@ -113,7 +114,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         opportunity_type = self.request.query_params.get("type")
         learning_type = self.request.query_params.get("learning_type")  # noqa
         tags = self.request.query_params.getlist("tags")
-        match_my_interests = self.request.query_params.get("match_my_interests")
+        match_my_interests = self.request.query_params.get("match_my_interest")
         search = self.request.query_params.get("search")
         location = self.request.query_params.get("location")
         gender = self.request.query_params.get("gender")
@@ -199,7 +200,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             else:
                 queryset = queryset.filter(is_kuwaitis=False)
 
-        # Match my interests filter - Apply when user is authenticated
+        # Match my interests filter - Apply when user is authenticated with proper mapping for Learn & Share
         if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
@@ -207,23 +208,37 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     if user_interests:
                         # Create a Q object to hold all the filter conditions
                         interest_query = Q()
-                        for interest in user_interests:
-                            # Add conditions to match either English or Arabic name
-                            interest_query |= Q(
-                                _interests__value_en__icontains=interest.value_en
-                            )
-                            interest_query |= Q(
-                                _interests__value_ar__icontains=interest.value_ar
-                            )
 
-                        # Filter the queryset
-                        queryset = queryset.filter(interest_query).distinct()
+                        # Get mapped interests for Learn & Share opportunities
+                        mapped_learn_share_interests = []
+                        for user_interest in user_interests:
+                            interest_name = user_interest.value_en
+                            if interest_name in INTEREST_MAPPING:
+                                learn_share_interests = INTEREST_MAPPING[interest_name].get(
+                                    "Learn & Share", []
+                                )
+                                mapped_learn_share_interests.extend(learn_share_interests)
+
+                        # Remove duplicates
+                        mapped_learn_share_interests = list(set(mapped_learn_share_interests))
+
+                        # Create filter query for mapped interests
+                        for mapped_interest in mapped_learn_share_interests:
+                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+
+                        # Filter the queryset if we have mapped interests
+                        if mapped_learn_share_interests:
+                            queryset = queryset.filter(interest_query).distinct()
+                        else:
+                            # If no interests are mapped for Learn & Share type, return empty queryset
+                            queryset = queryset.none()
                     else:
                         # If the user has no interests, return an empty queryset
                         queryset = queryset.none()
                 except Exception as e:  # noqa
                     import traceback
 
+                    print(f"Error in LearnServe interest filtering: {str(e)}")
                     traceback.print_exc()
 
         if opportunity_status:
@@ -688,8 +703,8 @@ class ListOpportunities(APIView):
             special_needs_bool = special_needs.lower() in ["true", "false"]
             opportunities = opportunities.filter(is_supports_disabled=special_needs_bool)
 
-        # Match my interests filter - Fixed with correct field names
-        match_my_interests = request.query_params.get("match_my_interests")
+        # Match my interests filter - Fixed with proper mapping for Volunteer opportunities
+        match_my_interests = request.query_params.get("match_my_interest")
 
         # First check if the parameter exists and is true
         if match_my_interests and match_my_interests.lower() in ["true"]:
@@ -699,23 +714,37 @@ class ListOpportunities(APIView):
                     if user_interests:
                         # Create a Q object to hold all the filter conditions
                         interest_query = Q()
-                        for interest in user_interests:
-                            # Add conditions to match either English or Arabic name
-                            interest_query |= Q(
-                                _interests__value_en__icontains=interest.value_en
-                            )
-                            interest_query |= Q(
-                                _interests__value_ar__icontains=interest.value_ar
-                            )
 
-                        # Filter the queryset
-                        opportunities = opportunities.filter(interest_query).distinct()
+                        # Get mapped interests for Volunteer opportunities
+                        mapped_volunteer_interests = []
+                        for user_interest in user_interests:
+                            interest_name = user_interest.value_en
+                            if interest_name in INTEREST_MAPPING:
+                                volunteer_interests = INTEREST_MAPPING[interest_name].get(
+                                    "Volunteer", []
+                                )
+                                mapped_volunteer_interests.extend(volunteer_interests)
+
+                        # Remove duplicates
+                        mapped_volunteer_interests = list(set(mapped_volunteer_interests))
+
+                        # Create filter query for mapped interests
+                        for mapped_interest in mapped_volunteer_interests:
+                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+
+                        # Filter the queryset if we have mapped interests
+                        if mapped_volunteer_interests:
+                            opportunities = opportunities.filter(interest_query).distinct()
+                        else:
+                            # If no interests are mapped for Volunteer type, return empty queryset
+                            opportunities = opportunities.none()
                     else:
                         # If the user has no interests, return an empty queryset
                         opportunities = opportunities.none()
                 except Exception as e:  # noqa
                     import traceback
 
+                    print(f"Error in interest filtering: {str(e)}")
                     traceback.print_exc()
 
         # Status filter (existing but moved here for better organization)
