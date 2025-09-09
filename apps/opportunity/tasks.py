@@ -60,6 +60,14 @@ def update_opportunity_status():
 
         if opp.opportunity_status != new_status:
             opp.opportunity_status = new_status
+
+            # Change private volunteer opportunities to public when completed
+            if new_status == OpportunityStatusChoices.COMPLETED and not opp.is_public:
+                opp.is_public = True
+                logger.info(
+                    f"Volunteer opportunity {opp.id} ({opp.title_en}) changed from private to public upon completion."
+                )
+
             opp.save()
 
     # Update LearnServe Opportunities
@@ -145,9 +153,9 @@ def send_three_day_reminder():
                 f"Sending 3-day reminder for Learn & Serve opportunity {opp.id} to user {reg.user.id}"
             )
             Notification.objects.create(
-                title_en=f"Upcoming Learn & Serve: {opp.title_en}",
+                title_en=f"Upcoming Learn & Share: {opp.title_en}",
                 title_ar=f"فرصة تعلم وخدمة قادمة: {opp.title_ar}",
-                message_en=f"Reminder: Your Learn & Serve opportunity '{opp.title_en}' starts in 3 days.",
+                message_en=f"Reminder: Your Learn & Share opportunity '{opp.title_en}' starts in 3 days.",
                 message_ar=f"تذكير: فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
             )
             send_dynamic_email(
@@ -214,9 +222,9 @@ def send_day_of_notification():
     ):
         for reg in LearnServeOpportunityRegistration.objects.filter(opportunity=opp):
             notification = Notification.objects.create(
-                title_en=f"Today: Learn & Serve Opportunity - {opp.title_en}",
+                title_en=f"Today: Learn & Share Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
-                message_en=f"Your Learn & Serve opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
+                message_en=f"Your Learn & Share opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
                 message_ar=f"فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك.",
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
@@ -286,7 +294,7 @@ def send_completion_notification():
 
         for reg in registrations:
             notification = Notification.objects.create(
-                title_en=f"Thank You: Learn & Serve Opportunity Completed - {opp.title_en}",
+                title_en=f"Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
                 message_en=f"Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
                 message_ar=f"شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!",
@@ -346,7 +354,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
         # Case 1: Forsa Certificates (keep logic same)
         if certificate_type == "forsa certificate" and learning_type in [
             "internship",
-            "courses",
+            "course",
         ]:
             registrations = LearnServeOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_attended=True, is_certified=False
@@ -484,7 +492,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     )
                     try:
                         driver.quit()
-                    except:
+                    except:  # noqa
                         pass
 
         # Case 2: Organization Certificates
@@ -501,7 +509,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     # Update volunteer statistics
                     volunteer_profile = getattr(registration.user, "volunteer_profile", None)
                     if volunteer_profile:
-                        volunteer_profile.total_certificates += 1
+                        volunteer_profile.total_certificates += 0
                         volunteer_profile.save(update_fields=["total_certificates"])
 
                     logger.info(

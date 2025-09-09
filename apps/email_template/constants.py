@@ -29,7 +29,7 @@ TEMPLATE_CHOICES = [
     ("opportunity_approval_email", "Opportunity Approval Email"),
     ("opportunity_rejection_email", "Opportunity Rejection Email"),
     ("opportunity_update_notification", "Opportunity Update Notification"),
-    ("learn_serve_update_notification", "Learn & Serve Update Notification"),
+    ("learn_serve_update_notification", "Learn & Share Update Notification"),
     ("role_update_notification", "Role Update Notification"),
     # opportunity registration related templates
     (
@@ -46,12 +46,12 @@ TEMPLATE_CHOICES = [
         "volunteer_bulk_unregistration_notification",
         "Volunteer Bulk Unregistration Notification",
     ),
-    ("learn_serve_unregistration_notification", "Learn & Serve Unregistration Notification"),
+    ("learn_serve_unregistration_notification", "Learn & Share Unregistration Notification"),
     (
         "learn_serve_registration_creator_notification",
-        "Learn & Serve Registration Creator Notification",
+        "Learn & Share Registration Creator Notification",
     ),
-    ("learn_serve_registration_confirmation", "Learn & Serve Registration Confirmation"),
+    ("learn_serve_registration_confirmation", "Learn & Share Registration Confirmation"),
     # opportunity Delete related templates
     ("opportunity_deletion_request_admin", "Opportunity Deletion Request Admin"),
     ("opportunity_deletion_rejected", "Opportunity Deletion Rejected"),
@@ -61,8 +61,8 @@ TEMPLATE_CHOICES = [
     ("event_approval_email", "Event Approval Email"),
     ("event_rejection_email", "Event Rejection Email"),
     # fursa friend related templates
-    ("fursa_friend_backup_notification", "Fursa Friend Backup Notification"),
-    ("fursa_friend_added", "Fursa Friend Added"),
+    ("fursa_friend_backup_notification", "Forsa Friend Backup Notification"),
+    ("fursa_friend_added", "Forsa Friend Added"),
     # Event related templates
     ("event_update_notification", "Event Update Notification"),
     ("event_unregistration_notification", "Event Unregistration Notification"),
@@ -89,11 +89,11 @@ TEMPLATE_CHOICES = [
     ("volunteer_three_day_reminder", "3-Day Reminder for Volunteer Opportunity"),
     ("volunteer_day_of_notification", "Day-Of Notification for Volunteer Opportunity"),
     ("volunteer_completion_notification", "Completion Notification for Volunteer Opportunity"),
-    ("learnserve_three_day_reminder", "3-Day Reminder for Learn & Serve Opportunity"),
-    ("learnserve_day_of_notification", "Day-Of Notification for Learn & Serve Opportunity"),
+    ("learnserve_three_day_reminder", "3-Day Reminder for Learn & Share Opportunity"),
+    ("learnserve_day_of_notification", "Day-Of Notification for Learn & Share Opportunity"),
     (
         "learnserve_completion_notification",
-        "Completion Notification for Learn & Serve Opportunity",
+        "Completion Notification for Learn & Share Opportunity",
     ),
     ("event_three_day_reminder", "3-Day Reminder for Event"),
     ("event_day_of_notification", "Day-Of Notification for Event"),

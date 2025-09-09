@@ -487,8 +487,8 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 raise ValidationError(
                     {
                         "error": {
-                            "en": 'Invalid opportunity type. Must be either "volunteer" or "learnServe"',
-                            "ar": 'نوع الفرصة غير صالح. يجب أن يكون إما "volunteer" أو "learnServe"',
+                            "en": 'Invalid opportunity type. Must be either "volunteer" or "learnShare"',
+                            "ar": 'نوع الفرصة غير صالح. يجب أن يكون إما "volunteer" أو "learnShare"',
                         }
                     }
                 )

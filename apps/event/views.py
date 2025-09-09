@@ -49,6 +49,7 @@ from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
+from apps.opportunity.constants import INTEREST_MAPPING
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
@@ -100,7 +101,7 @@ class EventViewSet(viewsets.ModelViewSet):
         min_age = self.request.query_params.get("min_age")
         max_age = self.request.query_params.get("max_age")
         tags = self.request.query_params.getlist("tags")
-        match_my_interests = self.request.query_params.get("match_my_interests")
+        match_my_interests = self.request.query_params.get("match_my_interest")
         free_event = self.request.query_params.get("free_event")
         paid_event = self.request.query_params.get("paid_event")
         free_event_with_registration = self.request.query_params.get(
@@ -233,7 +234,9 @@ class EventViewSet(viewsets.ModelViewSet):
             try:
                 query = Q()
                 for tag in tags:
-                    query |= Q(_interests__value_en__icontains=tag)
+                    query |= Q(_interests__value_en__icontains=tag) | Q(
+                        _interests__value_ar__icontains=tag
+                    )
                 queryset = queryset.filter(query).distinct()
             except Exception:
                 return CustomResponse(
@@ -242,7 +245,7 @@ class EventViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Match my interests filter
+        # Match my interests filter - Use proper mapping for Events
         if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
@@ -250,23 +253,38 @@ class EventViewSet(viewsets.ModelViewSet):
                     if user_interests:
                         # Create a Q object to hold all the filter conditions
                         interest_query = Q()
-                        for interest in user_interests:
-                            # Add conditions to match either English or Arabic name
-                            interest_query |= Q(
-                                _interests__value_en__icontains=interest.value_en
-                            )
-                            interest_query |= Q(
-                                _interests__value_ar__icontains=interest.value_ar
-                            )
 
-                        # Filter the queryset
-                        queryset = queryset.filter(interest_query).distinct()
+                        # Get mapped interests for Events
+                        mapped_event_interests = []
+                        for user_interest in user_interests:
+                            interest_name = user_interest.value_en
+                            if interest_name in INTEREST_MAPPING:
+                                event_interests = INTEREST_MAPPING[interest_name].get(
+                                    "Events", []
+                                )
+                                mapped_event_interests.extend(event_interests)
+
+                        # Remove duplicates
+                        mapped_event_interests = list(set(mapped_event_interests))
+                        print("mapped_event_interests: ", mapped_event_interests)
+
+                        # Create filter query for mapped interests
+                        for mapped_interest in mapped_event_interests:
+                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+
+                        # Filter the queryset if we have mapped interests
+                        if mapped_event_interests:
+                            queryset = queryset.filter(interest_query).distinct()
+                        else:
+                            # If no interests are mapped for Events type, return empty queryset
+                            queryset = queryset.none()
                     else:
                         # If the user has no interests, return an empty queryset
                         queryset = queryset.none()
                 except Exception as e:  # noqa
                     import traceback
 
+                    print(f"Error in Event interest filtering: {str(e)}")
                     traceback.print_exc()
                     return CustomResponse(
                         message_en="Error processing user interests.",

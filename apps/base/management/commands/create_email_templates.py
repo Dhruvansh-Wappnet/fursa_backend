@@ -314,7 +314,7 @@ class Command(BaseCommand):
                 "subject": "New Sponsor Added",
                 "content": """
                     <p>Dear Admin,</p>
-                    <p>A new sponsor has been added to the Fursa platform.</p>
+                    <p>A new sponsor has been added to the Forsa platform.</p>
                     <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
                         <h3 style="margin-top: 0;">Sponsor Details:</h3>
                         <p><strong>Organization Name:</strong> {{ sponsor.name_en }}</p>
@@ -473,10 +473,10 @@ class Command(BaseCommand):
             {
                 "name": "learn_serve_update_notification",
                 "language": "en",
-                "subject": "Learn & Serve Opportunity Updated",
+                "subject": "Learn & Share Opportunity Updated",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
-                    <p>Your registered Learn & Serve opportunity "<b>{{ opportunity.title_en }}</b>" has been updated.</p>
+                    <p>Your registered Learn & Share opportunity "<b>{{ opportunity.title_en }}</b>" has been updated.</p>
                     <p>Please log in to your account to view the complete details.</p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
@@ -553,7 +553,7 @@ class Command(BaseCommand):
                         </ul>
                     </div>
                     <p>You can view all registrations for this opportunity in your dashboard.</p>
-                    <p>Thank you for creating opportunities with Fursa!</p>
+                    <p>Thank you for creating opportunities with Forsa!</p>
                 """,
             },
             {
@@ -743,10 +743,10 @@ class Command(BaseCommand):
             {
                 "name": "learn_serve_unregistration_notification",
                 "language": "en",
-                "subject": "Learn & Serve Unregistration",
+                "subject": "Learn & Share Unregistration",
                 "content": """
                     <p>Dear {{ opportunity.created_by.get_full_name }},</p>
-                    <p>A participant has unregistered from your Learn & Serve opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+                    <p>A participant has unregistered from your Learn & Share opportunity: <strong>{{ opportunity.title_en }}</strong></p>
                         <p style="margin-top: 0;"><strong>Participant Name:</strong> {{ user.get_full_name }}</p>
                         <p><strong>Email:</strong> {{ user.email }}</p>
                         <p style="margin-bottom: 0;"><strong>Unregistered on:</strong> {{ unregistered_at }}</p>
@@ -775,10 +775,10 @@ class Command(BaseCommand):
             {
                 "name": "learn_serve_registration_creator_notification",
                 "language": "en",
-                "subject": "New Learn & Serve Registration",
+                "subject": "New Learn & Share Registration",
                 "content": """
                     <p>Hello {{ opportunity.created_by.first_name }},</p>
-                    <p>A new attendee has registered for your Learn & Serve opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+                    <p>A new attendee has registered for your Learn & Share opportunity: <strong>{{ opportunity.title_en }}</strong></p>
                     <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
                         <p><strong>Attendee details:</strong></p>
                         <ul style="text-align: left; padding-left: 20px;">
@@ -788,7 +788,7 @@ class Command(BaseCommand):
                         </ul>
                     </div>
                     <p>You can view all registrations for this opportunity in your dashboard.</p>
-                    <p>Thank you for creating opportunities with Fursa!</p>
+                    <p>Thank you for creating opportunities with Forsa!</p>
                 """,
             },
             {
@@ -814,10 +814,10 @@ class Command(BaseCommand):
             {
                 "name": "learn_serve_registration_confirmation",
                 "language": "en",
-                "subject": "Learn & Serve Registration Confirmation",
+                "subject": "Learn & Share Registration Confirmation",
                 "content": """
                     <p>Dear {{ user.get_full_name }},</p>
-                    <p>Thank you for registering for the Learn & Serve opportunity: <strong>{{ opportunity.title_en }}</strong>.</p>
+                    <p>Thank you for registering for the Learn & Share opportunity: <strong>{{ opportunity.title_en }}</strong>.</p>
                     <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
                         <h3 style="margin-top: 0;">Opportunity Details:</h3>
                         <p><strong>Date:</strong> {{ opportunity.start_date|date:"F j, Y" }}
@@ -1021,13 +1021,13 @@ class Command(BaseCommand):
             {
                 "name": "fursa_friend_backup_notification",
                 "language": "en",
-                "subject": "Fursa Friend Backup Needed",
+                "subject": "Forsa Friend Backup Needed",
                 "content": """
                     <p>Dear {{ friend.user.get_full_name }},</p>
                     <p><strong>URGENT:</strong> Volunteer opportunity '<strong>{{ opportunity.title_en }}</strong>' needs additional volunteers.</p>
                     <div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px; background-color: #fff9f9;">
                         <h3 style="margin-top: 0; color: #e53e3e;">Backup Support Needed</h3>
-                        <p>As a valued Fursa Friend, your help is urgently needed to support this volunteer opportunity regardless of skills or interests.</p>
+                        <p>As a valued Forsa Friend, your help is urgently needed to support this volunteer opportunity regardless of skills or interests.</p>
                         <p><strong>Volunteers needed:</strong> {{ volunteers_needed }} more</p>
                         <h4 style="margin-top: 15px;">Opportunity Details:</h4>
                         <p><strong>Date:</strong> {{ opportunity.start_date|date:"F j, Y" }}
@@ -1042,8 +1042,8 @@ class Command(BaseCommand):
                         <p><strong>Location:</strong> {{ opportunity.location_en }}</p>
                         {% endif %}
                     </div>
-                    <p>Please log in to the Fursa platform to register for this opportunity as soon as possible.</p>
-                    <p>Thank you for your dedication as a Fursa Friend!</p>
+                    <p>Please log in to the Forsa platform to register for this opportunity as soon as possible.</p>
+                    <p>Thank you for your dedication as a Forsa Friend!</p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
@@ -1080,10 +1080,10 @@ class Command(BaseCommand):
             {
                 "name": "fursa_friend_added",
                 "language": "en",
-                "subject": "Welcome to Fursa Friends",
+                "subject": "Welcome to Forsa Friends",
                 "content": """
                     <p>Dear {% if user.get_full_name %}{{ user.get_full_name }}{% else %}{{ user.email }}{% endif %},</p>
-                    <p>Congratulations! You have been added to the <strong>Fursa Friends</strong> by {% with admin_name=added_by.get_full_name %}{% if admin_name %}{{ admin_name }}{% else %}{{ added_by.email }}{% endif %}{% endwith %}.</p>
+                    <p>Congratulations! You have been added to the <strong>Forsa Friends</strong> by {% with admin_name=added_by.get_full_name %}{% if admin_name %}{{ admin_name }}{% else %}{{ added_by.email }}{% endif %}{% endwith %}.</p>
                     <p>We're excited to have you as part of our community. We look forward to your participation and contributions!</p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
@@ -1174,7 +1174,7 @@ class Command(BaseCommand):
                         </ul>
                     </div>
                     <p>You can view all registrations for this event in your dashboard.</p>
-                    <p>Thank you for creating events with Fursa!</p>
+                    <p>Thank you for creating events with Forsa!</p>
                 """,
             },
             {
@@ -1694,10 +1694,10 @@ class Command(BaseCommand):
             {
                 "name": "learnserve_three_day_reminder",
                 "language": "en",
-                "subject": "Reminder: Learn & Serve Opportunity in 3 Days",
+                "subject": "Reminder: Learn & Share Opportunity in 3 Days",
                 "content": """
                     <p>Dear {{ user_name }},</p>
-                    <p>Your Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> starts in 3 days ({{ start_date }}).</p>
+                    <p>Your Learn & Share opportunity <strong>{{ opportunity_title }}</strong> starts in 3 days ({{ start_date }}).</p>
                     <p>We're excited to have you onboard!</p>
                     <p>Regards,<br>Forsa Team</p>
                 """,
@@ -1716,10 +1716,10 @@ class Command(BaseCommand):
             {
                 "name": "learnserve_day_of_notification",
                 "language": "en",
-                "subject": "Today is Your Learn & Serve Opportunity!",
+                "subject": "Today is Your Learn & Share Opportunity!",
                 "content": """
                     <p>Dear {{ user_name }},</p>
-                    <p>Your Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> starts today ({{ start_date }}).</p>
+                    <p>Your Learn & Share opportunity <strong>{{ opportunity_title }}</strong> starts today ({{ start_date }}).</p>
                     <p>We're glad to have you join us.</p>
                     <p>Warm regards,<br>Forsa Team</p>
                 """,
@@ -1738,10 +1738,10 @@ class Command(BaseCommand):
             {
                 "name": "learnserve_completion_notification",
                 "language": "en",
-                "subject": "Thank You: Learn & Serve Opportunity Completed",
+                "subject": "Thank You: Learn & Share Opportunity Completed",
                 "content": """
                     <p>Dear {{ user_name }},</p>
-                    <p>Thank you for completing the Learn & Serve opportunity <strong>{{ opportunity_title }}</strong> on {{ end_date }}.</p>
+                    <p>Thank you for completing the Learn & Share opportunity <strong>{{ opportunity_title }}</strong> on {{ end_date }}.</p>
                     <p>Your involvement made a difference!</p>
                     <p>Best regards,<br>Forsa Team</p>
                 """,

@@ -205,6 +205,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
     gender_display = serializers.SerializerMethodField()
     is_public = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField(read_only=True)
+    nickname = serializers.SerializerMethodField()
 
     class Meta:
         model = User  # Assuming CustomUser, not User
@@ -228,8 +229,16 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "gender_display",
             "is_public",
             "user_contact_number",
+            "nickname",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
+
+    def get_nickname(self, obj):
+        if obj.user_type == UserType.VOLUNTEERS and hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.nickname
+        elif obj.user_type == UserType.ORGANIZATIONS:
+            return obj.get_full_name()
+        return None
 
     def get_user_contact_number(self, obj):
         if not obj.country_code:
@@ -1724,7 +1733,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             learning_type = validated_data.get("_learning_type", None)
 
-            if learning_type and learning_type.value_en.lower() == "consultations":
+            if learning_type and learning_type.value_en.lower() == "consultation":
                 # Fetch timeslots from request.POST manually
                 request = self.context["request"]
                 manual_timeslots = []
@@ -1797,7 +1806,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if (
                 timeslots
                 and learning_type
-                and learning_type.value_en.lower() == "consultations"
+                and learning_type.value_en.lower() == "consultation"
             ):
                 for slot_data in timeslots:
                     # Convert participants_needed to integer (if provided)
@@ -1991,14 +2000,14 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             if (
                 instance._learning_type
-                and instance._learning_type.value_en.lower() == "consultations"
+                and instance._learning_type.value_en.lower() == "consultation"
                 and new_learning_type
-                and new_learning_type.value_en.lower() != "consultations"
+                and new_learning_type.value_en.lower() != "consultation"
             ):
                 # If changing to Fixed Date Entry, delete all existing timeslots
                 instance.time_slots.all().delete()
 
-            if new_learning_type and new_learning_type.value_en.lower() == "consultations":
+            if new_learning_type and new_learning_type.value_en.lower() == "consultation":
                 # Fetch timeslots from validated_data (new or existing timeslots)
                 timeslots = validated_data.pop(
                     "timeslots", []

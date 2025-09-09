@@ -17,5 +17,5 @@ class SocialMediaProviderChoices(models.TextChoices):
 class InterestType(models.TextChoices):
     PERSONAL = "personal", "Personal"
     VOLUNTEER = "volunteer", "Volunteer"
-    LEARNSERVE = "learnserve", "LearnServe"
+    LEARNSERVE = "learnshare", "LearnShare"
     EVENT = "event", "Event"

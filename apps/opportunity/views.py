@@ -41,6 +41,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import DeletionStatusChoices
+from .constants import INTEREST_MAPPING
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
@@ -113,7 +114,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         opportunity_type = self.request.query_params.get("type")
         learning_type = self.request.query_params.get("learning_type")  # noqa
         tags = self.request.query_params.getlist("tags")
-        match_my_interests = self.request.query_params.get("match_my_interests")
+        match_my_interests = self.request.query_params.get("match_my_interest")
         search = self.request.query_params.get("search")
         location = self.request.query_params.get("location")
         gender = self.request.query_params.get("gender")
@@ -167,7 +168,9 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         if tags:
             tag_query = Q()
             for tag in tags:
-                tag_query |= Q(_interests__value_en__icontains=tag)
+                tag_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
             queryset = queryset.filter(tag_query).distinct()
 
         # Location filter - search both English and Arabic locations
@@ -199,7 +202,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             else:
                 queryset = queryset.filter(is_kuwaitis=False)
 
-        # Match my interests filter - Apply when user is authenticated
+        # Match my interests filter - Apply when user is authenticated with proper mapping for Learn & Share
         if match_my_interests and match_my_interests.lower() in ["true"]:
             if self.request.user.is_authenticated:
                 try:
@@ -207,23 +210,37 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     if user_interests:
                         # Create a Q object to hold all the filter conditions
                         interest_query = Q()
-                        for interest in user_interests:
-                            # Add conditions to match either English or Arabic name
-                            interest_query |= Q(
-                                _interests__value_en__icontains=interest.value_en
-                            )
-                            interest_query |= Q(
-                                _interests__value_ar__icontains=interest.value_ar
-                            )
 
-                        # Filter the queryset
-                        queryset = queryset.filter(interest_query).distinct()
+                        # Get mapped interests for Learn & Share opportunities
+                        mapped_learn_share_interests = []
+                        for user_interest in user_interests:
+                            interest_name = user_interest.value_en
+                            if interest_name in INTEREST_MAPPING:
+                                learn_share_interests = INTEREST_MAPPING[interest_name].get(
+                                    "Learn & Share", []
+                                )
+                                mapped_learn_share_interests.extend(learn_share_interests)
+
+                        # Remove duplicates
+                        mapped_learn_share_interests = list(set(mapped_learn_share_interests))
+
+                        # Create filter query for mapped interests
+                        for mapped_interest in mapped_learn_share_interests:
+                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+
+                        # Filter the queryset if we have mapped interests
+                        if mapped_learn_share_interests:
+                            queryset = queryset.filter(interest_query).distinct()
+                        else:
+                            # If no interests are mapped for Learn & Share type, return empty queryset
+                            queryset = queryset.none()
                     else:
                         # If the user has no interests, return an empty queryset
                         queryset = queryset.none()
                 except Exception as e:  # noqa
                     import traceback
 
+                    print(f"Error in LearnServe interest filtering: {str(e)}")
                     traceback.print_exc()
 
         if opportunity_status:
@@ -633,7 +650,11 @@ class ListOpportunities(APIView):
         if tags:
             query = Q()
             for tag in tags:
-                query |= Q(_interests__value_en__icontains=tag)
+                # Create OR condition for both English and Arabic values
+                tag_query = Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                query |= tag_query
             opportunities = opportunities.filter(query).distinct()
 
         # Location filter - search both English and Arabic locations
@@ -688,8 +709,8 @@ class ListOpportunities(APIView):
             special_needs_bool = special_needs.lower() in ["true", "false"]
             opportunities = opportunities.filter(is_supports_disabled=special_needs_bool)
 
-        # Match my interests filter - Fixed with correct field names
-        match_my_interests = request.query_params.get("match_my_interests")
+        # Match my interests filter - Fixed with proper mapping for Volunteer opportunities
+        match_my_interests = request.query_params.get("match_my_interest")
 
         # First check if the parameter exists and is true
         if match_my_interests and match_my_interests.lower() in ["true"]:
@@ -699,23 +720,37 @@ class ListOpportunities(APIView):
                     if user_interests:
                         # Create a Q object to hold all the filter conditions
                         interest_query = Q()
-                        for interest in user_interests:
-                            # Add conditions to match either English or Arabic name
-                            interest_query |= Q(
-                                _interests__value_en__icontains=interest.value_en
-                            )
-                            interest_query |= Q(
-                                _interests__value_ar__icontains=interest.value_ar
-                            )
 
-                        # Filter the queryset
-                        opportunities = opportunities.filter(interest_query).distinct()
+                        # Get mapped interests for Volunteer opportunities
+                        mapped_volunteer_interests = []
+                        for user_interest in user_interests:
+                            interest_name = user_interest.value_en
+                            if interest_name in INTEREST_MAPPING:
+                                volunteer_interests = INTEREST_MAPPING[interest_name].get(
+                                    "Volunteer", []
+                                )
+                                mapped_volunteer_interests.extend(volunteer_interests)
+
+                        # Remove duplicates
+                        mapped_volunteer_interests = list(set(mapped_volunteer_interests))
+
+                        # Create filter query for mapped interests
+                        for mapped_interest in mapped_volunteer_interests:
+                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+
+                        # Filter the queryset if we have mapped interests
+                        if mapped_volunteer_interests:
+                            opportunities = opportunities.filter(interest_query).distinct()
+                        else:
+                            # If no interests are mapped for Volunteer type, return empty queryset
+                            opportunities = opportunities.none()
                     else:
                         # If the user has no interests, return an empty queryset
                         opportunities = opportunities.none()
                 except Exception as e:  # noqa
                     import traceback
 
+                    print(f"Error in interest filtering: {str(e)}")
                     traceback.print_exc()
 
         # Status filter (existing but moved here for better organization)
@@ -1366,7 +1401,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
@@ -2990,7 +3025,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
@@ -3215,7 +3250,7 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(
-                    message_en=f"Learn Serve Opportunity with ID {opportunity_id} not found.",
+                    message_en=f"Learn Share Opportunity with ID {opportunity_id} not found.",
                     message_ar=f"فرصة التعلم والخدمة ذات المعرف {opportunity_id} غير موجودة.",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
@@ -3439,6 +3474,7 @@ class VolunteerAttendanceView(APIView):
 
         uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
         is_single_scan = len(uuids) == 1
+        today = date.today()
 
         # OPPORTUNITY FLOW
         if opportunity_id:
@@ -3453,6 +3489,23 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
+            # Validate that scan date is within opportunity duration
+            if opportunity.start_date and opportunity.end_date:
+                if not (opportunity.start_date <= today <= opportunity.end_date):
+                    return CustomResponse(
+                        message_en="You cannot record attendance before or after the opportunity dates",
+                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif opportunity.start_date:
+                if today != opportunity.start_date:
+                    return CustomResponse(
+                        message_en="Attendance can only be recorded on the scheduled date.",
+                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # Permission check
             if not (
                 opportunity.created_by == request.user
                 or ScanPermission.objects.filter(
@@ -3495,15 +3548,16 @@ class VolunteerAttendanceView(APIView):
                 if not registration:
                     if is_single_scan:
                         return CustomResponse(
-                            message_en="Volunteer is not registered for this opportunity.",
-                            message_ar="المتطوع غير مسجل لهذه الفرصة.",
+                            message_en="This user is not registered for this opportunity.",
+                            message_ar="هذا المستخدم غير مسجل لهذه الفرصة.",
                             status_code=status.HTTP_400_BAD_REQUEST,
                         )
                     responses.append({"uuid": valid_uuid, "status": "not_registered"})
                     continue
 
+                # Prevent duplicate attendance on same day
                 if VolunteerOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=date.today(), is_attended=True
+                    registration=registration, attended_date=today, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -3514,6 +3568,7 @@ class VolunteerAttendanceView(APIView):
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
 
+                # Record attendance
                 with transaction.atomic():
                     attendance = VolunteerOpportunityAttendance.objects.create(
                         registration=registration
@@ -3545,7 +3600,7 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk return
+            # Bulk response
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3568,6 +3623,22 @@ class VolunteerAttendanceView(APIView):
                     message_ar="الحدث غير موجود.",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
+
+            # Validate event date range
+            if event.start_date and event.end_date:
+                if not (event.start_date <= today <= event.end_date):
+                    return CustomResponse(
+                        message_en="You cannot record attendance before or after the opportunity dates",
+                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif event.start_date:
+                if today != event.start_date:
+                    return CustomResponse(
+                        message_en="Attendance can only be recorded on the scheduled date.",
+                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
 
             if not (
                 event.created_by.user == request.user
@@ -3611,21 +3682,21 @@ class VolunteerAttendanceView(APIView):
                 if not registration:
                     if is_single_scan:
                         return CustomResponse(
-                            message_en="Volunteer is not registered for this event.",
-                            message_ar="المتطوع غير مسجل لهذا الحدث.",
+                            message_en="This user is not registered for this event.",
+                            message_ar="هذا المستخدم غير مسجل لهذه الفرصة.",
                             status_code=status.HTTP_400_BAD_REQUEST,
                         )
                     responses.append({"uuid": valid_uuid, "status": "not_registered"})
                     continue
 
                 if EventOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=date.today(), is_attended=True
+                    registration=registration, attended_date=today, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
                             message_en="Attendance already recorded for today.",
                             message_ar="تم تسجيل الحضور بالفعل لهذا اليوم.",
-                            status_code=status.HTTP_200_OK,
+                            status_code=status.HTTP_409_CONFLICT,
                         )
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
@@ -3661,7 +3732,6 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk return
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3890,8 +3960,8 @@ class DeleteOpportunityImageView(APIView):
 
             if opportunity_type not in ["volunteer", "learnserve"]:
                 return CustomResponse(
-                    message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                    message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                    message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                    message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -3935,7 +4005,7 @@ class DeleteOpportunityImageView(APIView):
                                 {
                                     "image_id": img_id,
                                     "error": {
-                                        "en": "This image is not associated with any learn & serve opportunity.",
+                                        "en": "This image is not associated with any learn & Share opportunity.",
                                         "ar": "هذه الصورة غير مرتبطة بأي فرصة تعلم وخدمة.",
                                     },
                                 }
@@ -4144,7 +4214,7 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & serve opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
                 message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
             )
@@ -4153,19 +4223,19 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the Learn & Serve opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
                 message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
             return CustomResponse(
-                message_en="Successfully unregistered from the learn serve opportunity.",
+                message_en="Successfully unregistered from the learn Share opportunity.",
                 message_ar="تم إلغاء التسجيل من فرصة التعلم والخدمة بنجاح.",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except ObjectDoesNotExist:
             return CustomResponse(
-                message_en="You are not registered for this learn serve opportunity.",
+                message_en="You are not registered for this learn Share opportunity.",
                 message_ar="أنت غير مسجل في فرصة التعلم والخدمة هذه.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
@@ -4196,8 +4266,8 @@ class RequestOpportunityDeletionView(APIView):
 
         if opportunity_type not in ["volunteer", "learnserve"]:
             return CustomResponse(
-                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -4300,8 +4370,8 @@ class AdminOpportunityDeletionActionView(APIView):
 
         if opportunity_type not in ["volunteer", "learnserve"]:
             return CustomResponse(
-                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 

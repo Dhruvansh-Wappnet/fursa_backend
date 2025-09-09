@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -682,9 +681,9 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         )
 
         create_notification_for_users(
-            title_en="Learn & Serve Opportunity Approved",
+            title_en="Learn & Share Opportunity Approved",
             title_ar="تمت الموافقة على فرصة التعلم والخدمة",
-            message_en=f"Your learn & serve opportunity '{opportunity.title_en}' has been approved.",
+            message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been approved.",
             message_ar=f"تمت الموافقة على فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'.",
             user_ids=[opportunity.created_by.id],
         )
@@ -717,9 +716,9 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
             create_notification_for_users(
-                title_en="Learn & Serve Opportunity Rejected",
+                title_en="Learn & Share Opportunity Rejected",
                 title_ar="تم رفض فرصة التعلم والخدمة",
-                message_en=f"Your learn & serve opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
+                message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
                 message_ar=f"تم رفض فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
                 user_ids=[opportunity.created_by.id],
             )
