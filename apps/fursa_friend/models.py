@@ -27,8 +27,8 @@ class FursaFriend(BaseModel):
     )
 
     class Meta:
-        verbose_name = "Fursa Friend"
-        verbose_name_plural = "Fursa Friends"
+        verbose_name = "Forsa Friend"
+        verbose_name_plural = "Forsa Friends"
 
     def __str__(self):
-        return f"{self.user.get_full_name() or self.user.email} - Fursa Friend"
+        return f"{self.user.get_full_name() or self.user.email} - Forsa Friend"

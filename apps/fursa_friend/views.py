@@ -44,12 +44,12 @@ class FursaFriendBulkActionView(View):
                 for user_id in user_ids:
                     user = User.objects.get(id=user_id, user_type="volunteer")
                     FursaFriend.objects.get_or_create(user=user, added_by=request.user)
-                message = f"Successfully added {len(user_ids)} users to Fursa Friends"
+                message = f"Successfully added {len(user_ids)} users to Forsa Friends"
 
             elif action == "remove_from_fursa":
                 # Remove users from Fursa Friends
                 FursaFriend.objects.filter(user_id__in=user_ids).delete()
-                message = f"Successfully removed {len(user_ids)} users from Fursa Friends"
+                message = f"Successfully removed {len(user_ids)} users from Forsa Friends"
 
             else:
                 return JsonResponse({"success": False, "message": "Invalid action"})

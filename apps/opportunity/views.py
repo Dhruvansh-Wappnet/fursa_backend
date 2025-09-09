@@ -1395,7 +1395,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
@@ -3019,7 +3019,7 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Serve opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
@@ -3244,7 +3244,7 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(
-                    message_en=f"Learn Serve Opportunity with ID {opportunity_id} not found.",
+                    message_en=f"Learn Share Opportunity with ID {opportunity_id} not found.",
                     message_ar=f"فرصة التعلم والخدمة ذات المعرف {opportunity_id} غير موجودة.",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
@@ -3468,6 +3468,7 @@ class VolunteerAttendanceView(APIView):
 
         uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
         is_single_scan = len(uuids) == 1
+        today = date.today()
 
         # OPPORTUNITY FLOW
         if opportunity_id:
@@ -3482,6 +3483,23 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
+            # Validate that scan date is within opportunity duration
+            if opportunity.start_date and opportunity.end_date:
+                if not (opportunity.start_date <= today <= opportunity.end_date):
+                    return CustomResponse(
+                        message_en="You cannot record attendance before or after the opportunity dates",
+                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif opportunity.start_date:
+                if today != opportunity.start_date:
+                    return CustomResponse(
+                        message_en="Attendance can only be recorded on the scheduled date.",
+                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            # Permission check
             if not (
                 opportunity.created_by == request.user
                 or ScanPermission.objects.filter(
@@ -3524,15 +3542,16 @@ class VolunteerAttendanceView(APIView):
                 if not registration:
                     if is_single_scan:
                         return CustomResponse(
-                            message_en="Volunteer is not registered for this opportunity.",
-                            message_ar="المتطوع غير مسجل لهذه الفرصة.",
+                            message_en="This user is not registered for this opportunity.",
+                            message_ar="هذا المستخدم غير مسجل لهذه الفرصة.",
                             status_code=status.HTTP_400_BAD_REQUEST,
                         )
                     responses.append({"uuid": valid_uuid, "status": "not_registered"})
                     continue
 
+                # Prevent duplicate attendance on same day
                 if VolunteerOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=date.today(), is_attended=True
+                    registration=registration, attended_date=today, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -3543,6 +3562,7 @@ class VolunteerAttendanceView(APIView):
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
 
+                # Record attendance
                 with transaction.atomic():
                     attendance = VolunteerOpportunityAttendance.objects.create(
                         registration=registration
@@ -3574,7 +3594,7 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk return
+            # Bulk response
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3597,6 +3617,22 @@ class VolunteerAttendanceView(APIView):
                     message_ar="الحدث غير موجود.",
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
+
+            # Validate event date range
+            if event.start_date and event.end_date:
+                if not (event.start_date <= today <= event.end_date):
+                    return CustomResponse(
+                        message_en="You cannot record attendance before or after the opportunity dates",
+                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif event.start_date:
+                if today != event.start_date:
+                    return CustomResponse(
+                        message_en="Attendance can only be recorded on the scheduled date.",
+                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
 
             if not (
                 event.created_by.user == request.user
@@ -3640,21 +3676,21 @@ class VolunteerAttendanceView(APIView):
                 if not registration:
                     if is_single_scan:
                         return CustomResponse(
-                            message_en="Volunteer is not registered for this event.",
-                            message_ar="المتطوع غير مسجل لهذا الحدث.",
+                            message_en="This user is not registered for this event.",
+                            message_ar="هذا المستخدم غير مسجل لهذه الفرصة.",
                             status_code=status.HTTP_400_BAD_REQUEST,
                         )
                     responses.append({"uuid": valid_uuid, "status": "not_registered"})
                     continue
 
                 if EventOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=date.today(), is_attended=True
+                    registration=registration, attended_date=today, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
                             message_en="Attendance already recorded for today.",
                             message_ar="تم تسجيل الحضور بالفعل لهذا اليوم.",
-                            status_code=status.HTTP_200_OK,
+                            status_code=status.HTTP_409_CONFLICT,
                         )
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
@@ -3690,7 +3726,6 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk return
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3919,8 +3954,8 @@ class DeleteOpportunityImageView(APIView):
 
             if opportunity_type not in ["volunteer", "learnserve"]:
                 return CustomResponse(
-                    message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                    message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                    message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                    message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -3964,7 +3999,7 @@ class DeleteOpportunityImageView(APIView):
                                 {
                                     "image_id": img_id,
                                     "error": {
-                                        "en": "This image is not associated with any learn & serve opportunity.",
+                                        "en": "This image is not associated with any learn & Share opportunity.",
                                         "ar": "هذه الصورة غير مرتبطة بأي فرصة تعلم وخدمة.",
                                     },
                                 }
@@ -4173,7 +4208,7 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & serve opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
                 message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
             )
@@ -4182,19 +4217,19 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the Learn & Serve opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
+                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
                 message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
             return CustomResponse(
-                message_en="Successfully unregistered from the learn serve opportunity.",
+                message_en="Successfully unregistered from the learn Share opportunity.",
                 message_ar="تم إلغاء التسجيل من فرصة التعلم والخدمة بنجاح.",
                 status_code=status.HTTP_204_NO_CONTENT,
             )
         except ObjectDoesNotExist:
             return CustomResponse(
-                message_en="You are not registered for this learn serve opportunity.",
+                message_en="You are not registered for this learn Share opportunity.",
                 message_ar="أنت غير مسجل في فرصة التعلم والخدمة هذه.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
@@ -4225,8 +4260,8 @@ class RequestOpportunityDeletionView(APIView):
 
         if opportunity_type not in ["volunteer", "learnserve"]:
             return CustomResponse(
-                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -4329,8 +4364,8 @@ class AdminOpportunityDeletionActionView(APIView):
 
         if opportunity_type not in ["volunteer", "learnserve"]:
             return CustomResponse(
-                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnserve'.",
-                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnserve'.",
+                message_en="Invalid opportunity type. Must be either 'volunteer' or 'learnshare'.",
+                message_ar="نوع الفرصة غير صالح. يجب أن يكون إما 'volunteer' أو 'learnshare'.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 

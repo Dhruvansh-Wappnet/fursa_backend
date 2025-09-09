@@ -34,7 +34,7 @@ def notify_friends_for_volunteer_backup():
         fursa_friends = FursaFriend.objects.select_related("user").all()
 
         if not fursa_friends.exists():
-            logger.info("No Fursa Friends available to notify.")
+            logger.info("No Forsa Friends available to notify.")
             return
 
         notification_count = 0
@@ -55,7 +55,7 @@ def notify_friends_for_volunteer_backup():
 
             message_en = (
                 f"Volunteer opportunity '{opp.title_en}' scheduled for {opp.start_date} (3 days from now) "
-                f"needs {volunteers_needed} more volunteers. As a Fursa Friend, your support is requested regardless of skills or interests."
+                f"needs {volunteers_needed} more volunteers. As a Forsa Friend, your support is requested regardless of skills or interests."
             )
 
             message_ar = (

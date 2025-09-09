@@ -18,8 +18,8 @@ class VolunteerFilter(SimpleListFilter):
 
     def lookups(self, request, model_admin):
         return (
-            ("is_fursa_friend", "Is Fursa Friend"),
-            ("not_fursa_friend", "Not Fursa Friend"),
+            ("is_fursa_friend", "Is Forsa Friend"),
+            ("not_fursa_friend", "Not Forsa Friend"),
         )
 
     def queryset(self, request, queryset):
@@ -90,9 +90,9 @@ class FursaFriendAdmin(admin.ModelAdmin):
         # Only send notification and email if it's a new FursaFriend
         if is_new:
             # Send in-app notification
-            title_en = "Welcome to Fursa Friends!"
+            title_en = "Welcome to Forsa Friends!"
             title_ar = "مرحبًا بك في أصدقاء فرصة!"
-            message_en = f"You have been added to the Fursa Friends group by {request.user.get_full_name() or request.user.email}."
+            message_en = f"You have been added to the Forsa Friends group by {request.user.get_full_name() or request.user.email}."
             message_ar = f"تمت إضافتك إلى مجموعة أصدقاء فرصة بواسطة {request.user.get_full_name() or request.user.email}."
 
             create_notification_for_users(
@@ -117,7 +117,7 @@ class FursaFriendAdmin(admin.ModelAdmin):
     def remove_from_fursa_friends(self, request, queryset):
         queryset.delete()
 
-    remove_from_fursa_friends.short_description = "Remove selected users from Fursa Friends"
+    remove_from_fursa_friends.short_description = "Remove selected users from Forsa Friends"
 
     class Media:
         js = ("admin/js/fursa_friend_admin.js",)

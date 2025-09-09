@@ -4,7 +4,7 @@
 <p>Dear {% if user.get_full_name %}{{ user.get_full_name }}{% else %}{{ user.email }}{% endif %},</p>
 
 <p>
-    Congratulations! You have been added to the <strong>Fursa Friends</strong> Added
+    Congratulations! You have been added to the <strong>Forsa Friends</strong> Added
     by
     {% with admin_name=added_by.get_full_name %}
     {% if admin_name %}{{ admin_name }}{% else %}{{ added_by.email }}{% endif %}
@@ -15,5 +15,5 @@
     We're excited to have you as part of our community. We look forward to your participation and contributions!
 </p>
 
-<p>Best regards,<br>The Fursa Team</p>
+<p>Best regards,<br>The Forsa Team</p>
 {% endblock %}
