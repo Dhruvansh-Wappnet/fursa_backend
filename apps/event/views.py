@@ -234,7 +234,9 @@ class EventViewSet(viewsets.ModelViewSet):
             try:
                 query = Q()
                 for tag in tags:
-                    query |= Q(_interests__value_en__icontains=tag)
+                    query |= Q(_interests__value_en__icontains=tag) | Q(
+                        _interests__value_ar__icontains=tag
+                    )
                 queryset = queryset.filter(query).distinct()
             except Exception:
                 return CustomResponse(

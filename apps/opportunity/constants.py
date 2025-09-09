@@ -156,9 +156,9 @@ INTEREST_MAPPING = {
             "Religious",
         ],
     },
-    "Children": {
-        "Volunteer": ["General", "Children"],
-        "Learn & Share": ["Children"],
-        "Events": ["General", "Children"],
+    "Kids": {
+        "Volunteer": ["General", "Kids"],
+        "Learn & Share": ["Kids"],
+        "Events": ["General", "Kids"],
     },
 }

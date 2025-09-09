@@ -1733,7 +1733,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             learning_type = validated_data.get("_learning_type", None)
 
-            if learning_type and learning_type.value_en.lower() == "consultations":
+            if learning_type and learning_type.value_en.lower() == "consultation":
                 # Fetch timeslots from request.POST manually
                 request = self.context["request"]
                 manual_timeslots = []
@@ -1806,7 +1806,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if (
                 timeslots
                 and learning_type
-                and learning_type.value_en.lower() == "consultations"
+                and learning_type.value_en.lower() == "consultation"
             ):
                 for slot_data in timeslots:
                     # Convert participants_needed to integer (if provided)
@@ -2000,14 +2000,14 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
 
             if (
                 instance._learning_type
-                and instance._learning_type.value_en.lower() == "consultations"
+                and instance._learning_type.value_en.lower() == "consultation"
                 and new_learning_type
-                and new_learning_type.value_en.lower() != "consultations"
+                and new_learning_type.value_en.lower() != "consultation"
             ):
                 # If changing to Fixed Date Entry, delete all existing timeslots
                 instance.time_slots.all().delete()
 
-            if new_learning_type and new_learning_type.value_en.lower() == "consultations":
+            if new_learning_type and new_learning_type.value_en.lower() == "consultation":
                 # Fetch timeslots from validated_data (new or existing timeslots)
                 timeslots = validated_data.pop(
                     "timeslots", []

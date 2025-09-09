@@ -168,7 +168,9 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         if tags:
             tag_query = Q()
             for tag in tags:
-                tag_query |= Q(_interests__value_en__icontains=tag)
+                tag_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
             queryset = queryset.filter(tag_query).distinct()
 
         # Location filter - search both English and Arabic locations
@@ -648,7 +650,11 @@ class ListOpportunities(APIView):
         if tags:
             query = Q()
             for tag in tags:
-                query |= Q(_interests__value_en__icontains=tag)
+                # Create OR condition for both English and Arabic values
+                tag_query = Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                query |= tag_query
             opportunities = opportunities.filter(query).distinct()
 
         # Location filter - search both English and Arabic locations
