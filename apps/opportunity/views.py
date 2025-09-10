@@ -599,6 +599,72 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 errors={"error": {"en": str(e), "ar": str(e)}},
             )
 
+    @action(detail=True, methods=["patch"], permission_classes=[permissions.IsAuthenticated])
+    def update_images(self, request, pk=None):
+        """
+        Custom action to update only opportunity images after completion.
+        This bypasses time conflict validation since it's only for image updates.
+        """
+        try:
+            instance = self.get_object()
+            
+            # Verify the user is the creator
+            if instance.created_by != request.user:
+                return CustomResponse(
+                    data=None,
+                    message_en="Only the creator of this opportunity can update images.",
+                    message_ar="فقط منشئ هذه الفرصة يمكنه تحديث الصور.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+            
+            # Import here to avoid circular imports
+            from .models import OpportunityImage
+            
+            # Handle new image uploads
+            for key in request.FILES:
+                if key.startswith("opportunity_images_") or key.startswith("new_opportunity_images_"):
+                    OpportunityImage.objects.create(
+                        learn_serve_opportunity=instance,
+                        image=request.FILES[key],
+                        is_after_completed=True,  # Mark as after completion
+                    )
+            
+            # Handle existing image updates if provided
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+            if existing_image_ids:
+                new_images = OpportunityImage.objects.filter(
+                    id__in=existing_image_ids,
+                )
+                for image in new_images:
+                    image.learn_serve_opportunity = instance
+                    image.save()
+            
+            # Return updated serializer data
+            serializer = self.get_serializer(instance)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Opportunity images updated successfully",
+                message_ar="تم تحديث صور الفرصة بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+            
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
 
 # List opportunities with filtering and pagination
 class ListOpportunities(APIView):
@@ -1009,6 +1075,71 @@ class OpportunityViewSet(viewsets.ModelViewSet):
             message_ar="تم حذف الفرصة بنجاح",
             status_code=status.HTTP_204_NO_CONTENT,
         )
+    @action(detail=True, methods=["patch"], permission_classes=[permissions.IsAuthenticated])
+    def update_images(self, request, pk=None):
+        """
+        Custom action to update only opportunity images after completion.
+        This bypasses time conflict validation since it's only for image updates.
+        """
+        try:
+            instance = self.get_object()
+            
+            # Verify the user is the creator
+            if instance.created_by != request.user:
+                return CustomResponse(
+                    data=None,
+                    message_en="Only the creator of this opportunity can update images.",
+                    message_ar="فقط منشئ هذه الفرصة يمكنه تحديث الصور.",
+                    status_code=status.HTTP_403_FORBIDDEN,
+                )
+            
+            # Import here to avoid circular imports
+            from .models import OpportunityImage
+            
+            # Handle new image uploads
+            for key in request.FILES:
+                if key.startswith("opportunity_images_") or key.startswith("new_opportunity_images_"):
+                    OpportunityImage.objects.create(
+                        volunteer_opportunity=instance,
+                        image=request.FILES[key],
+                        is_after_completed=True,  # Mark as after completion
+                    )
+            
+            # Handle existing image updates if provided
+            existing_image_ids = request.POST.getlist("existing_image_ids", [])
+            if existing_image_ids:
+                new_images = OpportunityImage.objects.filter(
+                    id__in=existing_image_ids,
+                )
+                for image in new_images:
+                    image.volunteer_opportunity = instance
+                    image.save()
+            
+            # Return updated serializer data
+            serializer = self.get_serializer(instance)
+            return CustomResponse(
+                data=serializer.data,
+                message_en="Opportunity images updated successfully",
+                message_ar="تم تحديث صور الفرصة بنجاح",
+                status_code=status.HTTP_200_OK,
+            )
+            
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
 
 
 class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
