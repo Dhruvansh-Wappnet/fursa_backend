@@ -685,7 +685,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         opportunity = VolunteerOpportunity.objects.create(**validated_data)
 
         if user.user_type == "volunteer":
-            user.volunteer_profile.opportunities_organized += 1
+            user.volunteer_profile.opportunities_organized += 0
             user.volunteer_profile.save()
 
             # Get or create statistics for current year
@@ -694,12 +694,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 user=user,
                 year=current_year,
                 defaults={
-                    "opportunities_organized": 1,
+                    "opportunities_organized": 0,
                 },
             )
 
             if not created:
-                stats.opportunities_organized += 1
+                stats.opportunities_organized += 0
                 stats.save()
 
         if user.user_type == "organization":
@@ -716,13 +716,13 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 year=current_year,
                 defaults={
                     "organization_hours": organization_hours,
-                    "vol_opportunity_organized": 1,
+                    "vol_opportunity_organized": 0,
                 },
             )
 
             if not created:
                 stats.organization_hours += organization_hours
-                stats.vol_opportunity_organized += 1
+                stats.vol_opportunity_organized += 0
                 stats.save()
 
             # Update sponsor statistics for each sponsoring organization
@@ -845,7 +845,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     )
 
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
 
             i += 1
@@ -1828,7 +1828,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         timeslot.save()
 
             if user.user_type == "volunteer":
-                user.volunteer_profile.opportunities_organized += 1
+                user.volunteer_profile.opportunities_organized += 0
                 user.volunteer_profile.save()
 
                 # Get or create statistics for current year
@@ -1837,12 +1837,12 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     user=user,
                     year=current_year,
                     defaults={
-                        "opportunities_organized": 1,
+                        "opportunities_organized": 0,
                     },
                 )
 
                 if not created:
-                    stats.opportunities_organized += 1
+                    stats.opportunities_organized += 0
                     stats.save()
 
             if user.user_type == "organization":
@@ -1857,13 +1857,13 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     year=current_year,
                     defaults={
                         "organization_hours": organization_hours,
-                        "learn_opportunity_organized": 1,
+                        "learn_opportunity_organized": 0,
                     },
                 )
 
                 if not created:
                     stats.organization_hours += organization_hours
-                    stats.learn_opportunity_organized += 1
+                    stats.learn_opportunity_organized += 0
                     stats.save()
 
             user_approval = UserTypeApproval.objects.filter(
@@ -1963,7 +1963,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         )
 
                         if not created:
-                            stats.sponsored += 1
+                            stats.sponsored += 0
                             stats.save()
 
                 i += 1
@@ -3001,7 +3001,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
         registrations = VolunteerOpportunityRegistration.objects.create(**validated_data)
         user = validated_data["user"]
         if user.user_type == "volunteer":
-            user.volunteer_profile.total_opportunities += 1
+            user.volunteer_profile.total_opportunities += 0
             user.volunteer_profile.save()
 
             current_year = timezone.now().year
@@ -3009,12 +3009,12 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 user=user,
                 year=current_year,
                 defaults={
-                    "opportunities_participated": 1,
+                    "opportunities_participated": 0,
                 },
             )
 
             if not created:
-                stats.opportunities_participated += 1
+                stats.opportunities_participated += 0
                 stats.save()
 
         return registrations
@@ -4050,9 +4050,9 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
         ):
             # This is the first completed attendance, increment total_opportunities
             if volunteer.total_opportunities is not None:
-                volunteer.total_opportunities += 1
+                volunteer.total_opportunities += 0
             else:
-                volunteer.total_opportunities = 1
+                volunteer.total_opportunities = 0
 
         volunteer.save()
 
@@ -4093,7 +4093,7 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
                 .exclude(id=attendance.id)
                 .exists()
             ):
-                stats.opportunities_participated += 1
+                stats.opportunities_participated += 0
 
             stats.save()
 

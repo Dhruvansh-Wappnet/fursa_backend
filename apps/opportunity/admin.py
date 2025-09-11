@@ -209,7 +209,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         opportunity.save()
 
         if opportunity.created_by.user_type == "volunteer":
-            opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+            opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
             current_year = timezone.now().year
@@ -221,7 +221,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 },
             )
             if not created:
-                stats.opportunities_organized -= 1
+                stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
@@ -236,12 +236,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 },
             )
             if not created:
-                stats.organization_hours -= (
-                    (opportunity.end_date - opportunity.start_date).total_seconds()
-                    / 86400
-                    * opportunity.volunteer_hours_per_day
-                )
-                stats.vol_opportunity_organized -= 1
+                stats.vol_opportunity_organized -= 0
                 stats.save()
 
         # Send notification to the creator
@@ -389,7 +384,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     },
                 )
                 if not created:
-                    stats.opportunities_organized -= 1
+                    stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
@@ -404,12 +399,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     },
                 )
                 if not created:
-                    stats.organization_hours -= (
-                        (opportunity.end_date - opportunity.start_date).total_seconds()
-                        / 86400
-                        * opportunity.volunteer_hours_per_day
-                    )
-                    stats.vol_opportunity_organized -= 1
+                    stats.vol_opportunity_organized -= 0
                     stats.save()
 
             # Send notification to the creator
@@ -737,7 +727,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         opportunity.save()
 
         if opportunity.created_by.user_type == "volunteer":
-            opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+            opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
             current_year = timezone.now().year
@@ -749,7 +739,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 },
             )
             if not created:
-                stats.opportunities_organized -= 1
+                stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
@@ -764,10 +754,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 },
             )
             if not created:
-                stats.organization_hours -= (
-                    opportunity.end_date - opportunity.start_date
-                ).total_seconds() / 3600
-                stats.learn_opportunity_organized -= 1
+                stats.learn_opportunity_organized -= 0
                 stats.save()
 
         # Send notification to the creator
@@ -903,7 +890,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             updated += 1
 
             if opportunity.created_by.user_type == "volunteer":
-                opportunity.created_by.volunteer_profile.opportunities_organized -= 1
+                opportunity.created_by.volunteer_profile.opportunities_organized -= 0
                 opportunity.created_by.volunteer_profile.save()
 
                 current_year = timezone.now().year
@@ -915,7 +902,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                     },
                 )
                 if not created:
-                    stats.opportunities_organized -= 1
+                    stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
@@ -930,10 +917,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                     },
                 )
                 if not created:
-                    stats.organization_hours -= (
-                        opportunity.end_date - opportunity.start_date
-                    ).total_seconds() / 3600
-                    stats.learn_opportunity_organized -= 1
+                    stats.learn_opportunity_organized -= 0
                     stats.save()
 
             # Send notification to the creator

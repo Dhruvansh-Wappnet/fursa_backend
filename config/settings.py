@@ -280,7 +280,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     "update-volunteer-statistics": {
         "task": "apps.volunteerprofile.tasks.update_volunteer_statistics",
-        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+        "schedule": crontab(minute=0),  # Runs at the start of every hour
+    },
+    "update_organized_statistics": {
+        "task": "apps.volunteerprofile.tasks.update_organized_statistics",
+        "schedule": crontab(minute=0),  # Runs at the start of every hour
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
