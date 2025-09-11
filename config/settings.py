@@ -278,13 +278,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.opportunity.tasks.send_completion_notification",
         "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
-    "update-volunteer-statistics": {
-        "task": "apps.volunteerprofile.tasks.update_volunteer_statistics",
-        "schedule": crontab(minute=0),  # Runs at the start of every hour
-    },
-    "update_organized_statistics": {
-        "task": "apps.volunteerprofile.tasks.update_organized_statistics",
-        "schedule": crontab(minute=0),  # Runs at the start of every hour
+    # In your Celery beat schedule
+    'update-all-statistics': {
+        'task': 'apps.volunteerprofile.tasks.update_all_statistics',
+        'schedule': crontab(minute=0),  # Run every hour
+        # "schedule": crontab(minute="*/1"),
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",

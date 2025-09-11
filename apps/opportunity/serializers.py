@@ -715,13 +715,12 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 user=user,
                 year=current_year,
                 defaults={
-                    "organization_hours": organization_hours,
+                    "organization_hours": 0,
                     "vol_opportunity_organized": 0,
                 },
             )
 
             if not created:
-                stats.organization_hours += organization_hours
                 stats.vol_opportunity_organized += 0
                 stats.save()
 
@@ -1856,13 +1855,12 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     user=user,
                     year=current_year,
                     defaults={
-                        "organization_hours": organization_hours,
+                        "organization_hours": 0,
                         "learn_opportunity_organized": 0,
                     },
                 )
 
                 if not created:
-                    stats.organization_hours += organization_hours
                     stats.learn_opportunity_organized += 0
                     stats.save()
 
@@ -2639,6 +2637,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     qr_code_url = serializers.SerializerMethodField(read_only=True)
     volunteer_uuid = serializers.SerializerMethodField(read_only=True)
     is_attended = serializers.SerializerMethodField(read_only=True)
+    date_wise_attended = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -2656,13 +2655,14 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
             "is_attended",
+            "date_wise_attended",
         ]
         read_only_fields = [
             "id",
             "user",
             "registration_date",
             "status",
-            "full_name",
+            "full_name",    
             "user_email",
             "user_contact_number",
             "team",
@@ -2670,6 +2670,13 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
         ]
+    
+    def get_date_wise_attended(self, obj):
+        # Get the dates on which the user attended this opportunity
+        attended_dates = VolunteerOpportunityAttendance.objects.filter(
+            registration=obj, is_attended=True
+        ).values_list("attended_date", flat=True)
+        return list(attended_dates)
 
     def get_is_attended(self, obj):
         # Check if the user has attended today for this opportunity
