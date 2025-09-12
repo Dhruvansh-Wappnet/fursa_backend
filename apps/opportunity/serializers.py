@@ -844,7 +844,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     )
 
                     if not created:
-                        stats.sponsored += 0
+                        stats.sponsored += 1
                         stats.save()
 
             i += 1
@@ -1961,7 +1961,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         )
 
                         if not created:
-                            stats.sponsored += 0
+                            stats.sponsored += 1
                             stats.save()
 
                 i += 1
