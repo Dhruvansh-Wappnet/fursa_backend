@@ -31,12 +31,14 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.my_calendar.models import MyCalendar
+from apps.notification.utils import create_notification_for_users
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -3752,16 +3754,44 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         registration = self.validated_data["registration"]
+        volunteer = self.validated_data["volunteer"]
+        opportunity = self.validated_data["opportunity"]
 
         # Remove time-slot assignment if exists
         LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
-        # Always HARD DELETE registration
         registration.delete()
 
+        #  SEND EMAIL TO REMOVED USER (ONLY USER, NOT CREATOR)
+        context = {
+            "user": volunteer,
+            "opportunity": opportunity,
+        }
+
+        send_dynamic_email(
+            template_name="learnserve_unregister_notification",
+            user=volunteer,
+            context=context,
+        )
+
+        #  SEND NOTIFICATION TO REMOVED USER ONLY
+        create_notification_for_users(
+            title_en=f"You have been removed from '{opportunity.title_en}'",
+            title_ar=f"تمت إزالتك من '{opportunity.title_ar}'",
+            message_en=(
+                f"You have been removed from the opportunity '{opportunity.title_en}'. "
+                f"If you believe this was a mistake, please contact the organizer."
+            ),
+            message_ar=(
+                f"لقد تمت إزالتك من الفرصة '{opportunity.title_ar}'. "
+                "إذا كنت تعتقد أن هذا خطأ، يرجى التواصل مع المنظم."
+            ),
+            user_ids=[volunteer.id],
+        )
+
         return {
-            "removed_user_id": registration.user.id,
-            "opportunity_id": registration.opportunity.id,
+            "removed_user_id": volunteer.id,
+            "opportunity_id": opportunity.id,
         }
 
 
