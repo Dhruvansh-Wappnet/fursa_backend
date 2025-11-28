@@ -3679,6 +3679,92 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
         return representation
 
 
+class LearnServeUnregisterSerializer(serializers.Serializer):
+    opportunity_id = serializers.UUIDField(write_only=True)
+    user_id = serializers.IntegerField(write_only=True)
+
+    class Meta:
+        fields = ["opportunity_id", "user_id"]
+
+    def validate(self, data):
+        request_user = self.context["request"].user
+
+        # Fetch opportunity
+        try:
+            opportunity = LearnServeOpportunity.objects.get(id=data["opportunity_id"])
+        except LearnServeOpportunity.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "opportunity": {
+                        "en": "Opportunity not found.",
+                        "ar": "لم يتم العثور على الفرصة.",
+                    }
+                }
+            )
+
+        data["opportunity"] = opportunity
+
+        # Only Owner Can Remove
+        if opportunity.created_by != request_user:
+            raise serializers.ValidationError(
+                {
+                    "permission": {
+                        "en": "Only opportunity owner can remove volunteers.",
+                        "ar": "يمكن لمالك الفرصة فقط إزالة المتطوعين.",
+                    }
+                }
+            )
+
+        # Fetch volunteer user
+        try:
+            volunteer = User.objects.get(id=data["user_id"])
+        except User.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Volunteer not found.",
+                        "ar": "لم يتم العثور على المتطوع.",
+                    }
+                }
+            )
+
+        data["volunteer"] = volunteer
+
+        # Check registration exists
+        try:
+            registration = LearnServeOpportunityRegistration.objects.get(
+                opportunity=opportunity,
+                user=volunteer,
+                is_deleted=False,
+            )
+        except LearnServeOpportunityRegistration.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "registration": {
+                        "en": "User is not registered for this opportunity.",
+                        "ar": "المستخدم غير مسجل في هذه الفرصة.",
+                    }
+                }
+            )
+
+        data["registration"] = registration
+        return data
+
+    def save(self, **kwargs):
+        registration = self.validated_data["registration"]
+
+        # Remove time-slot assignment if exists
+        LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
+
+        # Always HARD DELETE registration
+        registration.delete()
+
+        return {
+            "removed_user_id": registration.user.id,
+            "opportunity_id": registration.opportunity.id,
+        }
+
+
 class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerializer):
     user_full_name = serializers.SerializerMethodField()
     time_slot = serializers.SerializerMethodField()
