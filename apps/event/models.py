@@ -134,6 +134,17 @@ class Event(BaseModel):
         limit_choices_to={"choice_type__name": "event_interest"},
     )
 
+    participation_type = models.ForeignKey(
+        MasterChoice,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="event_participation_types",
+        limit_choices_to={"choice_type__name": "event_participation_type"},
+    )
+
+    registration_link = models.URLField(null=True, blank=True)
+
     # Created by
     created_by = models.ForeignKey(
         OrganizationProfile, on_delete=models.CASCADE, related_name="events"
