@@ -106,7 +106,7 @@ def send_contact_us_mail(contact):
 
         try:
             # Attempt to use dynamic email template
-            template = EmailTemplate.objects.get(name="contact_us_notification")
+            template = EmailTemplate.objects.get(name="contact_us_notification", language="en")
             subject = render_email_template_string(template.subject, context)
             html_message = render_email_template_with_base(template.content, context)
             plain_message = strip_tags(html_message)

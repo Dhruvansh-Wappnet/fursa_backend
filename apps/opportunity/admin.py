@@ -38,7 +38,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "created_by",
     )
 
-    actions = ["approve_deletion_requests", "reject_deletion_requests"]
+    # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
     def approval_actions(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
@@ -560,7 +560,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "created_by",
     )
 
-    actions = ["approve_deletion_requests", "reject_deletion_requests"]
+    # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
     def approval_actions(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:

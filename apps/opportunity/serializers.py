@@ -703,7 +703,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 stats.save()
 
         if user.user_type == "organization":
-            organization_hours = (
+            organization_hours = (  # noqa
                 (opportunity.end_date - opportunity.start_date).total_seconds()
                 / 86400
                 * opportunity.volunteer_hours_per_day
@@ -1845,7 +1845,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     stats.save()
 
             if user.user_type == "organization":
-                organization_hours = (
+                organization_hours = (  # noqa
                     opportunity.end_date - opportunity.start_date
                 ).total_seconds() / 3600
 
@@ -2662,7 +2662,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            "full_name",    
+            "full_name",
             "user_email",
             "user_contact_number",
             "team",
@@ -2670,7 +2670,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
         ]
-    
+
     def get_date_wise_attended(self, obj):
         # Get the dates on which the user attended this opportunity
         attended_dates = VolunteerOpportunityAttendance.objects.filter(
@@ -2767,6 +2767,16 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             "user": {
                                 "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
                                 "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
+                if user.manually_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account is currently suspended. You cannot register for new opportunities",
+                                "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
                             }
                         }
                     )
@@ -3374,6 +3384,16 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                         "user": {
                             "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
                             "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                        }
+                    }
+                )
+
+            if user.manually_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account is currently suspended. You cannot register for new opportunities",
+                            "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
                         }
                     }
                 )
