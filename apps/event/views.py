@@ -346,11 +346,11 @@ class EventViewSet(viewsets.ModelViewSet):
         today = now().date()
         queryset = queryset.annotate(
             is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
+                When(start_date__gte=today, then=Value(0)),  # Future or today
                 default=Value(1),  # Past
                 output_field=IntegerField(),
             )
-        ).order_by("is_future", "due_date")
+        ).order_by("is_future", "start_date")
 
         return queryset
 
