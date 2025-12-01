@@ -208,6 +208,7 @@ class CustomUserSerializer(serializers.ModelSerializer):
     is_public = serializers.SerializerMethodField()
     user_contact_number = serializers.SerializerMethodField(read_only=True)
     nickname = serializers.SerializerMethodField()
+    emergency_contact_relationship_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User  # Assuming CustomUser, not User
@@ -223,6 +224,8 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "country_code",
             "phone_number",
             "nationality",
+            "dob",
+            "birth_year",
             "instagram_link",
             "whatsapp_link",
             "linkedin_link",
@@ -232,6 +235,12 @@ class CustomUserSerializer(serializers.ModelSerializer):
             "is_public",
             "user_contact_number",
             "nickname",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_country_code",
+            "emergency_contact_civil_id",
+            "emergency_contact_relationship",
+            "emergency_contact_relationship_display",
         ]
         read_only_fields = ["id", "email", "user_type", "full_name"]
 
@@ -267,6 +276,11 @@ class CustomUserSerializer(serializers.ModelSerializer):
             return None
         except VolunteerProfile.DoesNotExist:
             return None
+
+    def get_emergency_contact_relationship_display(self, obj):
+        if obj.emergency_contact_relationship:
+            return MasterChoiceSerializer(obj.emergency_contact_relationship).data
+        return None
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
@@ -2658,6 +2672,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "volunteer_uuid",
             "is_attended",
             "date_wise_attended",
+            "created_at",
         ]
         read_only_fields = [
             "id",
@@ -2671,6 +2686,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "role",
             "qr_code_url",
             "volunteer_uuid",
+            "created_at",
         ]
 
     def get_date_wise_attended(self, obj):
@@ -2769,16 +2785,6 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             "user": {
                                 "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
                                 "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
-                            }
-                        }
-                    )
-
-                if user.manually_banned:
-                    raise ValidationError(
-                        {
-                            "user": {
-                                "en": "Your account is currently suspended. You cannot register for new opportunities",
-                                "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
                             }
                         }
                     )
@@ -3390,16 +3396,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     }
                 )
 
-            if user.manually_banned:
-                raise ValidationError(
-                    {
-                        "user": {
-                            "en": "Your account is currently suspended. You cannot register for new opportunities",
-                            "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
-                        }
-                    }
-                )
-
             if user.user_type != UserType.VOLUNTEERS:
                 raise serializers.ValidationError(
                     {
@@ -3609,6 +3605,9 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 required_age_from = 7  # Default minimum age if not specified
 
             if required_age_to is None:
+                print("11111111111111111111111111111")
+                print("User Age:", user_age)
+                print("Required Age From:", required_age_from)
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
                     raise ValidationError(

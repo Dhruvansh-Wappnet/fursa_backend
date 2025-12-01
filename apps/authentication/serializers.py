@@ -61,6 +61,18 @@ class UserSerializer(serializers.ModelSerializer):
     country_code = serializers.CharField(max_length=5, required=False)
     birth_year = serializers.IntegerField(required=False)
     nationality = serializers.CharField(required=False)
+    
+    # Emergency contact fields (required for volunteers under 18)
+    emergency_contact_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    emergency_contact_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    emergency_contact_country_code = serializers.CharField(max_length=10, required=False, allow_blank=True)
+    emergency_contact_civil_id = serializers.CharField(max_length=12, required=False, allow_blank=True)
+    emergency_contact_relationship = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="emergency_contact_relationship"),
+        required=False,
+        allow_null=True,
+    )
+    emergency_contact_relationship_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -95,6 +107,12 @@ class UserSerializer(serializers.ModelSerializer):
             "is_banned",
             "preferred_language",
             "company_name",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_country_code",
+            "emergency_contact_civil_id",
+            "emergency_contact_relationship",
+            "emergency_contact_relationship_display",
         ]
         extra_kwargs = {
             "password": {"write_only": True, "required": False},
@@ -117,6 +135,11 @@ class UserSerializer(serializers.ModelSerializer):
     def get_organizer_type_display(self, obj):
         if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
             return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
+        return None
+
+    def get_emergency_contact_relationship_display(self, obj):
+        if obj.emergency_contact_relationship:
+            return MasterChoiceSerializer(obj.emergency_contact_relationship).data
         return None
 
     def to_representation(self, instance):
@@ -206,6 +229,82 @@ class UserSerializer(serializers.ModelSerializer):
                         }
                     }
                 )
+        
+        # Validate emergency contact fields for volunteers under 18
+        user_type = attrs.get("user_type")
+        dob = attrs.get("dob")
+        
+        if user_type == UserType.VOLUNTEERS and dob:
+            # Calculate age from DOB
+            from datetime import date
+            if isinstance(dob, str):
+                from datetime import datetime
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            
+            today = date.today()
+            age = today.year - dob.year
+            # Adjust age if birthday hasn't occurred yet this year
+            if (today.month, today.day) < (dob.month, dob.day):
+                age -= 1
+            
+            # If volunteer is under 18, emergency contact fields are required
+            if age < 18:
+                import re
+                errors = {}
+                
+                # Validate emergency_contact_name
+                emergency_contact_name = attrs.get("emergency_contact_name", "").strip()
+                if not emergency_contact_name:
+                    errors["emergency_contact_name"] = {
+                        "en": "Emergency contact name is required for volunteers under 18.",
+                        "ar": "اسم جهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                elif len(emergency_contact_name) > 100:
+                    errors["emergency_contact_name"] = {
+                        "en": "Emergency contact name cannot exceed 100 characters.",
+                        "ar": "لا يمكن أن يتجاوز اسم جهة الاتصال في حالات الطوارئ 100 حرف.",
+                    }
+                
+                # Validate emergency_contact_phone
+                emergency_contact_phone = attrs.get("emergency_contact_phone", "").strip()
+                if not emergency_contact_phone:
+                    errors["emergency_contact_phone"] = {
+                        "en": "Emergency contact phone number is required for volunteers under 18.",
+                        "ar": "رقم هاتف جهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                
+                # Validate emergency_contact_country_code
+                emergency_contact_country_code = attrs.get("emergency_contact_country_code", "").strip()
+                if not emergency_contact_country_code:
+                    errors["emergency_contact_country_code"] = {
+                        "en": "Emergency contact country code is required for volunteers under 18.",
+                        "ar": "رمز البلد لجهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                
+                # Validate emergency_contact_civil_id
+                emergency_contact_civil_id = attrs.get("emergency_contact_civil_id", "").strip()
+                if not emergency_contact_civil_id:
+                    errors["emergency_contact_civil_id"] = {
+                        "en": "Emergency contact civil ID is required for volunteers under 18.",
+                        "ar": "الرقم المدني لجهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                elif not re.match(r"^[23]\d{11}$", emergency_contact_civil_id):
+                    errors["emergency_contact_civil_id"] = {
+                        "en": "Civil ID must be exactly 12 digits and start with 2 or 3.",
+                        "ar": "يجب أن يكون الرقم المدني 12 رقمًا بالضبط ويبدأ بـ 2 أو 3.",
+                    }
+                
+                # Validate emergency_contact_relationship
+                emergency_contact_relationship = attrs.get("emergency_contact_relationship")
+                if not emergency_contact_relationship:
+                    errors["emergency_contact_relationship"] = {
+                        "en": "Emergency contact relationship is required for volunteers under 18.",
+                        "ar": "علاقة جهة الاتصال في حالات الطوارئ مطلوبة للمتطوعين تحت سن 18.",
+                    }
+                
+                if errors:
+                    raise ValidationError(errors)
+        
         return super().validate(attrs)
 
     def is_valid_password(self, password):
@@ -232,6 +331,14 @@ class UserSerializer(serializers.ModelSerializer):
         volunteer_is_verified = validated_data.pop("volunteer_is_verified", False)
         country_code = validated_data.pop("country_code", None)
         nationality = validated_data.pop("nationality", None)
+        
+        # Pop emergency contact fields
+        emergency_contact_name = validated_data.pop("emergency_contact_name", None)
+        emergency_contact_phone = validated_data.pop("emergency_contact_phone", None)
+        emergency_contact_country_code = validated_data.pop("emergency_contact_country_code", None)
+        emergency_contact_civil_id = validated_data.pop("emergency_contact_civil_id", None)
+        emergency_contact_relationship = validated_data.pop("emergency_contact_relationship", None)
+        
         validated_data["is_active"] = False
 
         if validated_data.get("dob"):
@@ -252,6 +359,14 @@ class UserSerializer(serializers.ModelSerializer):
         user.birth_year = birth_year
         user.country_code = country_code
         user.nationality = nationality
+        
+        # Save emergency contact fields
+        user.emergency_contact_name = emergency_contact_name
+        user.emergency_contact_phone = emergency_contact_phone
+        user.emergency_contact_country_code = emergency_contact_country_code
+        user.emergency_contact_civil_id = emergency_contact_civil_id
+        user.emergency_contact_relationship = emergency_contact_relationship
+        
         user.save()
 
         if user_type == UserType.VOLUNTEERS:
@@ -606,6 +721,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
     birth_year = serializers.IntegerField(required=False)
     nationality = serializers.CharField(required=False)
     gender_display = serializers.SerializerMethodField()
+    emergency_contact_relationship_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -626,6 +742,12 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "nationality",
             "gender_display",
             "preferred_language",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_country_code",
+            "emergency_contact_civil_id",
+            "emergency_contact_relationship",
+            "emergency_contact_relationship_display",
         ]
         extra_kwargs = {
             "password": {"read_only": True},
@@ -653,6 +775,11 @@ class AccountInfoSerializer(serializers.ModelSerializer):
 
     def get_full_name(self, obj):
         return obj.get_full_name()
+
+    def get_emergency_contact_relationship_display(self, obj):
+        if obj.emergency_contact_relationship:
+            return MasterChoiceSerializer(obj.emergency_contact_relationship).data
+        return None
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
@@ -714,6 +841,18 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     longitude = serializers.FloatField(required=False)
     nationality = serializers.CharField(required=False)
     company_name = serializers.CharField(required=False, allow_blank=True)
+    
+    # Emergency contact fields (required for volunteers under 18)
+    emergency_contact_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    emergency_contact_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    emergency_contact_country_code = serializers.CharField(max_length=10, required=False, allow_blank=True)
+    emergency_contact_civil_id = serializers.CharField(max_length=12, required=False, allow_blank=True)
+    emergency_contact_relationship = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="emergency_contact_relationship"),
+        required=False,
+        allow_null=True,
+    )
+    emergency_contact_relationship_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -749,6 +888,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nationality",
             "preferred_language",
             "company_name",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "emergency_contact_country_code",
+            "emergency_contact_civil_id",
+            "emergency_contact_relationship",
+            "emergency_contact_relationship_display",
         )
         extra_kwargs = {
             "social_profile_pic_url": {"required": False},
@@ -768,6 +913,11 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     def get_organizer_type_display(self, obj):
         if hasattr(obj, "organizer_profile") and obj.organizer_profile._organizer_type:
             return MasterChoiceSerializer(obj.organizer_profile._organizer_type).data
+        return None
+
+    def get_emergency_contact_relationship_display(self, obj):
+        if obj.emergency_contact_relationship:
+            return MasterChoiceSerializer(obj.emergency_contact_relationship).data
         return None
 
     def to_representation(self, instance):
@@ -843,6 +993,81 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+        
+        # Validate emergency contact fields for volunteers under 18
+        dob = data.get("dob")
+        
+        if user_type == UserType.VOLUNTEERS and dob:
+            # Calculate age from DOB
+            from datetime import date
+            if isinstance(dob, str):
+                from datetime import datetime
+                dob = datetime.strptime(dob, "%Y-%m-%d").date()
+            
+            today = date.today()
+            age = today.year - dob.year
+            # Adjust age if birthday hasn't occurred yet this year
+            if (today.month, today.day) < (dob.month, dob.day):
+                age -= 1
+            
+            # If volunteer is under 18, emergency contact fields are required
+            if age < 18:
+                import re
+                errors = {}
+                
+                # Validate emergency_contact_name
+                emergency_contact_name = data.get("emergency_contact_name", "").strip()
+                if not emergency_contact_name:
+                    errors["emergency_contact_name"] = {
+                        "en": "Emergency contact name is required for volunteers under 18.",
+                        "ar": "اسم جهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                elif len(emergency_contact_name) > 100:
+                    errors["emergency_contact_name"] = {
+                        "en": "Emergency contact name cannot exceed 100 characters.",
+                        "ar": "لا يمكن أن يتجاوز اسم جهة الاتصال في حالات الطوارئ 100 حرف.",
+                    }
+                
+                # Validate emergency_contact_phone
+                emergency_contact_phone = data.get("emergency_contact_phone", "").strip()
+                if not emergency_contact_phone:
+                    errors["emergency_contact_phone"] = {
+                        "en": "Emergency contact phone number is required for volunteers under 18.",
+                        "ar": "رقم هاتف جهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                
+                # Validate emergency_contact_country_code
+                emergency_contact_country_code = data.get("emergency_contact_country_code", "").strip()
+                if not emergency_contact_country_code:
+                    errors["emergency_contact_country_code"] = {
+                        "en": "Emergency contact country code is required for volunteers under 18.",
+                        "ar": "رمز البلد لجهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                
+                # Validate emergency_contact_civil_id
+                emergency_contact_civil_id = data.get("emergency_contact_civil_id", "").strip()
+                if not emergency_contact_civil_id:
+                    errors["emergency_contact_civil_id"] = {
+                        "en": "Emergency contact civil ID is required for volunteers under 18.",
+                        "ar": "الرقم المدني لجهة الاتصال في حالات الطوارئ مطلوب للمتطوعين تحت سن 18.",
+                    }
+                elif not re.match(r"^[23]\d{11}$", emergency_contact_civil_id):
+                    errors["emergency_contact_civil_id"] = {
+                        "en": "Civil ID must be exactly 12 digits and start with 2 or 3.",
+                        "ar": "يجب أن يكون الرقم المدني 12 رقمًا بالضبط ويبدأ بـ 2 أو 3.",
+                    }
+                
+                # Validate emergency_contact_relationship
+                emergency_contact_relationship = data.get("emergency_contact_relationship")
+                if not emergency_contact_relationship:
+                    errors["emergency_contact_relationship"] = {
+                        "en": "Emergency contact relationship is required for volunteers under 18.",
+                        "ar": "علاقة جهة الاتصال في حالات الطوارئ مطلوبة للمتطوعين تحت سن 18.",
+                    }
+                
+                if errors:
+                    raise ValidationError(errors)
+        
         return data
 
     def create(self, validated_data):
@@ -866,6 +1091,13 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         birth_year = validated_data.pop("birth_year", None)
         dob = validated_data.pop("dob", None)
 
+        # Pop emergency contact fields
+        emergency_contact_name = validated_data.pop("emergency_contact_name", None)
+        emergency_contact_phone = validated_data.pop("emergency_contact_phone", None)
+        emergency_contact_country_code = validated_data.pop("emergency_contact_country_code", None)
+        emergency_contact_civil_id = validated_data.pop("emergency_contact_civil_id", None)
+        emergency_contact_relationship = validated_data.pop("emergency_contact_relationship", None)
+        
         volunteer_data = {
             "nickname": validated_data.pop("nickname", ""),
             "_gender": validated_data.pop("gender", None),
@@ -927,6 +1159,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user.dob = dob
             user.country_code = country_code
             user.nationality = nationality
+            # Update emergency contact fields
+            user.emergency_contact_name = emergency_contact_name or user.emergency_contact_name
+            user.emergency_contact_phone = emergency_contact_phone or user.emergency_contact_phone
+            user.emergency_contact_country_code = emergency_contact_country_code or user.emergency_contact_country_code
+            user.emergency_contact_civil_id = emergency_contact_civil_id or user.emergency_contact_civil_id
+            user.emergency_contact_relationship = emergency_contact_relationship or user.emergency_contact_relationship
             user.last_login = now()
             user.save()
             user._is_new_user = False
@@ -946,6 +1184,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user.dob = dob
             user.country_code = country_code
             user.nationality = nationality
+            # Save emergency contact fields
+            user.emergency_contact_name = emergency_contact_name
+            user.emergency_contact_phone = emergency_contact_phone
+            user.emergency_contact_country_code = emergency_contact_country_code
+            user.emergency_contact_civil_id = emergency_contact_civil_id
+            user.emergency_contact_relationship = emergency_contact_relationship
             user.save()
 
         if user_type == UserType.VOLUNTEERS:
