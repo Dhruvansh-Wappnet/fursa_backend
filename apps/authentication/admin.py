@@ -61,7 +61,7 @@ class CustomUserAdmin(UserAdmin):
     search_fields = ("email", "username", "phone_number")
     ordering = ("email",)
     filter_horizontal = ("interests",)
-    actions = ["ban_user", "unban_user"]  # Added actions
+    # actions = ["ban_user", "unban_user"]  # Added actions
 
     fieldsets = (
         (

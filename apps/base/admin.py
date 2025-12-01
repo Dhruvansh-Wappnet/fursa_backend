@@ -8,14 +8,14 @@ from django.utils.html import format_html
 from rest_framework.authtoken.models import TokenProxy
 
 from .models import BannerImage
-# from .models import ChoiceType
+from .models import ChoiceType
 from .models import Config
-# from .models import MasterChoice
+from .models import MasterChoice
 from apps.volunteerprofile.models import Badge
 
 # Register your models here.
-# admin.site.register(ChoiceType)
-# admin.site.register(MasterChoice)
+admin.site.register(ChoiceType)
+admin.site.register(MasterChoice)
 
 
 class BannerImageAdmin(admin.ModelAdmin):

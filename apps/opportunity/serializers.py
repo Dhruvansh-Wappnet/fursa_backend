@@ -31,12 +31,14 @@ from apps.authentication.models import CustomUser as User
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
+from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.my_calendar.models import MyCalendar
+from apps.notification.utils import create_notification_for_users
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.organizationprofile.constants import OrganizationStatusChoices
@@ -703,7 +705,7 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 stats.save()
 
         if user.user_type == "organization":
-            organization_hours = (
+            organization_hours = (  # noqa
                 (opportunity.end_date - opportunity.start_date).total_seconds()
                 / 86400
                 * opportunity.volunteer_hours_per_day
@@ -1845,7 +1847,7 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     stats.save()
 
             if user.user_type == "organization":
-                organization_hours = (
+                organization_hours = (  # noqa
                     opportunity.end_date - opportunity.start_date
                 ).total_seconds() / 3600
 
@@ -2662,7 +2664,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "user",
             "registration_date",
             "status",
-            "full_name",    
+            "full_name",
             "user_email",
             "user_contact_number",
             "team",
@@ -2670,7 +2672,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
         ]
-    
+
     def get_date_wise_attended(self, obj):
         # Get the dates on which the user attended this opportunity
         attended_dates = VolunteerOpportunityAttendance.objects.filter(
@@ -2767,6 +2769,16 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
                             "user": {
                                 "en": "Your account has been suspended due to repeated non-attendance. Please contact support for assistance.",
                                 "ar": "تم تعليق حسابك بسبب التغيب المتكرر. يرجى التواصل مع الدعم للحصول على المساعدة",
+                            }
+                        }
+                    )
+
+                if user.manually_banned:
+                    raise ValidationError(
+                        {
+                            "user": {
+                                "en": "Your account is currently suspended. You cannot register for new opportunities",
+                                "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
                             }
                         }
                     )
@@ -3378,6 +3390,16 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                     }
                 )
 
+            if user.manually_banned:
+                raise ValidationError(
+                    {
+                        "user": {
+                            "en": "Your account is currently suspended. You cannot register for new opportunities",
+                            "ar": "تم تعليق حسابك حاليًا. لا يمكنك التسجيل في فرص جديدة",
+                        }
+                    }
+                )
+
             if user.user_type != UserType.VOLUNTEERS:
                 raise serializers.ValidationError(
                     {
@@ -3657,6 +3679,120 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
         if assignment and assignment.time_slot:
             representation["time_slot_id"] = assignment.time_slot.id
         return representation
+
+
+class LearnServeUnregisterSerializer(serializers.Serializer):
+    opportunity_id = serializers.UUIDField(write_only=True)
+    user_id = serializers.IntegerField(write_only=True)
+
+    class Meta:
+        fields = ["opportunity_id", "user_id"]
+
+    def validate(self, data):
+        request_user = self.context["request"].user
+
+        # Fetch opportunity
+        try:
+            opportunity = LearnServeOpportunity.objects.get(id=data["opportunity_id"])
+        except LearnServeOpportunity.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "opportunity": {
+                        "en": "Opportunity not found.",
+                        "ar": "لم يتم العثور على الفرصة.",
+                    }
+                }
+            )
+
+        data["opportunity"] = opportunity
+
+        # Only Owner Can Remove
+        if opportunity.created_by != request_user:
+            raise serializers.ValidationError(
+                {
+                    "permission": {
+                        "en": "Only opportunity owner can remove volunteers.",
+                        "ar": "يمكن لمالك الفرصة فقط إزالة المتطوعين.",
+                    }
+                }
+            )
+
+        # Fetch volunteer user
+        try:
+            volunteer = User.objects.get(id=data["user_id"])
+        except User.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "user": {
+                        "en": "Volunteer not found.",
+                        "ar": "لم يتم العثور على المتطوع.",
+                    }
+                }
+            )
+
+        data["volunteer"] = volunteer
+
+        # Check registration exists
+        try:
+            registration = LearnServeOpportunityRegistration.objects.get(
+                opportunity=opportunity,
+                user=volunteer,
+                is_deleted=False,
+            )
+        except LearnServeOpportunityRegistration.DoesNotExist:
+            raise serializers.ValidationError(
+                {
+                    "registration": {
+                        "en": "User is not registered for this opportunity.",
+                        "ar": "المستخدم غير مسجل في هذه الفرصة.",
+                    }
+                }
+            )
+
+        data["registration"] = registration
+        return data
+
+    def save(self, **kwargs):
+        registration = self.validated_data["registration"]
+        volunteer = self.validated_data["volunteer"]
+        opportunity = self.validated_data["opportunity"]
+
+        # Remove time-slot assignment if exists
+        LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
+
+        registration.delete()
+
+        #  SEND EMAIL TO REMOVED USER (ONLY USER, NOT CREATOR)
+        context = {
+            "user": volunteer,
+            "opportunity": opportunity,
+        }
+
+        send_dynamic_email(
+            template_name="learnserve_unregister_notification",
+            user=volunteer,
+            context=context,
+        )
+
+        #  SEND NOTIFICATION TO REMOVED USER ONLY
+        create_notification_for_users(
+            title_en=f"You have been removed from '{opportunity.title_en}'",
+            title_ar=f"تمت إزالتك من '{opportunity.title_ar}'",
+            message_en=(
+                f"You have been removed from the opportunity '{opportunity.title_en}'. "
+                f"If you believe this was a mistake, please contact the organizer."
+            ),
+            message_ar=(
+                f"لقد تمت إزالتك من الفرصة '{opportunity.title_ar}'. "
+                "إذا كنت تعتقد أن هذا خطأ، يرجى التواصل مع المنظم."
+            ),
+            user_ids=[volunteer.id],
+        )
+
+        return {
+            "removed_user_id": volunteer.id,
+            "opportunity_id": opportunity.id,
+        }
 
 
 class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerializer):

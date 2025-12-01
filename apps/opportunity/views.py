@@ -66,6 +66,7 @@ from .serializers import LearnServeOpportunityListRegistrationSerializer
 from .serializers import LearnServeOpportunityRegistrationSerializer
 from .serializers import LearnServeOpportunitySerializer
 from .serializers import LearnServeOpportunityTimeSlotSerializer
+from .serializers import LearnServeUnregisterSerializer
 from .serializers import OpportunityFeedbackSerializer
 from .serializers import ScanPermissionBulkSerializer
 from .serializers import UpdateAttendanceSerializer
@@ -607,7 +608,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         """
         try:
             instance = self.get_object()
-            
+
             # Verify the user is the creator
             if instance.created_by != request.user:
                 return CustomResponse(
@@ -616,19 +617,21 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     message_ar="فقط منشئ هذه الفرصة يمكنه تحديث الصور.",
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
-            
+
             # Import here to avoid circular imports
             from .models import OpportunityImage
-            
+
             # Handle new image uploads
             for key in request.FILES:
-                if key.startswith("opportunity_images_") or key.startswith("new_opportunity_images_"):
+                if key.startswith("opportunity_images_") or key.startswith(
+                    "new_opportunity_images_"
+                ):
                     OpportunityImage.objects.create(
                         learn_serve_opportunity=instance,
                         image=request.FILES[key],
                         is_after_completed=True,  # Mark as after completion
                     )
-            
+
             # Handle existing image updates if provided
             existing_image_ids = request.POST.getlist("existing_image_ids", [])
             if existing_image_ids:
@@ -638,7 +641,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 for image in new_images:
                     image.learn_serve_opportunity = instance
                     image.save()
-            
+
             # Return updated serializer data
             serializer = self.get_serializer(instance)
             return CustomResponse(
@@ -647,7 +650,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 message_ar="تم تحديث صور الفرصة بنجاح",
                 status_code=status.HTTP_200_OK,
             )
-            
+
         except ValidationError as e:
             return CustomResponse(
                 data=None,
@@ -1075,6 +1078,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
             message_ar="تم حذف الفرصة بنجاح",
             status_code=status.HTTP_204_NO_CONTENT,
         )
+
     @action(detail=True, methods=["patch"], permission_classes=[permissions.IsAuthenticated])
     def update_images(self, request, pk=None):
         """
@@ -1083,7 +1087,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         """
         try:
             instance = self.get_object()
-            
+
             # Verify the user is the creator
             if instance.created_by != request.user:
                 return CustomResponse(
@@ -1092,19 +1096,21 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                     message_ar="فقط منشئ هذه الفرصة يمكنه تحديث الصور.",
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
-            
+
             # Import here to avoid circular imports
             from .models import OpportunityImage
-            
+
             # Handle new image uploads
             for key in request.FILES:
-                if key.startswith("opportunity_images_") or key.startswith("new_opportunity_images_"):
+                if key.startswith("opportunity_images_") or key.startswith(
+                    "new_opportunity_images_"
+                ):
                     OpportunityImage.objects.create(
                         volunteer_opportunity=instance,
                         image=request.FILES[key],
                         is_after_completed=True,  # Mark as after completion
                     )
-            
+
             # Handle existing image updates if provided
             existing_image_ids = request.POST.getlist("existing_image_ids", [])
             if existing_image_ids:
@@ -1114,7 +1120,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 for image in new_images:
                     image.volunteer_opportunity = instance
                     image.save()
-            
+
             # Return updated serializer data
             serializer = self.get_serializer(instance)
             return CustomResponse(
@@ -1123,7 +1129,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 message_ar="تم تحديث صور الفرصة بنجاح",
                 status_code=status.HTTP_200_OK,
             )
-            
+
         except ValidationError as e:
             return CustomResponse(
                 data=None,
@@ -3213,6 +3219,47 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             return CustomResponse(
                 data=None,
                 message_en="An unexpected error occurred.",
+                message_ar="حدث خطأ غير متوقع.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+
+
+class LearnServeUnregisterView(generics.GenericAPIView):
+    serializer_class = LearnServeUnregisterSerializer
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, opportunity_id, user_id):
+        try:
+            serializer = self.get_serializer(
+                data={
+                    "opportunity_id": opportunity_id,
+                    "user_id": user_id,
+                },
+                context={"request": request},
+            )
+            serializer.is_valid(raise_exception=True)
+            data = serializer.save()
+
+            return CustomResponse(
+                data=data,
+                message_en="User successfully removed from the opportunity.",
+                message_ar="تمت إزالة المستخدم من الفرصة بنجاح.",
+                status_code=status.HTTP_200_OK,
+            )
+
+        except ValidationError as e:
+            return CustomResponse(
+                data=None,
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Something went wrong.",
                 message_ar="حدث خطأ غير متوقع.",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": {"en": str(e), "ar": str(e)}},

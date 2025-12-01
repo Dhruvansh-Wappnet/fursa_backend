@@ -1824,6 +1824,32 @@ class Command(BaseCommand):
                     <p>أطيب الأمنيات,<br>فريق فرصة</p>
                 """,
             },
+            {
+                "name": "learnserve_unregister_notification",
+                "language": "en",
+                "subject": "You have been removed from an opportunity",
+                "content": """
+                    <p>Dear {{ user.get_full_name }},</p>
+                    <p>You have been unregistered from the Learn & Serve opportunity:</p>
+                    <p><strong>{{ opportunity.title_en }}</strong></p>
+                    <p>If you believe this was done by mistake or require further assistance, please contact the opportunity organizer.</p>
+                    <br>
+                    <p>Sincerely,<br>Forsa Team</p>
+                """,
+            },
+            {
+                "name": "learnserve_unregister_notification",
+                "language": "ar",
+                "subject": "تمت إزالتك من الفرصة",
+                "content": """
+                    <p>عزيزي {{ user.get_full_name }},</p>
+                    <p>لقد تم إلغاء تسجيلك من فرصة التعلم والخدمة:</p>
+                    <p><strong>{{ opportunity.title_ar }}</strong></p>
+                    <p>إذا كنت تعتقد أن هذا حدث عن طريق الخطأ أو تحتاج إلى مساعدة إضافية، يرجى التواصل مع منظم الفرصة.</p>
+                    <br>
+                    <p>مع أطيب التحيات,<br>فريق فرصة</p>
+                """,
+            },
         ]
 
         for template in templates:

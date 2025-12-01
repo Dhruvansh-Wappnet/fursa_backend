@@ -109,6 +109,31 @@ class EventViewSet(viewsets.ModelViewSet):
         )
         search = self.request.query_params.get("search")
 
+        participation_type = self.request.query_params.get("participation_type")
+        if participation_type:
+            try:
+                participation_obj = MasterChoice.objects.get(
+                    choice_type__name="event_participation_type",
+                    id=participation_type,
+                )
+                queryset = queryset.filter(participation_type=participation_obj)
+            except MasterChoice.DoesNotExist:
+                valid_options_en = list(
+                    MasterChoice.objects.filter(
+                        choice_type__name="event_participation_type"
+                    ).values_list("value_en", flat=True)
+                )
+                valid_options_ar = list(
+                    MasterChoice.objects.filter(
+                        choice_type__name="event_participation_type"
+                    ).values_list("value_ar", flat=True)
+                )
+                return CustomResponse(
+                    message_en=f"Invalid participation type ID: {participation_type}. Valid options are: {', '.join(valid_options_en)}",
+                    message_ar=f"معرف نوع المشاركة غير صالح: {participation_type}. الخيارات الصالحة هي: {', '.join(valid_options_ar)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
         # Event type filter
         if event_type:
             try:
@@ -321,11 +346,11 @@ class EventViewSet(viewsets.ModelViewSet):
         today = now().date()
         queryset = queryset.annotate(
             is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
+                When(start_date__gte=today, then=Value(0)),  # Future or today
                 default=Value(1),  # Past
                 output_field=IntegerField(),
             )
-        ).order_by("is_future", "due_date")
+        ).order_by("is_future", "start_date")
 
         return queryset
 
@@ -642,7 +667,7 @@ class EventViewSet(viewsets.ModelViewSet):
             )
 
             # Determine creator email
-            creator_email = (
+            creator_email = (  # noqa
                 event.created_by.user.email
                 if hasattr(event.created_by, "user")
                 else event.created_by.email

@@ -391,6 +391,17 @@ class EventSerializer(serializers.ModelSerializer):
     interest_names = serializers.ListField(
         child=serializers.DictField(), write_only=True, required=False
     )
+
+    participation_type = serializers.PrimaryKeyRelatedField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_participation_type"),
+        required=False,
+        allow_null=True,
+    )
+
+    participation_type_display = serializers.SerializerMethodField()
+
+    registration_link = serializers.URLField(required=False, allow_null=True)
+
     location_en = serializers.CharField(read_only=True)
     location_ar = serializers.CharField(read_only=True)
     is_registered = serializers.SerializerMethodField(read_only=True)
@@ -461,6 +472,9 @@ class EventSerializer(serializers.ModelSerializer):
             "attendance_type_display",
             "timeslots",
             "timeslots_display",
+            "participation_type",
+            "participation_type_display",
+            "registration_link",
             "gender_display",
             "registered_volunteers_count",
             "event_id",
@@ -481,6 +495,7 @@ class EventSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         try:
+            # Validate title
             if not data.get("title_en") and not data.get("title_ar"):
                 instance = self.instance
                 if instance and not (instance.title_en or instance.title_ar):
@@ -502,6 +517,7 @@ class EventSerializer(serializers.ModelSerializer):
                         }
                     )
 
+            # Validate date range
             start_date = data.get("start_date")
             end_date = data.get("end_date")
             if start_date and end_date and start_date > end_date:
@@ -527,11 +543,13 @@ class EventSerializer(serializers.ModelSerializer):
                     }
                 )
 
+            # Auto-fill location
             latitude = data.get("latitude")
             longitude = data.get("longitude")
             if latitude and longitude:
                 data.update(self.get_location_data(latitude, longitude))
 
+            # Validate sponsor images
             request = self.context["request"]
             for key in request.FILES:
                 if key.startswith("event_sponsor_images_"):
@@ -549,6 +567,41 @@ class EventSerializer(serializers.ModelSerializer):
                                     }
                                 }
                             )
+
+            # Participation Type → Registration Link check
+            participation_type = data.get("participation_type")
+
+            registration_link = data.get("registration_link")
+
+            if participation_type:
+                required_names_en = [
+                    "Free Event (Registration Required)",
+                    "Paid Event",
+                ]
+
+                pt_name_en = getattr(participation_type, "value_en", "").strip()
+
+                if pt_name_en in required_names_en and not registration_link:
+                    raise serializers.ValidationError(
+                        {
+                            "registration_link": {
+                                "en": "Registration link is required for this participation type.",
+                                "ar": "رابط التسجيل مطلوب لنوع المشاركة هذا.",
+                            }
+                        }
+                    )
+
+                # CASE 2 → Does NOT require link but link is provided
+                if pt_name_en not in required_names_en and registration_link:
+                    raise serializers.ValidationError(
+                        {
+                            "registration_link": {
+                                "en": "Registration link must NOT be provided for this participation type.",
+                                "ar": "يجب عدم تقديم رابط التسجيل لنوع المشاركة هذا.",
+                            }
+                        }
+                    )
+
             return data
         except ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
@@ -632,6 +685,11 @@ class EventSerializer(serializers.ModelSerializer):
         except Exception as e:  # noqa
             # Log the error and return empty location data
             return {"location_en": None, "location_ar": None}
+
+    def get_participation_type_display(self, obj):
+        if obj.participation_type:
+            return MasterChoiceSerializer(obj.participation_type).data
+        return None
 
     def create(self, validated_data):
         try:
@@ -836,6 +894,35 @@ class EventSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         try:
+            request = self.context["request"]
+            participation_type = validated_data.get("participation_type")
+            if participation_type:
+                pt_name_en = getattr(participation_type, "value_en", "").strip()
+                if pt_name_en == "Free Event":
+                    if "registration_link" in validated_data and validated_data.get(
+                        "registration_link"
+                    ):
+                        raise serializers.ValidationError(
+                            {
+                                "registration_link": {
+                                    "en": "Registration link must not be provided for Free Event.",
+                                    "ar": "يجب عدم تقديم رابط التسجيل للحدث المجاني.",
+                                }
+                            }
+                        )
+                    if instance.registration_link:
+                        validated_data["registration_link"] = None
+                elif pt_name_en in ["Free Event (Registration Required)", "Paid Event"]:
+                    if not validated_data.get("registration_link"):
+                        raise serializers.ValidationError(
+                            {
+                                "registration_link": {
+                                    "en": "Registration link is required for this participation type.",
+                                    "ar": "رابط التسجيل مطلوب لنوع المشاركة هذا.",
+                                }
+                            }
+                        )
+
             _interests = validated_data.pop("_interests", None)
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)

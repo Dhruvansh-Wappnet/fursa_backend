@@ -50,7 +50,7 @@ class FursaFriendAdmin(admin.ModelAdmin):
     list_filter = ("created_at",)
     search_fields = ("user__email", "user__first_name", "user__last_name")
     readonly_fields = ("added_by_display", "created_at")
-    actions = ["remove_from_fursa_friends"]
+    # actions = ["remove_from_fursa_friends"]
     form = FursaFriendAdminForm
 
     def actions_column(self, obj):

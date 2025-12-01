@@ -17,6 +17,7 @@ from .views import LearnServeOpportunityRegistrationListView
 from .views import LearnServeOpportunityRegistrationView
 from .views import LearnServeOpportunityTimeSlotViewSet
 from .views import LearnServeOpportunityViewSet
+from .views import LearnServeUnregisterView
 from .views import ListAllOpportunities
 from .views import ListOpportunities
 from .views import OpportunityFeedbackViewSet
@@ -108,6 +109,11 @@ urlpatterns = [
         "learn-serve-opportunity-registrations/",
         LearnServeOpportunityRegistrationView.as_view(),
         name="register-learn-serve-opportunity",
+    ),
+    path(
+        "learnserve/<int:opportunity_id>/unregister/<int:user_id>/",
+        LearnServeUnregisterView.as_view(),
+        name="learnserve-unregister",
     ),
     path(
         "learn-serve-opportunities/<int:opportunity_id>/registrations/",

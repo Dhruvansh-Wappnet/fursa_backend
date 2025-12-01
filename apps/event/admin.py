@@ -58,7 +58,7 @@ class EventAdmin(admin.ModelAdmin):
         "deletion_rejected_reason",
     ]
 
-    actions = ["approve_deletion_requests", "reject_deletion_requests"]
+    # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
     def approval_status_display(self, obj):
         return obj.approval_status.capitalize()
