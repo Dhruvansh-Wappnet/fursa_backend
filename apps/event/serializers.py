@@ -569,13 +569,9 @@ class EventSerializer(serializers.ModelSerializer):
                             )
 
             # Participation Type → Registration Link check
-            participation_type = data.get("participation_type") or (
-                self.instance.participation_type if self.instance else None
-            )
+            participation_type = data.get("participation_type")
 
-            registration_link = data.get("registration_link") or (
-                self.instance.registration_link if self.instance else None
-            )
+            registration_link = data.get("registration_link")
 
             if participation_type:
                 required_names_en = [
@@ -898,6 +894,35 @@ class EventSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         try:
+            request = self.context["request"]
+            participation_type = validated_data.get("participation_type")
+            if participation_type:
+                pt_name_en = getattr(participation_type, "value_en", "").strip()
+                if pt_name_en == "Free Event":
+                    if "registration_link" in validated_data and validated_data.get(
+                        "registration_link"
+                    ):
+                        raise serializers.ValidationError(
+                            {
+                                "registration_link": {
+                                    "en": "Registration link must not be provided for Free Event.",
+                                    "ar": "يجب عدم تقديم رابط التسجيل للحدث المجاني.",
+                                }
+                            }
+                        )
+                    if instance.registration_link:
+                        validated_data["registration_link"] = None
+                elif pt_name_en in ["Free Event (Registration Required)", "Paid Event"]:
+                    if not validated_data.get("registration_link"):
+                        raise serializers.ValidationError(
+                            {
+                                "registration_link": {
+                                    "en": "Registration link is required for this participation type.",
+                                    "ar": "رابط التسجيل مطلوب لنوع المشاركة هذا.",
+                                }
+                            }
+                        )
+
             _interests = validated_data.pop("_interests", None)
             # Pop interest_names from validated_data
             interest_names = validated_data.pop("interest_names", None)
