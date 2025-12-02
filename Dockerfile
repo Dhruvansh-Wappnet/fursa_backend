@@ -86,9 +86,9 @@ COPY --chown=fursa:fursa --chmod=755 entrypoint.sh /app/entrypoint.sh
 # Expose port
 EXPOSE 8008
 
-# Health check
+# Health check - use dedicated health endpoint
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8008/ || exit 1
+    CMD curl -f http://localhost:8008/health/ || exit 1
 
 # Set entrypoint
 ENTRYPOINT ["/app/entrypoint.sh"]

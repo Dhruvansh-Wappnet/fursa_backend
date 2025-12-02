@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from django.db import connection
+from django.http import JsonResponse
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import generics
 from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.decorators import permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
@@ -88,3 +92,27 @@ class BannerImageListView(APIView):
             data=response_data,
             status_code=status.HTTP_200_OK,
         )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_check(request):
+    """
+    Health check endpoint for Docker container monitoring.
+    Checks database connectivity and returns service status.
+    """
+    health_status = {
+        "status": "healthy",
+        "service": "fursa_backend",
+        "database": "disconnected",
+    }
+    
+    try:
+        # Check database connectivity
+        connection.ensure_connection()
+        health_status["database"] = "connected"
+        return JsonResponse(health_status, status=200)
+    except Exception as e:
+        health_status["status"] = "unhealthy"
+        health_status["error"] = str(e)
+        return JsonResponse(health_status, status=503)
