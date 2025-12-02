@@ -10,7 +10,7 @@ django-timezone-field==7.0
 djangorestframework==3.15.2
 djangorestframework-simplejwt==5.3.1
 drf-yasg==1.21.7
-psycopg2==2.9.9
+psycopg2-binary==2.9.9
 redis==5.0.8
 pillow==11.0.0
 django-jazzmin==3.0.1
@@ -27,3 +27,6 @@ numpy
 python-dateutil==2.8.2
 django_ckeditor_5==0.2.18
 pdfkit==1.0.0
+gunicorn==21.2.0
+gevent==24.2.1
+whitenoise==6.6.0
