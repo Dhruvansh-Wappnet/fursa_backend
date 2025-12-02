@@ -24,6 +24,8 @@ from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
 
+from apps.base.views import health_check
+
 schema_view = get_schema_view(
     openapi.Info(
         title="Basic Auth",
@@ -38,6 +40,7 @@ schema_view = get_schema_view(
 )
 
 urlpatterns = [
+    path("health/", health_check, name="health_check"),
     re_path(
         r"^swagger(?P<format>\.json|\.yaml)$",
         schema_view.without_ui(cache_timeout=0),
