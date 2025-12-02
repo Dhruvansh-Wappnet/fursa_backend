@@ -113,6 +113,20 @@ class CustomUser(BaseModel, AbstractUser):
     nationality = models.CharField(choices=NationalityChoices.choices, null=True, blank=True)
     birth_year = models.IntegerField(blank=True, null=True)
 
+    # Emergency contact fields (required for volunteers under 18)
+    emergency_contact_name = models.CharField(max_length=100, blank=True, null=True)
+    emergency_contact_phone = models.CharField(max_length=20, blank=True, null=True)
+    emergency_contact_country_code = models.CharField(max_length=10, blank=True, null=True)
+    emergency_contact_civil_id = models.CharField(max_length=12, blank=True, null=True)
+    emergency_contact_relationship = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="emergency_contact_relationships",
+        limit_choices_to={"choice_type__name": "emergency_contact_relationship"},
+    )
+
     is_banned = models.BooleanField(default=False)
     banned_time = models.DateTimeField(blank=True, null=True)
     manually_banned = models.BooleanField(default=True)

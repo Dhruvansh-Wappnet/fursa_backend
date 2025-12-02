@@ -78,6 +78,18 @@ class CustomUserAdmin(UserAdmin):
             },
         ),
         (
+            _("Emergency Contact"),
+            {
+                "fields": (
+                    "emergency_contact_name",
+                    "emergency_contact_phone",
+                    "emergency_contact_country_code",
+                    "emergency_contact_civil_id",
+                    "emergency_contact_relationship",
+                )
+            },
+        ),
+        (
             _("Social Media"),
             {"fields": ("is_social_login", "social_media_id", "social_media_provider")},
         ),

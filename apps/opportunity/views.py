@@ -1495,6 +1495,9 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             #     )
 
             if required_age_to is None:
+                print("222222222222222222222222222222222")
+                print("User Age:", user_age)
+                print("Required Age From:", required_age_from)
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
                     raise ValidationError(
