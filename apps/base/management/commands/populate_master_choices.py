@@ -7,30 +7,27 @@ from apps.base.models import MasterChoice
 
 
 class Command(BaseCommand):
-    help = "Populate the ChoiceType and MasterChoice tables with predefined values, appending new data and removing outdated data."
+    help = "Populates MasterChoice and ChoiceType models with initial data"
 
-    def handle(self, *args, **kwargs):
-        choice_data = {
+    def handle(self, *args, **options):
+        data = {
             "gender": [
                 {"value_en": "Male", "value_ar": "ذكر"},
                 {"value_en": "Female", "value_ar": "أنثى"},
-                {"value_en": "Other", "value_ar": "آخر"},
             ],
             "learning_type": [
-                {"value_en": "Workshops", "value_ar": "ورش العمل"},
-                {"value_en": "Internship", "value_ar": "التدريب الداخلي"},
-                {"value_en": "Tutoring Classes", "value_ar": "دروس خصوصية"},
-                {"value_en": "Sports Training", "value_ar": "التدريب الرياضي"},
-                {"value_en": "Lectures", "value_ar": "محاضرات"},
-                {"value_en": "Consultation Hours", "value_ar": "ساعات التشاور"},
+                {"value_en": "Course", "value_ar": "دورة"},
+                {"value_en": "Class", "value_ar": "درس"},
+                {"value_en": "Consultation", "value_ar": "استشارة"},
+                {"value_en": "Internship", "value_ar": "تدريب عملي"},
             ],
             "learn_serve_format": [
                 {"value_en": "Online", "value_ar": "متصل"},
                 {"value_en": "In-person", "value_ar": "شخصيًا"},
             ],
             "learn_serve_certificate_type": [
-                {"value_en": "Forsa Certificate", "value_ar": "شهادة فورسا"},
-                {"value_en": "Organization Certificate", "value_ar": "شهادة المنظمة"},
+                {"value_en": "Forsa Certificate", "value_ar": "شهادة فرصة"},
+                {"value_en": "Organizer’s Certificate", "value_ar": "شهادة المنظم"},
             ],
             "org_type": [
                 {"value_en": "Volunteering Team", "value_ar": "فريق التطوع"},
@@ -43,16 +40,18 @@ class Command(BaseCommand):
                 {"value_en": "Media Support", "value_ar": "الدعم الإعلامي"},
             ],
             "type_of_support": [
-                {"value_en": "Technical  Media Support", "value_ar": "الدعم الفني للوسائط"},
                 {"value_en": "Logistical Support", "value_ar": "الدعم اللوجستي"},
-                {"value_en": "Incentive Support", "value_ar": "دعم الحوافز"},
-                {"value_en": "Legal Support", "value_ar": "الدعم القانوني"},
-                {"value_en": "Gold", "value_ar": "ذهب"},
+                {"value_en": "Gold", "value_ar": "ذهبي"},
                 {"value_en": "Silver", "value_ar": "فضي"},
-                {"value_en": "Bronze", "value_ar": "برونزية"},
+                {"value_en": "Bronze", "value_ar": "برونزي"},
+                {"value_en": "Incentive Gifts", "value_ar": "هدية تحفيزية"},
+                {"value_en": "Equipment and Tools", "value_ar": "معدات وأدوات"},
+                {"value_en": "Services", "value_ar": "خدمات"},
                 {"value_en": "Media", "value_ar": "إعلامي"},
+                {"value_en": "Other", "value_ar": "آخر"},
             ],
             "sector": [
+                {"value_en": "Government Sector", "value_ar": "الحكومي"},
                 {"value_en": "Banks", "value_ar": "البنوك"},
                 {"value_en": "Insurance", "value_ar": "التأمين"},
                 {"value_en": "Investment Companies", "value_ar": "شركات الاستثمار"},
@@ -79,13 +78,20 @@ class Command(BaseCommand):
                 {"value_en": "Technology", "value_ar": "التكنولوجيا"},
                 {"value_en": "Media & Communication", "value_ar": "الاعلام"},
                 {"value_en": "Logistics", "value_ar": "اللوجستي"},
-                {"value_en": "Government Sector", "value_ar": "الحكومي"},
+            ],
+            "opportunity_gender": [
+                {"value_en": "Male", "value_ar": "ذكر"},
+                {"value_en": "Female", "value_ar": "أنثى"},
+                {"value_en": "Both", "value_ar": "كلاهما"},
             ],
             "event_type": [
-                {"value_en": "Exhibition and Carnivals", "value_ar": "المعرض والكرنفالات"},
+                {"value_en": "Expo & Carnival", "value_ar": "معارض ومهرجانات"},
                 {"value_en": "Camps", "value_ar": "المعسكرات"},
-                {"value_en": "Seminar", "value_ar": "ندوة"},
-                {"value_en": "Sports Activities", "value_ar": "الأنشطة الرياضية"},
+                {"value_en": "Hub", "value_ar": "مساحة"},
+                {"value_en": "Sport Activity", "value_ar": "أنشطة رياضية"},
+                {"value_en": "Entertainment", "value_ar": "ترفيه"},
+                {"value_en": "Workshop", "value_ar": "ورش عمل"},
+                {"value_en": "Competitions", "value_ar": "مسابقات"},
             ],
             "payment_status": [
                 {"value_en": "Pending", "value_ar": "قيد الانتظار"},
@@ -93,34 +99,38 @@ class Command(BaseCommand):
                 {"value_en": "Refunded", "value_ar": "مسترد"},
                 {"value_en": "Failed", "value_ar": "فشل الدفع"},
             ],
-            "opportunity_gender": [
-                {"value_en": "Male", "value_ar": "ذكر"},
-                {"value_en": "Female", "value_ar": "أنثى"},
-                {"value_en": "Both", "value_ar": "كلاهما"},
-            ],
             "volunteer_opportunity_interest": [
+                {"value_en": "Community Service", "value_ar": "خدمة مجتمعية"},
+                {"value_en": "Arts & Creativity", "value_ar": "الفنون والابداع"},
+                {"value_en": "Local Emergencies", "value_ar": "طوارئ محليه"},
+                {
+                    "value_en": "Event Management & Organization",
+                    "value_ar": "تنظيم واداره الفعاليات",
+                },
+                {"value_en": "Professional", "value_ar": "مهني"},
+                {"value_en": "Ramadan Activities", "value_ar": "رمضانيات"},
+                {"value_en": "Charity Work", "value_ar": "أعمال خيرية"},
+                {"value_en": "Kids", "value_ar": "أطفال"},
                 {"value_en": "Health", "value_ar": "الصحة"},
-                {"value_en": "Community Care", "value_ar": "رعاية مجتمعية"},
                 {"value_en": "Environment", "value_ar": "البيئة"},
                 {"value_en": "Relief", "value_ar": "إغاثي"},
-                {"value_en": "Child and Orphan Support", "value_ar": "دعم الأطفال والأيتام"},
-                {"value_en": "Service", "value_ar": "خدمي"},
                 {"value_en": "Retirees", "value_ar": "متقاعدين"},
-                {"value_en": "Arts and Culture", "value_ar": "فن وثقافة"},
-                {"value_en": "Legal", "value_ar": "قانوني"},
-                {"value_en": "Financial", "value_ar": "مالي"},
                 {"value_en": "Sports", "value_ar": "رياضي"},
                 {"value_en": "Animal Care", "value_ar": "حيوانات"},
                 {"value_en": "Safety and Security", "value_ar": "الأمن والسلامة"},
                 {"value_en": "General", "value_ar": "عام"},
                 {"value_en": "Technology", "value_ar": "تقني"},
-                {"value_en": "Social", "value_ar": "اجتماعي"},
-                {"value_en": "Psychological", "value_ar": "نفسي"},
                 {"value_en": "Religious", "value_ar": "ديني"},
-                {"value_en": "Organizational", "value_ar": "تنظيمي"},
             ],
             "learnserve_opportunity_interest": [
-                {"value_en": "Children", "value_ar": "أطفال"},
+                {"value_en": "Kids", "value_ar": "أطفال"},
+                {
+                    "value_en": "Marketing & Content Creation",
+                    "value_ar": "التسويق وصناعة المحتوى",
+                },
+                {"value_en": "Business & Finance", "value_ar": "الأعمال والمال"},
+                {"value_en": "Other", "value_ar": "اخري"},
+                {"value_en": "Nutrition & Culinary Arts", "value_ar": "التغذية وفنون الطهي"},
                 {"value_en": "Religious", "value_ar": "دينية"},
                 {"value_en": "Tutoring", "value_ar": "دروس تقوية"},
                 {"value_en": "Arts & Crafts Skills", "value_ar": "المهارات الفنية والحرفية"},
@@ -131,55 +141,44 @@ class Command(BaseCommand):
                     "value_en": "AI & Digital Transformation",
                     "value_ar": "الذكاء الاصطناعي والتحول الرقمي",
                 },
-                {"value_en": "Marketing & Media", "value_ar": "التسويق والإعلام"},
                 {"value_en": "Self Development", "value_ar": "التنمية الذاتية"},
-                {"value_en": "Financial Markets", "value_ar": "أسواق المال"},
-                {"value_en": "Business Management", "value_ar": "إدارة الأعمال"},
-                {"value_en": "Investment", "value_ar": "الاستثمار"},
-                {"value_en": "Entrepreneurship", "value_ar": "ريادة الأعمال"},
-                {"value_en": "Finance & Accounting", "value_ar": "المالية والمحاسبة"},
                 {"value_en": "Law & Regulations", "value_ar": "القانون والأنظمة"},
                 {"value_en": "Environment & Sustainability", "value_ar": "البيئة والاستدامة"},
-                {"value_en": "Volunteering", "value_ar": "التطوع"},
                 {"value_en": "Sports", "value_ar": "الرياضة"},
-                {"value_en": "Nutrition", "value_ar": "التغذية"},
-                {"value_en": "Educational Teaching", "value_ar": "التعليم التربوي"},
                 {"value_en": "Family & Parenting", "value_ar": "الأسرة والتربية"},
                 {"value_en": "Health", "value_ar": "الصحة"},
-                {"value_en": "Consultations", "value_ar": "الاستشارات"},
                 {"value_en": "Practical Training", "value_ar": "التدريب العملي"},
-                {"value_en": "Training Camps", "value_ar": "المعسكرات التدريبية"},
-                {"value_en": "Professional Development", "value_ar": "التطوير المهني"},
                 {"value_en": "Theater & Acting", "value_ar": "المسرح والتمثيل"},
                 {"value_en": "Writing", "value_ar": "الكتابة"},
-                {"value_en": "Content Creation", "value_ar": "صناعة المحتوى"},
-                {"value_en": "Culinary Arts", "value_ar": "فنون الطهي"},
             ],
             "event_interest": [
+                {"value_en": "Arts & Culture", "value_ar": "فني وثقافي"},
+                {"value_en": "Kids", "value_ar": "أطفال"},
+                {"value_en": "Food / Nutrition", "value_ar": "طعام/تغذية"},
+                {"value_en": "Furniture", "value_ar": "اثاث"},
+                {"value_en": "Books", "value_ar": "كتب"},
+                {"value_en": "Trips / Travel", "value_ar": "رحلات"},
                 {"value_en": "General", "value_ar": "عام"},
-                {"value_en": "Artistic", "value_ar": "فني"},
                 {"value_en": "Sports", "value_ar": "رياضي"},
-                {"value_en": "Children", "value_ar": "أطفال"},
-                {"value_en": "Food", "value_ar": "طعام"},
                 {"value_en": "Cultural", "value_ar": "ثقافي"},
                 {"value_en": "Religious", "value_ar": "ديني"},
                 {"value_en": "Cars", "value_ar": "سيارات"},
-                {"value_en": "Real Estate", "value_ar": "عقارات"},
                 {"value_en": "Perfumes", "value_ar": "عطور"},
                 {"value_en": "Health", "value_ar": "صحي"},
                 {"value_en": "Economic", "value_ar": "اقتصادي"},
                 {"value_en": "Employment", "value_ar": "وظيفي"},
                 {"value_en": "Anime", "value_ar": "أنمي"},
-                {"value_en": "Interior Design", "value_ar": "تصميم داخلي"},
                 {"value_en": "Handicrafts", "value_ar": "حرفي"},
-                {"value_en": "Universities", "value_ar": "جامعات"},
                 {"value_en": "Environmental", "value_ar": "بيئي"},
                 {"value_en": "Technological", "value_ar": "تقني"},
                 {"value_en": "Entertainment", "value_ar": "ترفيهي"},
+                {"value_en": "Real Estate", "value_ar": "عقاري"},
+                {"value_en": "Sea & Desert", "value_ar": "بحر/ بر"},
+                {"value_en": "Academic", "value_ar": "أكاديمي"},
             ],
             "user_interest": [
-                {"value_en": "Arts", "value_ar": "الفنون"},
-                {"value_en": "Culture", "value_ar": "الثقافة"},
+                {"value_en": "Kids", "value_ar": "أطفال"},
+                {"value_en": "Arts and Culture", "value_ar": "الثقافة والفنون"},
                 {"value_en": "Sports & Health", "value_ar": "الرياضة والصحة"},
                 {"value_en": "Education & Learning", "value_ar": "التعليم والمعرفة"},
                 {"value_en": "Business & Economy", "value_ar": "الأعمال والاقتصاد"},
@@ -187,54 +186,81 @@ class Command(BaseCommand):
                 {"value_en": "Environment & Sustainability", "value_ar": "البيئة والاستدامة"},
                 {"value_en": "Technology", "value_ar": "التقنية"},
                 {"value_en": "Animals", "value_ar": "الحيوانات"},
-                {"value_en": "Entrepreneurship", "value_ar": "ريادة الأعمال"},
                 {"value_en": "Volunteer", "value_ar": "تطوع"},
+            ],
+            "event_attendance_type": [
+                {"value_en": "Subscription", "value_ar": "الاشتراك"},
+                {"value_en": "Fixed Date Entry", "value_ar": "إدخال تاريخ ثابت"},
+                {"value_en": "Flexible One-Day Entry", "value_ar": "دخول مرن ليوم واحد"},
+            ],
+            "filter-type": [
+                {"value_en": "Volunteer", "value_ar": "تطوع"},
+                {"value_en": "Course", "value_ar": "دورة"},
+                {"value_en": "Class", "value_ar": "درس"},
+                {"value_en": "Internship", "value_ar": "تدريب عملي"},
+                {"value_en": "Consultation", "value_ar": "استشارة"},
+            ],
+            "event_participation_type": [
+                {"value_en": "Paid Event", "value_ar": "حدث مدفوع الأجر"},
+                {"value_en": "Free Event", "value_ar": "حدث مجاني"},
+                {
+                    "value_en": "Free Event (Registration Required)",
+                    "value_ar": "حدث مجاني (التسجيل مطلوب)",
+                },
+            ],
+            "emergency_contact_relationship": [
+                {"value_en": "Mother", "value_ar": "الأم"},
+                {"value_en": "Grandfather", "value_ar": "الجد"},
+                {"value_en": "Father", "value_ar": "الأب"},
+                {"value_en": "Grandmother", "value_ar": "الجدة"},
+                {"value_en": "Brother", "value_ar": "الأخ"},
+                {"value_en": "Sister", "value_ar": "الأخت"},
+                {"value_en": "Uncle", "value_ar": "العم"},
+                {"value_en": "Aunt", "value_ar": "العمة"},
+                {"value_en": "Maternal Uncle", "value_ar": "الخال"},
+                {"value_en": "Maternal Aunt", "value_ar": "الخالة"},
             ],
         }
 
-        # Track all choice types in the script
-        script_choice_types = set(choice_data.keys())
-
-        # Process each choice type and its master choices
-        for choice_type_name, master_choices in choice_data.items():
+        for choice_type_name, choices in data.items():
             choice_type, created = ChoiceType.objects.get_or_create(name=choice_type_name)
             if created:
                 self.stdout.write(
                     self.style.SUCCESS(f"Created ChoiceType: {choice_type_name}")
                 )
+            else:
+                self.stdout.write(f"ChoiceType already exists: {choice_type_name}")
 
-            # Get all existing MasterChoice entries for this ChoiceType
-            existing_choices = MasterChoice.objects.filter(choice_type=choice_type)
-            script_choices = {
-                (choice["value_en"], choice["value_ar"]) for choice in master_choices
-            }
-
-            # Delete MasterChoice entries not in the script
-            for existing_choice in existing_choices:
-                if (existing_choice.value_en, existing_choice.value_ar) not in script_choices:
-                    self.stdout.write(
-                        self.style.WARNING(f"Deleting outdated: {existing_choice}")
-                    )
-                    existing_choice.delete()
-
-            # Add or skip MasterChoice entries from the script
-            for choice in master_choices:
-                obj, created = MasterChoice.objects.get_or_create(
+            for choice_data in choices:
+                master_choice, created = MasterChoice.objects.get_or_create(
                     choice_type=choice_type,
-                    value_en=choice["value_en"],
-                    value_ar=choice["value_ar"],
+                    value_en=choice_data["value_en"],
+                    defaults={"value_ar": choice_data["value_ar"]},
                 )
                 if created:
-                    self.stdout.write(self.style.SUCCESS(f"Added: {obj}"))
+                    self.stdout.write(
+                        self.style.SUCCESS(
+                            f'  Created MasterChoice: {choice_data["value_en"]}'
+                        )
+                    )
                 else:
-                    self.stdout.write(self.style.WARNING(f"Already exists: {obj}"))
+                    # Update value_ar if it's different? The user said "don't create the same data (duplicacy)",
+                    # but usually updating existing records to match the desired state is good practice.
+                    # However, the user specifically said "if the db already having the data then don't create the same data".
+                    # get_or_create handles this.
+                    if master_choice.value_ar != choice_data["value_ar"]:
+                        master_choice.value_ar = choice_data["value_ar"]
+                        master_choice.save()
+                        self.stdout.write(
+                            self.style.WARNING(
+                                f'  Updated MasterChoice: {choice_data["value_en"]}'
+                            )
+                        )
+                    else:
+                        self.stdout.write(
+                            f'  MasterChoice already exists: {choice_data["value_en"]}'
+                        )
 
-        # Delete ChoiceType entries not in the script
-        outdated_choice_types = ChoiceType.objects.exclude(name__in=script_choice_types)
-        for choice_type in outdated_choice_types:
-            self.stdout.write(
-                self.style.WARNING(f"Deleting outdated ChoiceType: {choice_type.name}")
-            )
-            choice_type.delete()
-
-        self.stdout.write(self.style.SUCCESS("MasterChoice data populated successfully!"))
+        self.stdout.write(
+            self.style.SUCCESS("Successfully populated MasterChoice and ChoiceType")
+        )
