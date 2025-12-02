@@ -62,9 +62,6 @@ RUN wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/w
     && rm wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && rm -rf /var/lib/apt/lists/*
 
-# Verify wkhtmltopdf installation
-RUN wkhtmltopdf --version
-
 # Install supervisor and netcat for health checks
 RUN apt-get update && apt-get install -y supervisor netcat-openbsd && rm -rf /var/lib/apt/lists/*
 
