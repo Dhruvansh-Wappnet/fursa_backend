@@ -2,20 +2,30 @@
 
 set -e
 
+# Load environment variables from .env file if it exists
+if [ -f /app/.env ]; then
+    echo "📋 Loading environment variables from .env file..."
+    set -a
+    source /app/.env
+    set +a
+fi
+
 echo "🚀 Starting Fursa Backend..."
 
 # Wait for PostgreSQL to be ready
 echo "⏳ Waiting for PostgreSQL..."
-while ! nc -z $DB_HOST $DB_PORT; do
+DB_HOST=${DB_HOST}
+DB_PORT=${DB_PORT}
+while ! nc -z "$DB_HOST" "$DB_PORT" 2>/dev/null; do
   sleep 0.1
 done
 echo "✅ PostgreSQL is ready"
 
 # Wait for Redis to be ready
 echo "⏳ Waiting for Redis..."
-REDIS_HOST=$(echo $CELERY_BROKER_URL | sed -e 's/redis:\/\///' -e 's/:.*$//')
-REDIS_PORT=$(echo $CELERY_BROKER_URL | sed -e 's/.*://' -e 's/\/.*$//')
-while ! nc -z $REDIS_HOST ${REDIS_PORT:-6379}; do
+REDIS_HOST=$(echo "${CELERY_BROKER_URL}" | sed -e 's/redis:\/\///' -e 's/:.*$//')
+REDIS_PORT=$(echo "${CELERY_BROKER_URL}" | sed -e 's/.*://' -e 's/\/.*$//')
+while ! nc -z "$REDIS_HOST" "${REDIS_PORT}" 2>/dev/null; do
   sleep 0.1
 done
 echo "✅ Redis is ready"
