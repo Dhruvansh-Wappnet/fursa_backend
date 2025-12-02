@@ -1,0 +1,38 @@
+#!/bin/bash
+
+set -e
+
+echo "🚀 Starting Fursa Backend..."
+
+# Wait for PostgreSQL to be ready
+echo "⏳ Waiting for PostgreSQL..."
+while ! nc -z $DB_HOST $DB_PORT; do
+  sleep 0.1
+done
+echo "✅ PostgreSQL is ready"
+
+# Wait for Redis to be ready
+echo "⏳ Waiting for Redis..."
+REDIS_HOST=$(echo $CELERY_BROKER_URL | sed -e 's/redis:\/\///' -e 's/:.*$//')
+REDIS_PORT=$(echo $CELERY_BROKER_URL | sed -e 's/.*://' -e 's/\/.*$//')
+while ! nc -z $REDIS_HOST ${REDIS_PORT:-6379}; do
+  sleep 0.1
+done
+echo "✅ Redis is ready"
+
+# Run database migrations
+echo "📦 Running database migrations..."
+python manage.py migrate --noinput
+
+# Collect static files
+echo "📦 Collecting static files..."
+python manage.py collectstatic --noinput --clear
+
+# Create log directories if they don't exist
+echo "📁 Creating log directories..."
+mkdir -p /app/logs /var/log/supervisor
+
+echo "🎯 Starting services with Supervisor..."
+
+# Start supervisor which will manage Gunicorn, Celery worker, and Celery beat
+exec /usr/bin/supervisord -n -c /etc/supervisor/supervisord.conf
