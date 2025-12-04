@@ -1,118 +1,342 @@
 from __future__ import annotations
 
+import os
+from datetime import date
+from datetime import datetime
+
+from django.conf import settings
 from django.db import models
 
-from .constants import EventStatus as es
-from .constants import EventType as et
-from .constants import WorkshopFormat as wf
+from .constants import DeletionStatusChoices
+from .constants import PaymentStatusChoices
+from apps.authentication.models import CustomUser as User
+from apps.authentication.models import Interest
 from apps.base.models import BaseModel
-from apps.base.utils import get_event_image_path
-from apps.base.utils import get_event_qr_code_path
-from apps.base.utils import get_instructor_profile_path
-from apps.base.utils import get_workshop_file_path
-from apps.collaboration.models import Organization
-from apps.marketing.models import Sponsor
-from apps.marketing.models import Tag
+from apps.base.models import MasterChoice
+from apps.opportunity.constants import LanguageChoices
+from apps.opportunity.constants import OpportunityStatusChoices
+from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationProfile
 
 
-class Event(models.Model):
-    title = models.CharField(max_length=255)
-    description = models.TextField(null=True, blank=True)
-    event_type = models.CharField(max_length=20, choices=et.choices)
-    event_status = models.CharField(max_length=20, choices=es.choices, default=es.UPCOMING)
-    start_datetime = models.DateTimeField(null=True, blank=True)
-    end_datetime = models.DateTimeField(null=True, blank=True)
-    location = models.CharField(max_length=255, null=True, blank=True)
-    qr_code = models.ImageField(upload_to=get_event_qr_code_path, blank=True, null=True)
-    max_attendees = models.PositiveIntegerField(default=0, null=True, blank=True)
-    min_attendees = models.PositiveIntegerField(default=0, null=True, blank=True)
-    registration_deadline = models.DateTimeField(null=True, blank=True)
-    event_instructions = models.TextField(blank=True, null=True)
-    tags = models.ManyToManyField(Tag, related_name="events", blank=True)
-    sponsors = models.ManyToManyField(Sponsor, related_name="events", blank=True)
+def get_event_image_path(instance, filename):
+    import uuid
 
-    class Meta:
-        abstract = True
+    return os.path.join(settings.STORAGE_PATH, "event_images", str(uuid.uuid4()), filename)
+
+
+def get_event_sponsor_image_path(instance, filename):
+    import uuid
+
+    return os.path.join(
+        settings.STORAGE_PATH, "event_sponsor_images", str(uuid.uuid4()), filename
+    )
+
+
+def get_event_license_image_path(instance, filename):
+    import uuid
+
+    return os.path.join(
+        settings.STORAGE_PATH, "event_license_images", str(uuid.uuid4()), filename
+    )
+
+
+class Event(BaseModel):
+    # Approval fields
+    approval_status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    rejected_reason = models.TextField(null=True, blank=True)
+
+    # Deletion fields
+    deletion_status = models.CharField(
+        max_length=20,
+        choices=DeletionStatusChoices.choices,
+        default=DeletionStatusChoices.NOT_REQUESTED,
+    )
+    deletion_rejected_reason = models.TextField(null=True, blank=True)
+
+    # Status field to track event lifecycle
+    event_status = models.CharField(
+        max_length=20,
+        choices=OpportunityStatusChoices.choices,
+        default=OpportunityStatusChoices.UPCOMING,
+    )
+
+    from_age = models.PositiveIntegerField(null=True, blank=True)
+    to_age = models.PositiveIntegerField(null=True, blank=True)
+    gender = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_genders",
+        limit_choices_to={"choice_type__name": "opportunity_gender"},
+    )
+
+    # attendance_type
+    attendance_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_attendance_types",
+        limit_choices_to={"choice_type__name": "event_attendance_type"},
+    )
+
+    # Titles in both languages
+    title_en = models.CharField(max_length=255, null=True, blank=True)
+    title_ar = models.CharField(max_length=255, null=True, blank=True)
+
+    # Event type
+    event_type = models.ForeignKey(
+        MasterChoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_types",
+        limit_choices_to={"choice_type__name": "event_type"},
+    )
+
+    # Dates and Times
+    due_date = models.DateTimeField(null=True, blank=True)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+
+    # Registration
+    registration_required = models.BooleanField(default=False)
+    participants_needed = models.PositiveIntegerField(default=0)
+    paid_registration = models.BooleanField(default=False)
+    registration_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+
+    # Location
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    location_en = models.CharField(max_length=255, null=True, blank=True)
+    location_ar = models.CharField(max_length=255, null=True, blank=True)
+
+    # Descriptions
+    description_en = models.TextField(null=True, blank=True)
+    description_ar = models.TextField(null=True, blank=True)
+
+    interests = models.ManyToManyField(Interest, related_name="events", blank=True)
+
+    _interests = models.ManyToManyField(
+        MasterChoice,
+        blank=True,
+        related_name="event_interests",
+        limit_choices_to={"choice_type__name": "event_interest"},
+    )
+
+    participation_type = models.ForeignKey(
+        MasterChoice,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="event_participation_types",
+        limit_choices_to={"choice_type__name": "event_participation_type"},
+    )
+
+    registration_link = models.URLField(null=True, blank=True)
+
+    # Created by
+    created_by = models.ForeignKey(
+        OrganizationProfile, on_delete=models.CASCADE, related_name="events"
+    )
+
+    # Images
+    license_image = models.ImageField(
+        upload_to=get_event_license_image_path, null=True, blank=True
+    )
+
+    view_count = models.PositiveIntegerField(default=0)
 
     def __str__(self):
-        return f"{self.title} ({self.get_event_type_display()}) - {self.event_status}"
+        return f"{self.title_en or self.title_ar} (Event)"
 
 
-class Opportunity(Event, BaseModel):
-    organizer = models.ForeignKey(
-        Organization,
-        on_delete=models.CASCADE,
-        related_name="opportunities",
+class EventImage(BaseModel):
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, null=True, blank=True, related_name="event_images"
     )
-    skills_required = models.TextField(blank=True, null=True)
-    pre_plan = models.TextField(blank=True, null=True)
-    volunteering_time = models.DurationField(null=True, blank=True)
-    volunteers_needed = models.PositiveIntegerField(default=0)
-    causes = models.TextField(blank=True, null=True)
-    is_published = models.BooleanField(default=False)
-    publish_datetime = models.DateTimeField(null=True, blank=True)
-    high_visibility = models.BooleanField(default=False)
-
-    class Meta:
-        verbose_name_plural = "Opportunities"
-        ordering = ["-high_visibility", "-publish_datetime"]
-
-
-class OpportunityImage(BaseModel):
-    opportunity = models.ForeignKey(
-        Opportunity, on_delete=models.CASCADE, related_name="opportunity_images"
-    )
-    title = models.CharField(max_length=255, null=True, blank=True)
     image = models.ImageField(upload_to=get_event_image_path)
 
     def __str__(self):
-        return self.title if self.title else f"Image {self.id}"
+        return f"Image for {self.event}"
 
 
-class Workshop(Event, BaseModel):
-    organizer = models.ForeignKey(
-        "profile.Volunteer", on_delete=models.CASCADE, related_name="workshops"
+class EventSponsorImage(BaseModel):
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, related_name="event_sponsor_images"
     )
-    workshop_type = models.CharField(max_length=20, null=True, blank=True)
-    workshop_format = models.CharField(
-        max_length=20, choices=wf.choices, null=True, blank=True
+    image = models.ImageField(upload_to=get_event_sponsor_image_path, null=True, blank=True)
+    organization = models.ForeignKey(
+        OrganizationProfile, on_delete=models.SET_NULL, null=True, blank=True
     )
-    is_published = models.BooleanField(default=False)
-    publish_datetime = models.DateTimeField(null=True, blank=True)
-    insurance_price = models.DecimalField(
-        max_digits=10, decimal_places=2, null=True, blank=True
-    )
-    prerequisites_health_conditions = models.TextField(null=True, blank=True)
-    files_upload = models.FileField(upload_to=get_workshop_file_path, null=True, blank=True)
-    tags = models.ManyToManyField(Tag, related_name="workshops", blank=True)
-    sponsors = models.ManyToManyField(Sponsor, related_name="workshops", blank=True)
+    position = models.PositiveIntegerField(null=True, blank=True)
 
     def __str__(self):
-        return f"{self.title} ({self.get_workshop_format_display()})"
+        return f"Sponsor Image for {self.event}"
 
 
-class WorkshopInstructor(models.Model):
-    name = models.CharField(max_length=255, null=True, blank=True)
-    qualifications = models.TextField(null=True, blank=True)
-    qualifications_links = models.URLField(max_length=255, null=True, blank=True)
-    workshop = models.ForeignKey(
-        Workshop, related_name="workshop_instructors", on_delete=models.CASCADE
+class EventTimeSlot(BaseModel):
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.SET_NULL,
+        related_name="event_time_slots",
+        null=True,
+        blank=True,
     )
-    profile_picture = models.ImageField(
-        upload_to=get_instructor_profile_path, null=True, blank=True
+    date = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    participants_needed = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("event", "date", "start_time", "end_time")
+
+    def __str__(self):
+        return f"{self.event} - {self.date} {self.start_time} - {self.end_time}"
+
+
+class EventRegistration(BaseModel):
+    """Registration model for event participants"""
+
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="event_registrations",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="event_registrations",
+    )
+    time_slot = models.ForeignKey(
+        EventTimeSlot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="registrations",
+    )
+
+    registration_date = models.DateTimeField(auto_now_add=True)
+    registration_status = models.CharField(
+        max_length=20,
+        choices=OrganizationStatusChoices.choices,
+        default=OrganizationStatusChoices.PENDING,
+    )
+    is_attended = models.BooleanField(default=False)
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PaymentStatusChoices.choices,
+        default=PaymentStatusChoices.PENDING,
+    )
+
+    class Meta:
+        unique_together = ("event", "user")
+
+    def __str__(self):
+        return f"{self.user} registered for {self.event}"
+
+
+class EventFeedback(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="event_feedbacks",
+    )
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.SET_NULL,
+        related_name="event_feedbacks",
+        null=True,
+        blank=True,
+    )
+    rating = models.PositiveIntegerField()
+    comment_en = models.TextField(null=True, blank=True)
+    comment_ar = models.TextField(null=True, blank=True)
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
     )
 
     def __str__(self):
-        return self.name
+        return f"Feedback by {self.user} for {self.event}"
 
 
-class WorkshopImage(BaseModel):
-    workshop = models.ForeignKey(
-        Workshop, on_delete=models.CASCADE, related_name="workshop_images"
+class EventFeedbackLike(BaseModel):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="event_feedback_likes",
     )
-    title = models.CharField(max_length=255, null=True, blank=True)
-    image = models.ImageField(upload_to=get_event_image_path, null=True, blank=True)
-    file = models.FileField(upload_to=get_workshop_file_path, null=True, blank=True)
+    feedback = models.ForeignKey(
+        EventFeedback,
+        on_delete=models.CASCADE,
+        related_name="event_likes",
+    )
+    is_liked = models.BooleanField(default=False)
+
+    class Meta:
+        # Ensure a user can only like a feedback once
+        unique_together = ("user", "feedback")
 
     def __str__(self):
-        return self.title if self.title else f"Image {self.id}"
+        return f"Like by {self.user} on feedback {self.feedback.id}"
+
+
+class EventOpportunityAttendance(BaseModel):
+    """
+    Model to track volunteer attendance at events via QR code scanning.
+    Each volunteer can have only one attendance record per day per event registration.
+    """
+
+    registration = models.ForeignKey(
+        EventRegistration,
+        on_delete=models.CASCADE,
+        related_name="event_attendances",
+    )
+    attended_date = models.DateField(auto_now_add=True)
+    total_hours = models.FloatField(null=True, blank=True)
+    is_attended = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "Event Opportunity Attendance"
+        verbose_name_plural = "Event Opportunity Attendances"
+        ordering = ["-attended_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["registration", "attended_date"],
+                name="unique_event_attendance_per_day",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.registration.user.email} - "
+            f"{self.registration.event.title_en or self.registration.event.title_ar} - "
+            f"{self.attended_date} - Attended: {self.is_attended}"
+        )
+
+    def save(self, *args, **kwargs):
+        """
+        Automatically calculate total_hours for the day
+        based on the event's start and end time.
+        """
+        event = self.registration.event
+        if event.start_time and event.end_time:
+            start_dt = datetime.combine(date.today(), event.start_time)
+            end_dt = datetime.combine(date.today(), event.end_time)
+            duration = end_dt - start_dt
+            self.total_hours = round(duration.total_seconds() / 3600, 2)
+        else:
+            self.total_hours = 0
+
+        self.is_attended = True  # Always mark as attended when saving
+        super().save(*args, **kwargs)

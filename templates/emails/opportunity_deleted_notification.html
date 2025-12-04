@@ -1,0 +1,20 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>We regret to inform you that an opportunity you registered for has been deleted by the organizer.</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Opportunity:</strong> {{ opportunity.title_en }}</p>
+    <p><strong>Organizer:</strong> {{ opportunity.created_by.get_full_name }}</p>
+    <p><strong>Deleted on:</strong> {{ deletion_date }}</p>
+</div>
+
+<p>If you have any questions, please contact the opportunity organizer directly.</p>
+
+<p>We apologize for any inconvenience this may cause. Please check our platform for other available opportunities that
+    match your interests.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear Admin,</p>
+
+<p>A deletion request has been submitted for the event: <strong>{{ event.title_en }}</strong>.</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Event Title:</strong> {{ event.title_en }}</p>
+    <p><strong>Created By:</strong> {{ event.created_by.user.get_full_name }}</p>
+    <p><strong>Creator Email:</strong> {{ event.created_by.user.email }}</p>
+    <p><strong>Start Date:</strong> {{ event.start_date }}</p>
+    <p><strong>End Date:</strong> {{ event.end_date }}</p>
+    <p><strong>Due Date:</strong> {{ event.due_date }}</p>
+    <p><strong>Request Date:</strong> {{ request_date }}</p>
+    <p style="margin-bottom: 0;"><strong>Request Reason:</strong> {{ reason|default:"No reason provided" }}</p>
+</div>
+
+<p>Please review this deletion request in the admin dashboard. The event can only be deleted up to one week before the due date.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

@@ -2,37 +2,36 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import Notification
-from apps.authentication.models import CustomUser as User
+from .models import UserNotification
 
 
-class NotificationSerializer(serializers.ModelSerializer):
-    user_ids = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.all(), many=True, write_only=True, required=False
-    )
+class UserNotificationSerializer(serializers.ModelSerializer):
+    title_en = serializers.CharField(source="notification.title_en")
+    title_ar = serializers.CharField(source="notification.title_ar")
+
+    message_en = serializers.CharField(source="notification.message_en")
+    message_ar = serializers.CharField(source="notification.message_ar")
 
     class Meta:
-        model = Notification
+        model = UserNotification
         fields = [
             "id",
-            "user_ids",
-            "title",
-            "message",
+            "title_en",
+            "title_ar",
+            "message_en",
+            "message_ar",
             "is_read",
             "created_at",
-            "updated_at",
             "is_deleted",
             "deleted_at",
         ]
-        read_only_fields = ["id", "created_at", "is_deleted", "deleted_at"]
-
-    def create(self, validated_data):
-        user_ids = validated_data.pop("user_ids", [])
-        notification = Notification.objects.create(**validated_data)
-        notification.users.set(user_ids)
-        return notification
-
-
-class BulkUpdateDeleteSerializer(serializers.Serializer):
-    ids = serializers.ListField(child=serializers.IntegerField(), required=True)
-    is_read = serializers.BooleanField(required=False, default=True)
+        read_only_fields = [
+            "id",
+            "title_en",
+            "title_ar",
+            "message_en",
+            "message_ar",
+            "is_deleted",
+            "deleted_at",
+            "created_at",
+        ]

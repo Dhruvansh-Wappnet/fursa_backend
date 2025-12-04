@@ -1,0 +1,17 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ opportunity.created_by.get_full_name }},</p>
+
+<p>A participant has unregistered from your Learn & Share opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Participant Name:</strong> {{ user.get_full_name }}</p>
+    <p><strong>Email:</strong> {{ user.email }}</p>
+    <p style="margin-bottom: 0;"><strong>Unregistered on:</strong> {{ unregistered_at }}</p>
+</div>
+
+<p>You can review this and other registrations in your dashboard.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

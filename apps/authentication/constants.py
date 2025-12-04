@@ -1,13 +1,21 @@
+from __future__ import annotations
+
 from django.db import models
 
 
 class UserType(models.TextChoices):
-    PLATFORM_ADMIN = "platform admin", "Platform Admin"
     VOLUNTEERS = "volunteer", "Volunteer"
-    PUBLIC_USERS = "public user", "Public User"
     ORGANIZATIONS = "organization", "Organization"
+    ADMIN = "admin", "Admin"
 
 
-# class PlatformAdminLevel(models.TextChoices):
-#     SUPERADMIN = "superadmin", "Super Admin"
-#     SUBADMIN = "subadmin", "Sub Admin"
+class SocialMediaProviderChoices(models.TextChoices):
+    GOOGLE = "google", "Google"
+    LINKEDIN = "linkedin", "LinkedIn"
+
+
+class InterestType(models.TextChoices):
+    PERSONAL = "personal", "Personal"
+    VOLUNTEER = "volunteer", "Volunteer"
+    LEARNSERVE = "learnshare", "LearnShare"
+    EVENT = "event", "Event"

@@ -1,139 +1,281 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
 from .models import Notification
+from .models import UserNotification
+from .utils import create_notification_for_users
 from apps.authentication.models import CustomUser as User
 
 
-class NotificationTests(APITestCase):
+class UserNotificationTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="testuser@example.com", password="password123"
+        )
+        self.client.force_authenticate(user=self.user)
+        self.notification = Notification.objects.create(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English.",
+            message_ar="This is a test notification in Arabic.",
+        )
+        self.user_notification = UserNotification.objects.create(
+            user=self.user, notification=self.notification
+        )
+
+    def test_list_notifications(self):
+        url = reverse("user-notifications")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("unread_count", response.data)
+        self.assertEqual(response.data["unread_count"], 1)
+
+    def test_mark_notifications_read(self):
+        url = reverse("mark-notifications-read")
+        data = {"notification_ids": [self.user_notification.id], "is_read": True}
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_notification.refresh_from_db()
+        self.assertTrue(self.user_notification.is_read)
+
+    def test_mark_all_notifications_read(self):
+        url = reverse("mark-notifications-read")
+        data = {"mark_all": True, "is_read": True}
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_notification.refresh_from_db()
+        self.assertTrue(self.user_notification.is_read)
+
+    def test_delete_notifications(self):
+        url = reverse("delete-notifications")
+        data = {"notification_ids": [self.user_notification.id]}
+        response = self.client.delete(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_notification.refresh_from_db()
+        self.assertTrue(self.user_notification.is_deleted)
+
+    def test_delete_all_notifications(self):
+        url = reverse("delete-notifications")
+        data = {"delete_all": True}
+        response = self.client.delete(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_notification.refresh_from_db()
+        self.assertTrue(self.user_notification.is_deleted)
+
+
+class NotificationModelTests(APITestCase):
+    """Tests for the Notification model."""
+
+    def setUp(self):
+        self.notification = Notification.objects.create(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English.",
+            message_ar="This is a test notification in Arabic.",
+        )
+
+        self.user = User.objects.create_user(
+            email="testuser@example.com", password="password123"
+        )
+
+        self.user_notification = UserNotification.objects.create(
+            user=self.user, notification=self.notification
+        )
+
+    def test_notification_str_method(self):
+        """Test the __str__ method for the Notification model."""
+        self.assertEqual(str(self.notification), "Test Notification EN - Test Notification AR")
+
+    def test_user_notification_str_method(self):
+        """Test the __str__ method for the UserNotification model."""
+        self.assertEqual(str(self.user_notification), "testuser@example.com")
+
+
+class NotificationUtilsTests(APITestCase):
+    """Tests for the notification utility functions."""
+
     def setUp(self):
         # Create test users
         self.user1 = User.objects.create_user(
-            username="testuser1", email="test1@example.com", password="testpass123"
+            username="user1", email="user1@example.com", password="password123"
         )
         self.user2 = User.objects.create_user(
-            username="testuser2", email="test2@example.com", password="testpass123"
+            username="user2", email="user2@example.com", password="password123"
         )
 
-        # Create test notifications
-        self.notification1 = Notification.objects.create(
-            title="Test Notification 1", message="Test Message 1"
+    @patch("apps.notification.utils.UserNotification.objects.bulk_create")
+    @patch("apps.notification.utils.Notification.objects.create")
+    def test_create_notification_for_users_success(self, mock_create, mock_bulk_create):
+        """Test creating a notification for multiple users."""
+        # Create a mock notification
+        mock_notification = Notification(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
         )
-        self.notification1.users.add(self.user1)
+        mock_create.return_value = mock_notification
 
-        self.notification2 = Notification.objects.create(
-            title="Test Notification 2", message="Test Message 2"
+        # Don't need to mock the return value of bulk_create
+        mock_bulk_create.return_value = None
+
+        result = create_notification_for_users(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+            user_ids=[self.user1.id, self.user2.id],
         )
-        self.notification2.users.add(self.user1)
 
-        # Setup API client
-        self.client = APIClient()
-        self.client.force_authenticate(user=self.user1)
+        # Check the result
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["total_users_notified"], 2)
 
-        # URLs
-        self.list_url = reverse("notification-list")
-        self.bulk_read_url = reverse("notification-bulk-read")
-        self.bulk_delete_url = reverse("notification-bulk-delete")
-
-    def test_create_notification(self):
-        """Test creating a new notification"""
-        data = {
-            "title": "New Notification",
-            "message": "New Message",
-            "user_ids": [self.user1.id, self.user2.id],
-        }
-
-        response = self.client.post(self.list_url, data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Notification.objects.count(), 3)
-        self.assertEqual(Notification.objects.get(id=response.data["id"]).users.count(), 2)
-
-    def test_list_notifications(self):
-        """Test listing notifications for authenticated user"""
-        response = self.client.get(self.list_url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data["results"]["notifications"]), 2)
-        self.assertEqual(response.data["results"]["unread_count"], 2)
-
-    def test_bulk_mark_as_read(self):
-        """Test marking multiple notifications as read"""
-        data = {"ids": [self.notification1.id, self.notification2.id], "is_read": True}
-
-        response = self.client.patch(self.bulk_read_url, data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-
-        # Verify notifications are marked as read
-        notifications = Notification.objects.filter(id__in=data["ids"])
-        for notification in notifications:
-            self.assertTrue(notification.is_read)
-
-    def test_bulk_mark_as_unread(self):
-        """Test marking multiple notifications as unread"""
-        # First mark notifications as read
-        self.notification1.is_read = True
-        self.notification1.save()
-        self.notification2.is_read = True
-        self.notification2.save()
-
-        data = {"ids": [self.notification1.id, self.notification2.id], "is_read": False}
-
-        response = self.client.patch(self.bulk_read_url, data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-
-        # Verify notifications are marked as unread
-        notifications = Notification.objects.filter(id__in=data["ids"])
-        for notification in notifications:
-            self.assertFalse(notification.is_read)
-
-    def test_bulk_delete_notifications(self):
-        """Test deleting multiple notifications"""
-        data = {"ids": [self.notification1.id, self.notification2.id]}
-
-        response = self.client.delete(self.bulk_delete_url, data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(Notification.objects.count(), 0)
-
-    def test_unauthorized_access(self):
-        """Test unauthorized access to notifications"""
-        # Create an unauthenticated client
-        client = APIClient()
-        response = client.get(self.list_url)
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-
-    def test_access_other_user_notifications(self):
-        """Test accessing notifications of another user"""
-        # Create notification for user2
-        notification3 = Notification.objects.create(
-            title="User 2 Notification", message="This belongs to user 2"
+        # Verify the notification was created with the correct parameters
+        mock_create.assert_called_once_with(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
         )
-        notification3.users.add(self.user2)
 
-        # Try to access with user1
-        response = self.client.get(self.list_url)
+    def test_create_notification_empty_user_list(self):
+        """Test creating a notification with an empty user list."""
+        result = create_notification_for_users(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+            user_ids=[],
+        )
+
+        self.assertEqual(result["status"], "error")
+        self.assertIn("User ID list cannot be empty", result["message"])
+
+    @patch("apps.notification.utils.User.objects.filter")
+    @patch("apps.notification.utils.Notification.objects.create")
+    def test_create_notification_invalid_users(self, mock_create, mock_filter):
+        """Test creating a notification with invalid user IDs."""
+        # Set up the mocks
+        mock_notification = Notification(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+        )
+        mock_create.return_value = mock_notification
+
+        # Make filter return an empty queryset
+        mock_queryset = mock_filter.return_value
+        mock_queryset.exists.return_value = False
+
+        result = create_notification_for_users(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+            user_ids=[999, 1000],  # Non-existent user IDs
+        )
+
+        self.assertEqual(result["status"], "error")
+        self.assertIn("No valid users found", result["message"])
+
+    @patch("apps.notification.utils.Notification.objects.create")
+    def test_create_notification_exception(self, mock_create):
+        """Test error handling when creating a notification."""
+        # Make the create method raise an exception
+        mock_create.side_effect = Exception("Test exception")
+
+        result = create_notification_for_users(
+            title_en="Test Notification EN",
+            title_ar="Test Notification AR",
+            message_en="This is a test notification in English",
+            message_ar="This is a test notification in Arabic",
+            user_ids=[self.user1.id],
+        )
+
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["message"], "Failed to create notification.")
+        self.assertEqual(result["error"], "Test exception")
+
+
+class NotificationViewsEdgeCaseTests(APITestCase):
+    """Tests for edge cases in the notification views."""
+
+    def setUp(self):
+        # Create a test user
+        self.user = User.objects.create_user(
+            email="testuser@example.com", password="password123"
+        )
+        self.client.force_authenticate(user=self.user)
+
+        # Create notifications
+        self.notification = Notification.objects.create(
+            title_en="Test Notification", message_en="This is a test notification."
+        )
+        self.user_notification = UserNotification.objects.create(
+            user=self.user, notification=self.notification
+        )
+
+    def test_list_notifications_no_pagination(self):
+        """Test listing notifications without pagination."""
+        url = reverse("user-notifications") + "?limit=0"  # Disable pagination
+        response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(
-            len(response.data["results"]["notifications"]), 2
-        )  # Should only see own notifications
+        self.assertIn("unread_count", response.data)
 
-    def test_bulk_operations_validation(self):
-        """Test validation for bulk operations"""
-        # Test empty IDs
-        data = {"ids": []}
-        response = self.client.patch(self.bulk_read_url, data, format="json")
+    def test_mark_notifications_invalid_request(self):
+        """Test marking notifications with invalid request data."""
+        url = reverse("mark-notifications-read")
+
+        # Test without is_read field
+        data = {"notification_ids": [self.user_notification.id]}
+        response = self.client.patch(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # Test non-existent IDs
-        data = {"ids": [999, 1000]}
-        response = self.client.delete(self.bulk_delete_url, data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        # Test without notification_ids or mark_all
+        data = {"is_read": True}
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_notification_model_str(self):
-        """Test the string representation of Notification model"""
-        notification = Notification.objects.create(
-            title="Test String Method", message="Testing __str__"
-        )
-        self.assertEqual(str(notification), "Test String Method")
+        # Test with both notification_ids and mark_all
+        data = {
+            "notification_ids": [self.user_notification.id],
+            "mark_all": True,
+            "is_read": True,
+        }
+        response = self.client.patch(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_mark_notifications_unread(self):
+        """Test marking notifications as unread."""
+        # First mark the notification as read
+        self.user_notification.is_read = True
+        self.user_notification.save()
+
+        url = reverse("mark-notifications-read")
+        data = {"notification_ids": [self.user_notification.id], "is_read": False}
+        response = self.client.patch(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user_notification.refresh_from_db()
+        self.assertFalse(self.user_notification.is_read)
+
+    def test_delete_notifications_invalid_request(self):
+        """Test deleting notifications with invalid request data."""
+        url = reverse("delete-notifications")
+
+        # Test without notification_ids or delete_all
+        data = {}
+        response = self.client.delete(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Test with both notification_ids and delete_all
+        data = {"notification_ids": [self.user_notification.id], "delete_all": True}
+        response = self.client.delete(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

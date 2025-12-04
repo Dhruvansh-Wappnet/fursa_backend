@@ -1,0 +1,176 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<div class="contact-us-container">
+    <h2>{{ title }}</h2>
+
+    {% if all_data %}
+    <!-- Display all contact details statically for email rendering -->
+    <div class="contact-details">
+        <!-- <p><strong>Primary Language:</strong> {{ primary_language }}</p> -->
+        <p><strong>Name (English):</strong> {{ name_en|default:"N/A" }}</p>
+        <p><strong>Name (Arabic):</strong> {{ name_ar|default:"N/A" }}</p>
+        <p><strong>Email:</strong> {{ email }}</p>
+        <p><strong>Message (English):</strong> {{ message_en|default:"N/A" }}</p>
+        <p><strong>Message (Arabic):</strong> {{ message_ar|default:"N/A" }}</p>
+    </div>
+    {% else %}
+    <!-- Form for frontend rendering (optional, if still used elsewhere) -->
+    <form id="contact-form" method="post" action="{% url 'contact_us' %}">
+        {% csrf_token %}
+
+        <!-- Language Selection -->
+        <div class="form-group">
+            <label for="primary_language">Language</label>
+            <select name="primary_language" id="primary_language" class="form-control" required>
+                <option value="en">English</option>
+                <option value="ar">Arabic</option>
+            </select>
+        </div>
+
+        <!-- English Fields -->
+        <div class="language-fields" data-lang="en">
+            <div class="form-group">
+                <label for="name_en">Name (English)</label>
+                <input type="text" name="name_en" id="name_en" class="form-control" placeholder="Enter your name">
+            </div>
+            <div class="form-group">
+                <label for="message_en">Message (English)</label>
+                <textarea name="message_en" id="message_en" class="form-control"
+                    placeholder="Enter your message"></textarea>
+            </div>
+        </div>
+
+        <!-- Arabic Fields -->
+        <div class="language-fields" data-lang="ar" style="display: none;">
+            <div class="form-group">
+                <label for="name_ar">Name (Arabic)</label>
+                <input type="text" name="name_ar" id="name_ar" class="form-control" placeholder="أدخل اسمك">
+            </div>
+            <div class="form-group">
+                <label for="message_ar">Message (Arabic)</label>
+                <textarea name="message_ar" id="message_ar" class="form-control" placeholder="أدخل رسالتك"></textarea>
+            </div>
+        </div>
+
+        <!-- Common Field -->
+        <div class="form-group">
+            <label for="email">Email</label>
+            <input type="email" name="email" id="email" class="form-control" required placeholder="Enter your email">
+        </div>
+
+        <button type="submit" class="btn btn-primary">Submit</button>
+    </form>
+
+    <div id="form-message" class="form-message"></div>
+
+    <script>
+        document.getElementById('primary_language').addEventListener('change', function (e) {
+            const enFields = document.querySelector('.language-fields[data-lang="en"]');
+            const arFields = document.querySelector('.language-fields[data-lang="ar"]');
+            if (e.target.value === 'en') {
+                enFields.style.display = 'block';
+                arFields.style.display = 'none';
+            } else {
+                enFields.style.display = 'none';
+                arFields.style.display = 'block';
+            }
+        });
+
+        document.getElementById('contact-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            const formData = new FormData(this);
+            const data = {};
+            formData.forEach((value, key) => {
+                if (value) data[key] = value;
+            });
+
+            fetch(this.action, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value
+                },
+                body: JSON.stringify(data)
+            })
+                .then(response => response.json())
+                .then(data => {
+                    const messageDiv = document.getElementById('form-message');
+                    if (data.success) {
+                        messageDiv.innerHTML = "Your message has been sent successfully!";
+                        messageDiv.className = "form-message success";
+                        this.reset();
+                    } else {
+                        messageDiv.innerHTML = data.error || "Error submitting form. Please try again.";
+                        messageDiv.className = "form-message error";
+                    }
+                })
+                .catch(error => {
+                    const messageDiv = document.getElementById('form-message');
+                    messageDiv.innerHTML = "An error occurred. Please try again.";
+                    messageDiv.className = "form-message error";
+                    console.error('Error:', error);
+                });
+        });
+    </script>
+    {% endif %}
+
+    <style>
+        .contact-us-container {
+            max-width: 600px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            width: 100%;
+        }
+
+        .btn-primary:hover {
+            background-color: #0056b3;
+        }
+
+        .form-message {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+
+        .form-message.success {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .form-message.error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+
+        .contact-details p {
+            margin: 10px 0;
+        }
+    </style>
+</div>
+{% endblock content %}

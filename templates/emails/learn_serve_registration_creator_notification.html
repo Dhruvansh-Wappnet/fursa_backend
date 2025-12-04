@@ -1,0 +1,19 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Hello {{ opportunity.created_by.first_name }},</p>
+<p>A new attendee has registered for your Learn & Share opportunity: <strong>{{ opportunity.title_en }}</strong></p>
+
+<div style="margin: 20px 0; padding: 15px; border: 1px solid #eee; border-radius: 5px;">
+    <p><strong>Attendee details:</strong></p>
+    <ul style="text-align: left; padding-left: 20px;">
+        <li>Name: {{ attendee.get_full_name }}</li>
+        <li>Email: {{ attendee.email }}</li>
+        <li>Registration time: {{ registration_time }}</li>
+    </ul>
+</div>
+
+<p>You can view all registrations for this opportunity in your dashboard.</p>
+
+<p>Thank you for creating opportunities with Forsa!</p>
+{% endblock %}

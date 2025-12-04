@@ -1,0 +1,19 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>Your request to delete the following event has been rejected:</p>
+
+<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 15px 0; text-align: left;">
+    <p style="margin-top: 0;"><strong>Event:</strong> {{ event.title_en }}</p>
+    <p><strong>Request Date:</strong> {{ request_date }}</p>
+    <p><strong>Rejected on:</strong> {{ rejection_date }}</p>
+    <p><strong>Reason for Rejection:</strong> {{ rejection_reason }}</p>
+</div>
+
+<p>Your event remains active on our platform. If you have any questions about this decision or need further assistance,
+    please contact our support team.</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

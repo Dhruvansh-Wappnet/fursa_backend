@@ -1,268 +1,469 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from django.utils.safestring import mark_safe
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.urls import path
+from django.urls import reverse
+from django.utils.html import format_html
+from django.views.decorators.csrf import csrf_exempt
 
-from .models import Opportunity
-from .models import OpportunityImage
-from .models import Workshop
-from .models import WorkshopImage
-from .models import WorkshopInstructor
+from .constants import DeletionStatusChoices
+from .models import Event
+from .models import EventImage
+from .models import EventSponsorImage
+from apps.authentication.tasks import send_dynamic_email
+from apps.notification.utils import create_notification_for_users
+from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
-class TagInline(admin.TabularInline):
-    model = Opportunity.tags.through  # Explicitly reference the through model
+class EventImageInline(admin.TabularInline):
+    model = EventImage
     extra = 1
-    fields = ("tag",)  # We only need the field to reference the tag
-    verbose_name = "Tag"
-    verbose_name_plural = "Tags"
-
-    def tag(self, obj):
-        return obj.tag.name  # Access the 'name' field of the related 'Tag' model
-
-    tag.short_description = "Tag Name"
-
-    def description(self, obj):
-        return obj.tag.description  # Access the 'description' field of the related 'Tag' model
-
-    description.short_description = "Tag Description"
 
 
-class SponsorInline(admin.TabularInline):
-    model = Opportunity.sponsors.through  # Explicitly reference the through model
+class EventSponsorImageInline(admin.TabularInline):
+    model = EventSponsorImage
     extra = 1
-    fields = ("sponsor",)  # We only need the field to reference the sponsor
-    verbose_name = "Sponsor"
-    verbose_name_plural = "Sponsors"
-
-    def sponsor(self, obj):
-        return obj.sponsor.name  # Access the 'name' field of the related 'Sponsor' model
-
-    sponsor.short_description = "Sponsor Name"
-
-    def description(self, obj):
-        return (
-            obj.sponsor.description
-        )  # Access the 'description' field of the related 'Sponsor' model
-
-    description.short_description = "Sponsor Description"
-
-    def logo(self, obj):
-        if obj.sponsor.logo:
-            return mark_safe(
-                f'<img src="{obj.sponsor.logo.url}" width="100" />'
-            )  # Display logo as an image thumbnail
-        return "No logo"
-
-    logo.short_description = "Sponsor Logo"
-
-    def website(self, obj):
-        return obj.sponsor.website  # Access the 'website' field of the related 'Sponsor' model
-
-    website.short_description = "Sponsor Website"
 
 
-class OpportunityImageInline(admin.StackedInline):
-    model = OpportunityImage
-    extra = 1
-    fields = ("image_thumbnail", "title", "image")
-    readonly_fields = ("image_thumbnail",)
-    verbose_name = "Image"
-    verbose_name_plural = "Images"
-
-    def image_thumbnail(self, obj):
-        if obj.image:
-            return mark_safe(f'<img src="{obj.image.url}" width="100" />')
-        return "No image"
-
-    image_thumbnail.short_description = "Image Thumbnail"
-
-
-class OpportunityAdmin(admin.ModelAdmin):
-    list_display = (
-        "title",
+@admin.register(Event)
+class EventAdmin(admin.ModelAdmin):
+    list_display = [
+        "id",
+        "title_en",
+        "title_ar",
         "event_type",
-        "event_status",
-        "start_datetime",
-        "end_datetime",
-        "location",
-        "is_published",
-        "high_visibility",
-        "publish_datetime",
-    )
-    search_fields = ("title", "event_type", "event_status", "location")
-    list_filter = ("event_type", "event_status", "is_published", "high_visibility")
-    readonly_fields = ("organizer",)
-    fields = (
-        "organizer",
-        "title",
-        "description",
+        "start_date",
+        "end_date",
+        "approval_status_display",
+        "approval_button",
+        "deletion_status_display",
+        "deletion_button",
+    ]
+    list_filter = [
+        "approval_status",
+        "deletion_status",
         "event_type",
-        "event_status",
-        "start_datetime",
-        "end_datetime",
-        "location",
-        # "qr_code",
-        "max_attendees",
-        "min_attendees",
-        "registration_deadline",
-        "event_instructions",
-        # "tags",
-        # "sponsors",
-        "skills_required",
-        "pre_plan",
-        "volunteering_time",
-        "volunteers_needed",
-        "causes",
-        "is_published",
-        "publish_datetime",
-        "high_visibility",
-    )
+        "start_date",
+        "end_date",
+        "is_deleted",
+    ]
+    search_fields = ["title_en", "title_ar", "description_en", "description_ar"]
+    inlines = [EventImageInline, EventSponsorImageInline]
+    readonly_fields = [
+        "approval_status",
+        "rejected_reason",
+        "deletion_status",
+        "deletion_rejected_reason",
+    ]
 
-    inlines = [OpportunityImageInline, TagInline, SponsorInline]
+    # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
-    def save_model(self, request, obj, form, change):
-        obj.save()
+    def approval_status_display(self, obj):
+        return obj.approval_status.capitalize()
 
-    def get_queryset(self, request):
-        queryset = super().get_queryset(request)
-        return queryset.prefetch_related("opportunity_images")
+    approval_status_display.short_description = "Approval Status"
 
+    def deletion_status_display(self, obj):
+        return obj.deletion_status.capitalize()
 
-admin.site.register(Opportunity, OpportunityAdmin)
+    deletion_status_display.short_description = "Deletion Status"
 
+    def approval_button(self, obj):
+        if obj.approval_status == OrganizationStatusChoices.PENDING:
+            approve_url = reverse("admin:event_event_approve", args=[obj.id])
+            reject_url = reverse("admin:event_event_reject", args=[obj.id])
+            return format_html(
+                '<button type="button" class="verify button" data-approve-url="{}" data-reject-url="{}">Verify</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
 
-class TagInline(admin.TabularInline):
-    model = Workshop.tags.through  # Explicitly reference the through model
-    extra = 1
-    fields = ("tag",)  # We only need the field to reference the tag
-    verbose_name = "Tag"
-    verbose_name_plural = "Tags"
+    approval_button.short_description = "Approval Action"
 
-    def tag(self, obj):
-        return obj.tag.name  # Access the 'name' field of the related 'Tag' model
+    def deletion_button(self, obj):
+        if obj.deletion_status == DeletionStatusChoices.PENDING:
+            approve_url = reverse("admin:approve_event_deletion", args=[obj.id])
+            reject_url = reverse("admin:reject_event_deletion", args=[obj.id])
+            return format_html(
+                '<button type="button" class="review-deletion button" data-approve-url="{}" data-reject-url="{}">Review Deletion</button>',
+                approve_url,
+                reject_url,
+            )
+        return ""
 
-    tag.short_description = "Tag Name"
+    deletion_button.short_description = "Deletion Action"
 
-    def description(self, obj):
-        return obj.tag.description  # Access the 'description' field of the related 'Tag' model
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "<int:event_id>/approve/",
+                self.admin_site.admin_view(self.approve_event),
+                name="event_event_approve",
+            ),
+            path(
+                "<int:event_id>/reject/",
+                self.admin_site.admin_view(self.reject_event),
+                name="event_event_reject",
+            ),
+            path(
+                "approve-deletion/<int:event_id>/",
+                self.admin_site.admin_view(self.approve_deletion),
+                name="approve_event_deletion",
+            ),
+            path(
+                "reject-deletion/<int:event_id>/",
+                self.admin_site.admin_view(self.reject_deletion),
+                name="reject_event_deletion",
+            ),
+        ]
+        return custom_urls + urls
 
-    description.short_description = "Tag Description"
+    def approve_event(self, request, event_id):
+        """Approve event"""
+        event = Event.objects.get(id=event_id)
+        event.approval_status = OrganizationStatusChoices.APPROVED
+        event.rejected_reason = None
+        event.save()
 
+        context = {
+            "user": event.created_by.user,
+            "event_title": event.title_en,
+        }
 
-class SponsorInline(admin.TabularInline):
-    model = Workshop.sponsors.through  # Explicitly reference the through model
-    extra = 1
-    fields = ("sponsor",)  # We only need the field to reference the sponsor
-    verbose_name = "Sponsor"
-    verbose_name_plural = "Sponsors"
+        send_dynamic_email(
+            template_name="event_approval_email",
+            user=event.created_by.user,
+            context=context,
+        )
 
-    def sponsor(self, obj):
-        return obj.sponsor.name  # Access the 'name' field of the related 'Sponsor' model
+        # Create notification
+        create_notification_for_users(
+            title_en="Event Approved",
+            title_ar="تمت الموافقة على الحدث",
+            message_en=f"Your event '{event.title_en}' has been approved.",
+            message_ar=f"تمت الموافقة على حدثك '{event.title_ar}'.",
+            user_ids=[event.created_by.user.id],
+        )
 
-    sponsor.short_description = "Sponsor Name"
+        return JsonResponse({"success": True, "message": "Event approved successfully."})
 
-    def description(self, obj):
-        return (
-            obj.sponsor.description
-        )  # Access the 'description' field of the related 'Sponsor' model
+    @csrf_exempt
+    def reject_event(self, request, event_id):
+        """Reject event"""
+        if request.method == "POST":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
 
-    description.short_description = "Sponsor Description"
+            try:
+                event = Event.objects.get(id=event_id)
+                event.approval_status = OrganizationStatusChoices.REJECTED
+                event.rejected_reason = rejection_reason
+                event.save()
 
-    def logo(self, obj):
-        if obj.sponsor.logo:
-            return mark_safe(
-                f'<img src="{obj.sponsor.logo.url}" width="100" />'
-            )  # Display logo as an image thumbnail
-        return "No logo"
+                context = {
+                    "user": event.created_by.user,
+                    "event_title": event.title_en,
+                    "rejection_reason": rejection_reason,
+                }
 
-    logo.short_description = "Sponsor Logo"
+                send_dynamic_email(
+                    template_name="event_rejection_email",
+                    user=event.created_by.user,
+                    context=context,
+                )
 
-    def website(self, obj):
-        return obj.sponsor.website  # Access the 'website' field of the related 'Sponsor' model
+                # Create notification
+                create_notification_for_users(
+                    title_en="Event Rejected",
+                    title_ar="تم رفض الحدث",
+                    message_en=f"Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
+                    message_ar=f"تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}",
+                    user_ids=[event.created_by.user.id],
+                )
 
-    website.short_description = "Sponsor Website"
+                return JsonResponse(
+                    {"success": True, "message": "Event rejected successfully."}
+                )
+            except Event.DoesNotExist:
+                return JsonResponse({"error": "Event not found."}, status=404)
 
+        return JsonResponse({"error": "Invalid request method."}, status=405)
 
-class WorkshopImageInline(admin.StackedInline):
-    model = WorkshopImage
-    extra = 1
-    fields = ("image_thumbnail", "title", "image", "file")
-    readonly_fields = ("image_thumbnail",)
-    verbose_name = "Image/File"
-    verbose_name_plural = "Images/Files"
+    def approve_deletion(self, request, event_id):
+        """Approve event deletion request"""
+        event = Event.objects.get(id=event_id)
+        event.deletion_status = DeletionStatusChoices.APPROVED
+        event.is_deleted = True
+        event.save()
 
-    def image_thumbnail(self, obj):
-        if obj.image:
-            return mark_safe(f'<img src="{obj.image.url}" width="100" />')
-        return "No image"
+        # Send notification to the creator
+        title_en = "Event Deletion Request Approved"
+        title_ar = "تمت الموافقة على طلب حذف الحدث"
+        message_en = f"Your request to delete event '{event.title_en}' has been approved."
+        message_ar = f"تمت الموافقة على طلبك لحذف الحدث '{event.title_ar}'."
 
-    image_thumbnail.short_description = "Image Thumbnail"
+        create_notification_for_users(
+            title_en=title_en,
+            title_ar=title_ar,
+            message_en=message_en,
+            message_ar=message_ar,
+            user_ids=[event.created_by.user.id],
+        )
 
+        # Send email notification to the creator
+        context_creator = {
+            "user": event.created_by.user,
+            "event": event,
+            # Note: request_date and approval_date are not included as they were approximations
+        }
 
-class WorkshopInstructorInline(admin.StackedInline):
-    model = WorkshopInstructor
-    extra = 1
-    fields = ("profile_picture_thumbnail", "name", "qualifications", "profile_picture")
-    readonly_fields = ("profile_picture_thumbnail",)
-    verbose_name = "Instructor"
-    verbose_name_plural = "Instructors"
+        send_dynamic_email(
+            template_name="event_deletion_approved",
+            user=event.created_by.user,
+            context=context_creator,
+        )
 
-    def profile_picture_thumbnail(self, obj):
-        if obj.profile_picture:
-            return mark_safe(f'<img src="{obj.profile_picture.url}" width="100" />')
-        return "No picture"
+        # Get all registered users for this event via registrations
+        registrations = event.event_registrations.filter(is_deleted=False)
+        if registrations.exists():
+            # Extract user IDs from registrations
+            registered_user_ids = list(registrations.values_list("user_id", flat=True))
 
-    profile_picture_thumbnail.short_description = "Instructor Profile Picture"
+            # Create notification for registered users
+            reg_title_en = "Event Deleted"
+            reg_title_ar = "تم حذف الحدث"
+            reg_message_en = f"The event '{event.title_en}' you registered for has been deleted by the organizer."
+            reg_message_ar = f"تم حذف الحدث '{event.title_ar}' الذي سجلت فيه من قبل المنظم."
 
+            create_notification_for_users(
+                title_en=reg_title_en,
+                title_ar=reg_title_ar,
+                message_en=reg_message_en,
+                message_ar=reg_message_ar,
+                user_ids=registered_user_ids,
+            )
 
-class WorkshopAdmin(admin.ModelAdmin):
-    list_display = (
-        "title",
-        "workshop_type",
-        "workshop_format",
-        "event_status",
-        "start_datetime",
-        "end_datetime",
-        "location",
-        "is_published",
-        "publish_datetime",
-    )
-    search_fields = ("title", "workshop_type", "workshop_format", "location")
-    list_filter = ("workshop_type", "workshop_format", "is_published")
-    readonly_fields = ("organizer",)
-    fields = (
-        "organizer",
-        "title",
-        "description",
-        "workshop_type",
-        "workshop_format",
-        "event_status",
-        "start_datetime",
-        "end_datetime",
-        "location",
-        # "qr_code",
-        "max_attendees",
-        "min_attendees",
-        "registration_deadline",
-        "event_instructions",
-        # "tags",
-        # "sponsors",
-        "is_published",
-        "publish_datetime",
-        "insurance_price",
-        "prerequisites_health_conditions",
-        "files_upload",
-    )
+            # Send emails to registered users
+            context_registered = {
+                "event": event,
+                # Note: deletion_date is not included as it was an approximation
+            }
 
-    inlines = [WorkshopInstructorInline, WorkshopImageInline, TagInline, SponsorInline]
+            from django.contrib.auth import get_user_model
 
-    def save_model(self, request, obj, form, change):
-        obj.save()
+            User = get_user_model()
+            registered_users = User.objects.filter(id__in=registered_user_ids)
 
-    def get_queryset(self, request):
-        queryset = super().get_queryset(request)
-        return queryset.prefetch_related("workshop_instructors", "workshop_images")
+            for user in registered_users:
+                send_dynamic_email(
+                    template_name="event_deleted_notification",
+                    user=user,
+                    context=context_registered,
+                )
 
+        return JsonResponse(
+            {"success": True, "message": "Deletion request approved successfully."}
+        )
 
-admin.site.register(Workshop, WorkshopAdmin)
+    @csrf_exempt
+    def reject_deletion(self, request, event_id):
+        """Reject event deletion request"""
+        if request.method == "POST":
+            rejection_reason = request.POST.get("reason", "").strip()
+            if not rejection_reason:
+                return JsonResponse({"error": "Rejection reason is required."}, status=400)
+
+            event = Event.objects.get(id=event_id)
+            event.deletion_status = DeletionStatusChoices.REJECTED
+            event.deletion_rejected_reason = rejection_reason
+            event.save()
+
+            # Send notification to the user
+            title_en = "Event Deletion Request Rejected"
+            title_ar = "تم رفض طلب حذف الحدث"
+            message_en = f"Your request to delete event '{event.title_en}' has been rejected."
+            message_ar = f"تم رفض طلبك لحذف الحدث '{event.title_ar}'."
+
+            if rejection_reason:
+                message_en += f" Reason: {rejection_reason}"
+                message_ar += f" السبب: {rejection_reason}"
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[event.created_by.user.id],
+            )
+
+            # Send email notification to the user
+            context = {
+                "user": event.created_by.user,
+                "event": event,
+                "rejection_reason": rejection_reason,
+                # Note: request_date and rejection_date are not included as they were approximations
+            }
+
+            send_dynamic_email(
+                template_name="event_deletion_rejected",
+                user=event.created_by.user,
+                context=context,
+            )
+
+            return JsonResponse(
+                {"success": True, "message": "Deletion request rejected successfully."}
+            )
+
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    def approve_deletion_requests(self, request, queryset):
+        updated = 0
+        for event in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+            event.deletion_status = DeletionStatusChoices.APPROVED
+            event.is_deleted = True
+            event.save()
+            updated += 1
+
+            # Send notification to the creator
+            title_en = "Event Deletion Request Approved"
+            title_ar = "تمت الموافقة على طلب حذف الحدث"
+            message_en = f"Your request to delete event '{event.title_en}' has been approved."
+            message_ar = f"تمت الموافقة على طلبك لحذف الحدث '{event.title_ar}'."
+
+            create_notification_for_users(
+                title_en=title_en,
+                title_ar=title_ar,
+                message_en=message_en,
+                message_ar=message_ar,
+                user_ids=[event.created_by.user.id],
+            )
+
+            # Send email notification to the creator
+            context_creator = {
+                "user": event.created_by.user,
+                "event": event,
+                # Note: request_date and approval_date are not included as they were approximations
+            }
+
+            send_dynamic_email(
+                template_name="event_deletion_approved",
+                user=event.created_by.user,
+                context=context_creator,
+            )
+
+            # Get all registered users for this event via registrations
+            registrations = event.event_registrations.filter(is_deleted=False)
+            if registrations.exists():
+                # Extract user IDs from registrations
+                registered_user_ids = list(registrations.values_list("user_id", flat=True))
+
+                # Create notification for registered users
+                reg_title_en = "Event Deleted"
+                reg_title_ar = "تم حذف الحدث"
+                reg_message_en = f"The event '{event.title_en}' you registered for has been deleted by the organizer."
+                reg_message_ar = (
+                    f"تم حذف الحدث '{event.title_ar}' الذي سجلت فيه من قبل المنظم."
+                )
+
+                create_notification_for_users(
+                    title_en=reg_title_en,
+                    title_ar=reg_title_ar,
+                    message_en=reg_message_en,
+                    message_ar=reg_message_ar,
+                    user_ids=registered_user_ids,
+                )
+
+                # Send emails to registered users
+                context_registered = {
+                    "event": event,
+                    # Note: deletion_date is not included as it was an approximation
+                }
+
+                from django.contrib.auth import get_user_model
+
+                User = get_user_model()
+                registered_users = User.objects.filter(id__in=registered_user_ids)
+
+                for user in registered_users:
+                    send_dynamic_email(
+                        template_name="event_deleted_notification",
+                        user=user,
+                        context=context_registered,
+                    )
+
+        self.message_user(
+            request, f"{updated} deletion request(s) successfully approved and events deleted."
+        )
+
+    approve_deletion_requests.short_description = "Approve selected deletion requests"
+
+    def reject_deletion_requests(self, request, queryset):
+        if request.POST.get("rejection_reason"):
+            rejection_reason = request.POST.get("rejection_reason")
+            updated = 0
+            for event in queryset.filter(deletion_status=DeletionStatusChoices.PENDING):
+                event.deletion_status = DeletionStatusChoices.REJECTED
+                event.deletion_rejected_reason = rejection_reason
+                event.save()
+                updated += 1
+
+                # Send notification to the user
+                title_en = "Event Deletion Request Rejected"
+                title_ar = "تم رفض طلب حذف الحدث"
+                message_en = (
+                    f"Your request to delete event '{event.title_en}' has been rejected."
+                )
+                message_ar = f"تم رفض طلبك لحذف الحدث '{event.title_ar}'."
+
+                if rejection_reason:
+                    message_en += f" Reason: {rejection_reason}"
+                    message_ar += f" السبب: {rejection_reason}"
+
+                create_notification_for_users(
+                    title_en=title_en,
+                    title_ar=title_ar,
+                    message_en=message_en,
+                    message_ar=message_ar,
+                    user_ids=[event.created_by.user.id],
+                )
+
+                # Send email notification to the user
+                context = {
+                    "user": event.created_by.user,
+                    "event": event,
+                    "rejection_reason": rejection_reason,
+                    # Note: request_date and rejection_date are not included as they were approximations
+                }
+
+                send_dynamic_email(
+                    template_name="event_deletion_rejected",
+                    user=event.created_by.user,
+                    context=context,
+                )
+
+            self.message_user(request, f"{updated} deletion request(s) successfully rejected.")
+            return
+        else:
+            # Display a form to enter rejection reason
+            context = {
+                "title": "Enter Rejection Reason",
+                "queryset": queryset,
+                "opts": self.model._meta,
+                "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+                "media": self.media,
+            }
+            return render(
+                request,
+                "admin/event/rejection_reason_form.html",
+                context,
+            )
+
+    reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    class Media:
+        js = ("admin/js/approve_reject_event.js", "admin/js/handle_deletion_requests.js")

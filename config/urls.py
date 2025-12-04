@@ -24,6 +24,8 @@ from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
 
+from apps.base.views import health_check
+
 schema_view = get_schema_view(
     openapi.Info(
         title="Basic Auth",
@@ -38,6 +40,7 @@ schema_view = get_schema_view(
 )
 
 urlpatterns = [
+    path("health/", health_check, name="health_check"),
     re_path(
         r"^swagger(?P<format>\.json|\.yaml)$",
         schema_view.without_ui(cache_timeout=0),
@@ -50,13 +53,18 @@ urlpatterns = [
     ),
     path("redoc/", schema_view.with_ui("redoc", cache_timeout=0), name="schema-redoc"),
     path("api/", include("apps.authentication.urls")),
-    path("api/", include("apps.profile.urls")),
+    path("api/", include("apps.base.urls")),
+    path("api/", include("apps.volunteerprofile.urls")),
+    path("api/", include("apps.organizationprofile.urls")),
     path("api/", include("apps.notification.urls")),
-    path("api/", include("apps.event.urls")),
-    path("api/", include("apps.marketing.urls")),
-    path("api/", include("apps.collaboration.urls")),
-    path("api/", include("apps.achievement.urls")),
+    path("api/", include("apps.sponsors.urls")),
+    path("api/", include("apps.opportunity.urls")),
+    path("api/", include("apps.faq.urls")),
+    path("api/", include("apps.contactUs.urls")),
     path("api/", include("apps.community.urls")),
-    path("api/", include("apps.support.urls")),
+    path("api/", include("apps.event.urls")),
+    path("api/", include("apps.my_calendar.urls")),
+    path("api/", include("apps.fursa_friend.urls")),
+    path("api/", include("apps.email_template.urls")),
     path("admin/", admin.site.urls),
 ]

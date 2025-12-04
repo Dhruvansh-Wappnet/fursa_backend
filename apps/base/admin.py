@@ -1,3 +1,122 @@
+from __future__ import annotations
+
 from django.contrib import admin
+from django.contrib.auth.models import Group
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+from django.utils.html import format_html
+from rest_framework.authtoken.models import TokenProxy
+
+from .models import BannerImage
+# from .models import ChoiceType
+from .models import Config
+# from .models import MasterChoice
+from apps.volunteerprofile.models import Badge
 
 # Register your models here.
+# admin.site.register(ChoiceType)
+# admin.site.register(MasterChoice)
+
+
+class BannerImageAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "image_preview", "banner_url", "created_at")
+    readonly_fields = ("image_preview",)
+    fields = (
+        "name",
+        "image",
+        "banner_url",
+    )
+
+    def image_preview(self, obj):
+        if obj.image:
+            return format_html(
+                '<img src="{}" style="max-width: 300px; height: auto; margin: 10px 0;" id="image_preview_tag" />',
+                obj.image.url,
+            )
+        return "No Image"
+
+    image_preview.short_description = "Image Preview"
+
+    class Media:
+        js = ("admin/js/admin_image_preview.js",)
+
+
+admin.site.register(BannerImage, BannerImageAdmin)
+
+admin.site.unregister(TokenProxy)
+
+
+# Celery Beat Models (if installed)
+try:
+    from django_celery_beat.admin import (
+        PeriodicTask,
+        IntervalSchedule,
+        CrontabSchedule,
+        SolarSchedule,
+        ClockedSchedule,
+    )
+
+    admin.site.unregister(PeriodicTask)
+    admin.site.unregister(IntervalSchedule)
+    admin.site.unregister(CrontabSchedule)
+    admin.site.unregister(SolarSchedule)
+    admin.site.unregister(ClockedSchedule)
+except admin.sites.NotRegistered:
+    pass
+
+# Celery Results Model (if installed)
+try:
+    from django_celery_results.admin import TaskResult, GroupResult
+
+    admin.site.unregister(TaskResult)
+    admin.site.unregister(GroupResult)
+except (ImportError, admin.sites.NotRegistered):
+    pass
+
+# Unregister Django's built-in Group model
+try:
+    admin.site.unregister(Group)
+except admin.sites.NotRegistered:
+    pass
+
+# Unregister DRF Token model
+try:
+    admin.site.unregister(TokenProxy)
+except admin.sites.NotRegistered:
+    pass
+
+
+@admin.register(Config)
+class ConfigAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        # Prevent adding more than one Config instance
+        return not Config.objects.exists()
+
+    def changelist_view(self, request, extra_context=None):
+        # Redirect to the change page if a Config instance exists
+        config = Config.objects.first()
+        if config:
+            return HttpResponseRedirect(reverse("admin:base_config_change", args=[config.id]))
+        return super().changelist_view(request, extra_context)
+
+    def delete_model(self, request, obj):
+        # Optionally prevent deletion
+        pass
+
+    def has_delete_permission(self, request, obj=None):
+        # Disallow deletion from admin
+        return False
+
+
+class BadgeAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "min_hours", "max_hours", "description_short")
+    search_fields = ("name", "description")
+    ordering = ("-min_hours",)
+
+    def description_short(self, obj):
+        return obj.description[:50] + ("..." if len(obj.description) > 50 else "")
+
+    description_short.short_description = "Description"
+
+
+admin.site.register(Badge, BadgeAdmin)

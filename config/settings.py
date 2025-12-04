@@ -51,28 +51,35 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "apps.base",
-    "apps.authentication",
-    "apps.profile",
-    "apps.notification",
-    "apps.collaboration",
-    "apps.event",
-    "apps.marketing",
-    "apps.achievement",
-    "apps.community",
-    "apps.support",
     "rest_framework",
-    "drf_yasg",
     "rest_framework.authtoken",
     "django_celery_beat",
     "django_celery_results",
+    "apps.base",
+    "apps.authentication",
+    "apps.volunteerprofile",
+    "apps.organizationprofile",
+    "apps.notification",
+    "apps.sponsors",
+    "apps.opportunity",
+    "apps.faq",
+    "apps.contactUs",
+    "apps.community",
+    "apps.event",
+    "apps.my_calendar",
+    "apps.fursa_friend",
+    "apps.email_template",
+    "drf_yasg",
     "django_extensions",
     "corsheaders",
     "django_filters",
+    "storages",
+    "django_ckeditor_5",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -116,6 +123,39 @@ DATABASES = {
     }
 }
 
+CKEDITOR_5_CONFIGS = {
+    "default": {
+        "language": "en",
+        "toolbar": [
+            "heading",
+            "|",
+            "bold",
+            "italic",
+            "underline",
+            "strikethrough",
+            "fontSize",
+            "fontColor",
+            "fontBackgroundColor",
+            "|",
+            "link",
+            "blockQuote",
+            "|",
+            "bulletedList",
+            "numberedList",
+            "todoList",
+            "outdent",
+            "indent",
+            "|",
+            "alignment",
+            "horizontalLine",
+            "|",
+            "undo",
+            "redo",
+            "removeFormat",
+        ],
+    }
+}
+
 
 # Password validation
 # https://docs.djangoproject.com/en/5.1/ref/settings/#auth-password-validators
@@ -155,28 +195,50 @@ FORCE_SCRIPT_NAME = os.getenv("FORCE_SCRIPT_NAME")
 
 
 STATIC_URL = f"{FORCE_SCRIPT_NAME}static/"
-STATIC_ROOT = os.path.join(BASE_DIR, "static")
-# STATIC_ROOT = "/var/www/html/sell_stuff_backend/static/"
-# STATICFILES_DIRS = [
-#     BASE_DIR / "static",
-#     os.getenv("STATIC_ROOT"),
-# ]
+
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
+# WhiteNoise configuration for serving static files
+STORAGES = {
+    "default": {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
 
 CORS_ALLOW_ALL_ORIGINS = True
 
 CSRF_TRUSTED_ORIGINS = os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "accept-encoding",
+    "authorization",
+    "content-type",
+    "dnt",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-lang",
+]
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "apps.base.authentication.ExpiringTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+AUTH_TOKEN_MODEL = "base.ExpiringToken"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -207,25 +269,59 @@ CELERY_CACHE_BACKEND = env(
 )  # Uses Django cache framework for task state
 
 CELERY_BEAT_SCHEDULE = {
-    "check-and-publish-opportunities": {
-        "task": "apps.event.tasks.check_and_publish_opportunities",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
+    "generate_missing_qr_codes": {
+        "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
+        "schedule": crontab(minute="*/5"),
     },
-    "check-and-send-reminders-every-day": {
-        "task": "apps.event.tasks.send_event_reminders",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
+    "update-opportunity-status": {
+        "task": "apps.opportunity.tasks.update_opportunity_status",
+        "schedule": crontab(minute="*/2"),  # Runs at midnight every day
     },
-    "send-event-day-notifications-every-day": {
-        "task": "apps.event.tasks.send_event_day_notifications",
-        "schedule": crontab(minute=0, hour=0),
+    "send-three-day-reminder": {
+        "task": "apps.opportunity.tasks.send_three_day_reminder",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
-    "update_event_status-every-5-minutes": {
-        "task": "apps.event.tasks.check_and_update_event_status",
-        "schedule": 300.0,  # Every 5 minutes
+    "send-day-of-notification": {
+        "task": "apps.opportunity.tasks.send_day_of_notification",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
-    "generate-certificates-every-day": {
-        "task": "apps.event.tasks.generate_certificates_for_completed_workshops",
-        "schedule": crontab(minute=0, hour=0),  # Runs every day at midnight
+    "send-completion-notification": {
+        "task": "apps.opportunity.tasks.send_completion_notification",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    # In your Celery beat schedule
+    'update-all-statistics': {
+        'task': 'apps.volunteerprofile.tasks.update_all_statistics',
+        'schedule': crontab(minute=0),  # Run every hour
+        # "schedule": crontab(minute="*/1"),
+    },
+    "cleanup-old-statistics": {
+        "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
+        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+    },
+    "recalculate-badges": {
+        "task": "apps.volunteerprofile.tasks.recalculate_badges",
+        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+    },
+    "check-volunteer-backup-needs": {
+        "task": "apps.fursa_friend.tasks.notify_friends_for_volunteer_backup",
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+    },
+    "check-and-ban-non-attending-users": {
+        "task": "apps.authentication.tasks.check_and_ban_non_attending_users",
+        "schedule": crontab(hour=1, minute=0),  # Runs at 1 midnight every day
+    },
+    "unban_users_after_one_month": {
+        "task": "apps.authentication.tasks.unban_users_after_one_month",
+        "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
+    },
+    "delete_expired_tokens": {
+        "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
+        "schedule": crontab(hour=3, minute=0),  # Every day at 3 AM
+    },
+    "assign_badges_to_users": {
+        "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
+        "schedule": crontab(minute="*/1"),  # Runs every minute
     },
 }
 
@@ -244,73 +340,163 @@ SWAGGER_SETTINGS = {
     },
 }
 
-DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+# Storage configuration for Django 4.2+
+STORAGES = {
+    "default": {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
 
-AWS_ACCESS_KEY_ID = env("MINIO_AWS_ACCESS_KEY_ID")
-AWS_SECRET_ACCESS_KEY = env("MINIO_AWS_SECRET_ACCESS_KEY")
-AWS_STORAGE_BUCKET_NAME = env("MINIO_AWS_STORAGE_BUCKET_NAME")
-AWS_S3_ENDPOINT_URL = env("MINIO_AWS_S3_ENDPOINT_URL")
-AWS_S3_REGION_NAME = env("MINIO_AWS_S3_REGION_NAME")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
+AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
+AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
+AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
 AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
 AWS_QUERYSTRING_AUTH = False
 STORAGE_PATH = env("STORAGE_PATH")
 
+
 MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
 
+
+SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY")
+SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET")
+
+LINKEDIN_REDIRECT_URI = env("LINKEDIN_REDIRECT_URI")
+
+LINKEDIN_AUTH_URL = env("LINKEDIN_AUTH_URL")
+LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
+
+# JAZZMIN_SETTINGS = {
+#     "site_title": "Forsa Admin",  # Title shown in the browser tab
+#     "site_header": "Forsa Admin",  # Header in the admin interface
+#     "site_brand": "Forsa Admin",  # Brand name in the top left corner
+#     "site_logo": "admin/img/forsa_logo.png",  # Path to logo image (optional)
+#     "site_icon": "admin/img/forsa_logo.png",  # Font Awesome icon for the admin site (optional)
+#     "welcome_sign": "Welcome to the Forsa Admin",  # Welcome message on the dashboard
+#     "show_ui_builder": True,  # Option to display the UI builder tool (default: False)
+#     "hide_apps": [],  # List of apps to hide in the sidebar
+#     "hide_models": [],  # List of models to hide in the sidebar
+#     "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
+#     "search_model": False,  # Disable the search bar (default: False)
+#     # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
+#     # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
+#     "copyright": "forsa",
+#     # Whether to display the side menu
+#     "show_sidebar": True,
+#     # Whether to aut expand the menu
+#     "navigation_expanded": True,
+#     "changeform_format_overrides": {
+#         "auth.user": "collapsible",
+#         "auth.group": "vertical_tabs",
+#     },
+# }
+
+# JAZZMIN_UI_TWEAKS = {
+#     "navbar_small_text": False,
+#     "footer_small_text": False,
+#     "body_small_text": False,
+#     "brand_small_text": False,
+#     "brand_colour": "navbar-dark",
+#     "accent": "accent-purple",
+#     "navbar": "navbar-dark bg-purple",
+#     "no_navbar_border": False,
+#     "navbar_fixed": False,
+#     "layout_boxed": False,
+#     "footer_fixed": False,
+#     "sidebar_fixed": True,
+#     "sidebar": "sidebar-dark-purple",
+#     "sidebar_nav_small_text": False,
+#     "sidebar_disable_expand": False,
+#     "sidebar_nav_child_indent": True,
+#     "sidebar_nav_compact_style": True,
+#     "sidebar_nav_legacy_style": True,
+#     "sidebar_nav_flat_style": True,
+#     "theme": "pulse",
+#     "dark_mode_theme": None,
+#     "button_classes": {
+#         "primary": "btn-outline-primary",
+#         "secondary": "btn-outline-secondary",
+#         "info": "btn-info",
+#         "warning": "btn-warning",
+#         "danger": "btn-danger",
+#         "success": "btn-success"
+#     },
+#     "actions_sticky_top": False
+# }
+
 JAZZMIN_SETTINGS = {
-    "site_title": "Fursa Admin",  # Title shown in the browser tab
-    "site_header": "Fursa Admin",  # Header in the admin interface
-    "site_brand": "Fursa Admin",  # Brand name in the top left corner
-    "site_logo": "images/logo.png",  # Path to logo image (optional)
-    "site_icon": "images/logo.png",  # Font Awesome icon for the admin site (optional)
-    "welcome_sign": "Welcome to the Fursa Admin",  # Welcome message on the dashboard
-    "show_ui_builder": False,  # Option to display the UI builder tool (default: False)
-    "hide_apps": [],  # List of apps to hide in the sidebar
-    "hide_models": [],  # List of models to hide in the sidebar
-    "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
-    "search_model": False,  # Disable the search bar (default: False)
-    # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
-    # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
-    "copyright": "fursa",
-    # Whether to display the side menu
+    # Core Branding and Titles
+    "site_title": "Forsa Admin",
+    "site_header": "Forsa Administration",
+    "site_brand": "Forsa",
+    "site_logo": "admin/img/forsa_logo.png",
+    "site_logo_classes": "img-circle elevation-2",
+    "site_icon": "admin/img/forsa_logo.png",
+    "welcome_sign": "Welcome to the Forsa Admin",
+    "show_ui_builder": False,
+    "hide_apps": [],
+    "hide_models": [],
+    "changeform_format": "horizontal_tabs",
+    "search_model": False,
+    "copyright": "forsa",
     "show_sidebar": True,
-    # Whether to aut expand the menu
     "navigation_expanded": True,
     "changeform_format_overrides": {
         "auth.user": "collapsible",
         "auth.group": "vertical_tabs",
     },
+    "custom_css": "admin/css/forsa_custom.css",
+    "custom_js": None,
 }
 
 JAZZMIN_UI_TWEAKS = {
+    # Text Sizing
     "navbar_small_text": False,
     "footer_small_text": False,
     "body_small_text": False,
     "brand_small_text": False,
-    "brand_colour": False,
-    "accent": "accent-warning",
-    "navbar": "navbar-dark bg-purple",
-    "no_navbar_border": False,
-    "navbar_fixed": False,
+    # Color Scheme
+    "brand_colour": "navbar-forsa-purple",
+    "accent": "accent-purple",
+    "navbar": "navbar-forsa-purple navbar-dark",
+    "no_navbar_border": True,
+    "navbar_fixed": True,
     "layout_boxed": False,
     "footer_fixed": False,
     "sidebar_fixed": True,
-    "sidebar": "sidebar-dark-warning",
+    "sidebar": "sidebar-dark-forsa-purple",
     "sidebar_nav_small_text": False,
     "sidebar_disable_expand": False,
     "sidebar_nav_child_indent": True,
-    "sidebar_nav_compact_style": True,
-    "sidebar_nav_legacy_style": True,
-    "sidebar_nav_flat_style": True,
+    "sidebar_nav_compact_style": False,
+    "sidebar_nav_legacy_style": False,
+    "sidebar_nav_flat_style": False,
     "theme": "pulse",
     "dark_mode_theme": None,
+    # Button Classes
     "button_classes": {
-        "primary": "btn-outline-primary",
+        "primary": "btn-forsa-purple",
         "secondary": "btn-outline-secondary",
         "info": "btn-info",
         "warning": "btn-warning",
         "danger": "btn-danger",
         "success": "btn-success",
     },
-    "actions_sticky_top": False,
+    "actions_sticky_top": True,
 }
+
+
+FRONTEND_LOGIN_URL = "http://localhost:3000/login"
+FRONTEND_DASHBOARD_URL = "http://localhost:3000/dashboard"
+FRONTEND_HOST = env("FRONTEND_HOST")
+
+
+GOOGLE_TRANSLATE_API_KEY = env("GOOGLE_TRANSLATE_API_KEY")
+
+HTML_TO_PDF_PATH = env("HTML_TO_PDF_PATH")

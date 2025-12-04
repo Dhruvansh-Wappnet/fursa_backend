@@ -1,0 +1,15 @@
+{% extends "authentication/base.html" %}
+
+{% block content %}
+<p>Dear {{ user.get_full_name }},</p>
+
+<p>The role you are registered for in the opportunity
+    <strong>{{ opportunity.title_en }}</strong> has been updated.
+</p>
+
+<p>Please log in to your account to view the updated details</p>
+
+<p>Thank you for your continued contribution and commitment!</p>
+
+<p>Best regards,<br>The Forsa Team</p>
+{% endblock %}

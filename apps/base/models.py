@@ -1,7 +1,14 @@
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
-from datetime import timedelta
-from django.conf import settings
+from rest_framework.authtoken.models import Token
+
 from apps.base.constants import VerificationType as vt
 
 
@@ -31,9 +38,7 @@ class VerificationModel(models.Model):
 
     user = models.ForeignKey("authentication.CustomUser", on_delete=models.CASCADE)
     verification_type = models.CharField(
-        choices=vt.choices,
-        default=vt.ACCOUNT_ACTIVATION,
-        max_length=20,
+        choices=vt.choices, default=vt.ACCOUNT_ACTIVATION, max_length=20
     )
     created_at = models.DateTimeField(auto_now_add=True)
     is_used = models.BooleanField(default=False)
@@ -46,7 +51,104 @@ class VerificationModel(models.Model):
             bool: True if the token or OTP has expired, False otherwise.
         """
 
-        expiry_time = self.created_at + timedelta(
-            minutes=settings.OTP_OR_LINK_EXPIRY_TIME
-        )
+        expiry_time = self.created_at + timedelta(minutes=settings.OTP_OR_LINK_EXPIRY_TIME)
         return timezone.now() > expiry_time
+
+
+class ChoiceType(BaseModel):
+    name = models.CharField(max_length=50, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class MasterChoice(BaseModel):
+    choice_type = models.ForeignKey(
+        ChoiceType, on_delete=models.CASCADE, related_name="choices"
+    )
+    value_en = models.CharField(max_length=100)
+    value_ar = models.CharField(max_length=100)
+
+    def __str__(self):
+        return f"{self.choice_type.name} - {self.value_en} / {self.value_ar}"
+
+
+def get_banner_image_path(instance, filename):
+    """
+    Generate a unique path for storing banner images.
+    """
+    return os.path.join(
+        settings.STORAGE_PATH,
+        "banner_images",
+        str(uuid.uuid4()),
+        filename,
+    )
+
+
+class BannerImage(BaseModel):
+    """
+    Model to store banner images.
+    """
+
+    image = models.ImageField(upload_to=get_banner_image_path)
+    name = models.CharField(max_length=255, blank=True, null=True)
+    banner_url = models.URLField(
+        max_length=500,
+        blank=True,
+        null=True,
+        help_text="Optional URL to redirect when banner is clicked.",
+    )
+
+    def __str__(self):
+        return f"Banner Image {self.id}"
+
+
+class Config(BaseModel):
+    """
+    Model to store configuration settings.
+    """
+
+    class Meta:
+        verbose_name = "General Settings"
+        verbose_name_plural = "General Settings"
+
+    TIME_UNIT_CHOICES = [
+        ("days", "Days"),
+        ("weeks", "Weeks"),
+        ("months", "Months"),
+        ("years", "Years"),
+    ]
+
+    number_of_opportunities = models.PositiveIntegerField(
+        default=5,
+        help_text="Minimum number of opportunities a volunteer must apply to in order to avoid getting banned.",
+    )
+
+    time_duration = models.PositiveIntegerField(
+        default=7,
+        help_text="Duration after which a banned volunteer is automatically unbanned.",
+    )
+
+    time_unit = models.CharField(
+        max_length=10,
+        choices=TIME_UNIT_CHOICES,
+        default="days",
+        help_text="Unit of time for the unban duration (e.g., days, weeks, months, years).",
+    )
+    manual_attendance_threshold = models.PositiveIntegerField(
+        default=100,
+        help_text=(
+            "Minimum number of participants required to allow manual attendance. "
+            "If not set, manual attendance will be disabled."
+        ),
+    )
+
+    def __str__(self):
+        return "Site Settings"
+
+
+class ExpiringToken(Token):
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    def is_expired(self):
+        return self.expires_at and timezone.now() > self.expires_at
