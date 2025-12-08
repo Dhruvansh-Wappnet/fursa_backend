@@ -249,7 +249,7 @@ AUTHENTICATION_METHOD = "OTP"  # Options: 'OTP' or 'LINK'
 # AUTHENTICATION_METHOD = "LINK"  # Options: 'OTP' or 'LINK'
 
 # In minutes
-OTP_OR_LINK_EXPIRY_TIME = 3
+OTP_OR_LINK_EXPIRY_TIME = 10
 
 # Setup the Email credentials
 EMAIL_BACKEND = env("EMAIL_BACKEND")
@@ -290,9 +290,9 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
     # In your Celery beat schedule
-    'update-all-statistics': {
-        'task': 'apps.volunteerprofile.tasks.update_all_statistics',
-        'schedule': crontab(minute=0),  # Run every hour
+    "update-all-statistics": {
+        "task": "apps.volunteerprofile.tasks.update_all_statistics",
+        "schedule": crontab(minute=0),  # Run every hour
         # "schedule": crontab(minute="*/1"),
     },
     "cleanup-old-statistics": {
