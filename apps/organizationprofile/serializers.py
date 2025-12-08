@@ -103,6 +103,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         model = OrganizationProfile
         fields = [
             "id",
+            "nickname",
             "company_name",
             "sector",
             "sector_display",
