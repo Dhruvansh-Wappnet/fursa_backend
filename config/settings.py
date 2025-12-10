@@ -55,20 +55,23 @@ INSTALLED_APPS = [
     "rest_framework.authtoken",
     "django_celery_beat",
     "django_celery_results",
-    "apps.base",
-    "apps.authentication",
-    "apps.volunteerprofile",
-    "apps.organizationprofile",
+    # Custom apps - ordered as per client requirements for admin sidebar
+    "apps.base",                    # 1. Base
+    "apps.opportunity",             # 2. Opportunities
+    "apps.event",                   # 3. Event
+    "apps.authentication",          # 4. User
+    "apps.volunteerprofile",        # 5. Volunteer profile
+    "apps.organizationprofile",     # 6. Organization profile
+    "apps.sponsors",                # 7. Sponsor
+    "apps.fursa_friend",            # 8. Forsa friends
+    "apps.community",               # 9. Community
+    "apps.email_template",          # 10. Email template
+    "apps.faq",                     # 11. FAQs
+    # Other apps not in sidebar requirements
     "apps.notification",
-    "apps.sponsors",
-    "apps.opportunity",
-    "apps.faq",
     "apps.contactUs",
-    "apps.community",
-    "apps.event",
     "apps.my_calendar",
-    "apps.fursa_friend",
-    "apps.email_template",
+    # Third-party apps
     "drf_yasg",
     "django_extensions",
     "corsheaders",
@@ -453,6 +456,20 @@ JAZZMIN_SETTINGS = {
     },
     "custom_css": "admin/css/forsa_custom.css",
     "custom_js": None,
+    # Sidebar ordering - client requirements
+    "order_with_respect_to": [
+        "base",                    # 1. Base
+        "opportunity",             # 2. Opportunities
+        "event",                   # 3. Event
+        "authentication",          # 4. User
+        "volunteerprofile",        # 5. Volunteer profile
+        "organizationprofile",     # 6. Organization profile
+        "sponsors",                # 7. Sponsor
+        "fursa_friend",            # 8. Forsa friends
+        "community",               # 9. Community
+        "email_template",          # 10. Email template
+        "faq",                     # 11. FAQs
+    ],
 }
 
 JAZZMIN_UI_TWEAKS = {

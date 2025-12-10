@@ -682,6 +682,13 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     def verify_registraion_otp(self, user):
         user.is_active = True
         user.save()
+        
+        # If user has a volunteer profile, also verify it
+        if hasattr(user, 'volunteer_profile'):
+            volunteer_profile = user.volunteer_profile
+            volunteer_profile.is_verified = True
+            volunteer_profile.save()
+        
         # Delete old tokens from both tables if any
         Token.objects.filter(user=user).delete()
         ExpiringToken.objects.filter(
