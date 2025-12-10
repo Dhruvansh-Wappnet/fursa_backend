@@ -651,9 +651,9 @@ class TopVolunteersView(generics.ListAPIView):
             individuals_data, key=lambda x: x["total_hours"], reverse=True
         )[:10]
 
-        # 2. Volunteer Teams (org_type = Volunteering Team)
+        # 2. Volunteer Teams (org_type = Volunteer Team)
         team_type = MasterChoice.objects.filter(
-            choice_type__name="org_type", value_en="Volunteering Team"
+            choice_type__name="org_type", value_en="Volunteer Team"
         ).first()
         team_profiles = []
         if team_type:

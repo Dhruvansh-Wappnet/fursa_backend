@@ -424,7 +424,7 @@ class BaseEmailSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         email = attrs.get("email")
-        user = User.objects.filter(email=email).last()
+        user = User.objects.filter(email__iexact=email).last()
         if not user:
             raise ValidationError(
                 {
@@ -1579,7 +1579,7 @@ class PublicProfileSerializer(serializers.ModelSerializer):
     def get_is_volunteer_team(self, obj):
         if (
             hasattr(obj, "organizer_profile")
-            and obj.organizer_profile._organizer_type.value_en == "Volunteering Team"
+            and obj.organizer_profile._organizer_type.value_en == "Volunteer Team"
         ):
             return True
         return False

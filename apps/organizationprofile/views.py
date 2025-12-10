@@ -199,7 +199,7 @@ class AllProfilesListView(generics.ListAPIView):
             ).prefetch_related("user__interests")
 
             volunteer_team_type = MasterChoice.objects.filter(
-                choice_type__name="org_type", value_en="Volunteering Team"
+                choice_type__name="org_type", value_en="Volunteer Team"
             ).first()
 
             org_qs = OrganizationProfile.objects.select_related(
@@ -476,7 +476,7 @@ class ListOrganizationsView(APIView):
                 is_deleted=False, organization_status=OrganizationStatusChoices.APPROVED
             )
             # also remove which users have organization type is Volubteer Team
-            .exclude(_organizer_type__value_en="Volunteering Team")
+            .exclude(_organizer_type__value_en="Volunteer Team")
             .exclude(user=self.request.user)
             .exclude(user__is_banned=True)
             .select_related("user")
