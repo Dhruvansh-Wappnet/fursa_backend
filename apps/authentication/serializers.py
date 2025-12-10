@@ -198,7 +198,12 @@ class UserSerializer(serializers.ModelSerializer):
                     }
                 }
             )
-        if email and User.objects.filter(email=email).exists():
+
+        # Normalize
+        email = email.lower()
+        attrs["email"] = email
+
+        if email and User.objects.filter(email__iexact=email).exists():
             raise ValidationError(
                 {
                     "non_field_errors": {
@@ -620,7 +625,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         email = attrs.get("email")
         verify_type = attrs.get("verify_type")
         otp = attrs.get("otp")
-        user = User.objects.filter(email=email).last()
+        user = User.objects.filter(email__iexact=email).last()
         self.user_id = user.id
         if not user:
             raise ValidationError(
@@ -682,13 +687,13 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     def verify_registraion_otp(self, user):
         user.is_active = True
         user.save()
-        
+
         # If user has a volunteer profile, also verify it
-        if hasattr(user, 'volunteer_profile'):
+        if hasattr(user, "volunteer_profile"):
             volunteer_profile = user.volunteer_profile
             volunteer_profile.is_verified = True
             volunteer_profile.save()
-        
+
         # Delete old tokens from both tables if any
         Token.objects.filter(user=user).delete()
         ExpiringToken.objects.filter(
@@ -710,7 +715,7 @@ class ResendOtpSerializer(serializers.Serializer):
         attrs = super().validate(attrs)
         email = attrs.get("email")
         resend_type = attrs.get("resend_type")
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         if not user:
             raise ValidationError(
                 {
@@ -1277,7 +1282,7 @@ class CheckUserSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        is_new_user = not User.objects.filter(email=value).exists()
+        is_new_user = not User.objects.filter(email__iexact=value).exists()
         return {"email": value, "is_new_user": is_new_user}
 
 
