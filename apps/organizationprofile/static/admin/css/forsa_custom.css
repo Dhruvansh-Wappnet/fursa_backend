@@ -167,15 +167,23 @@ a.nav-link.active p {
     font-weight: 900;
 }
 
+/* liecnese required icon  */
+.nav-item:nth-of-type(5) .fa-circle:before {
+    content: "\f56c";
+    /* Unicode for Config icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+}
+
 /* .nav-item:nth-of-type(6) .fa-circle:before {
     content: "\f0ce";
     font-family: "Font Awesome 5 Free";
     font-weight: 900;
 } */
 
-/* forbidden icon */
-.nav-item:nth-of-type(6) .fa-circle:before {
-    content: "\f05e";
+/* Opportunity icon */
+.nav-item:nth-of-type(7) .fa-circle:before {
+    content: "\f19d";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
@@ -183,16 +191,14 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-
-/* Event Template icon */
 .nav-item:nth-of-type(8) .fa-circle:before {
-    content: "\f0e0";
-    /* Unicode for gear icon */
+    content: "\f4c2";
+    /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
     font-weight: 900;
-    /* Required for solid style icons */
+    /* Use solid icons */
 }
-
 
 
 /* Event icon */
@@ -205,83 +211,9 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-/* Faq icon */
-.nav-item:nth-of-type(12) .fa-circle:before {
-    content: "\f059";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Fursa Friend icon */
-.nav-item:nth-of-type(14) .fa-circle:before {
-    content: "\f500";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-
-ul.nav-sidebar>li:nth-child(15) {
-    display: none !important;
-}
-
-/* Notification Icon */
-.nav-item:nth-of-type(16) {
-    content: "\f0f3";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-    display: none;
-}
-
-/* Opportunity icon */
-.nav-item:nth-of-type(18) .fa-circle:before {
-    content: "\f19d";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-.nav-item:nth-of-type(19) .fa-circle:before {
-    content: "\f4c2";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Organization icon */
-.nav-item:nth-of-type(21) .fa-circle:before {
-    content: "\f0e8";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Sponsor icon */
-.nav-item:nth-of-type(23) .fa-circle:before {
-    content: "\f4c6";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
 
 /* User icon */
-.nav-item:nth-of-type(25) .fa-circle:before {
+.nav-item:nth-of-type(12) .fa-circle:before {
     content: "\f509";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -290,7 +222,7 @@ ul.nav-sidebar>li:nth-child(15) {
     /* Use solid icons */
 }
 
-.nav-item:nth-of-type(26) .fa-circle:before {
+.nav-item:nth-of-type(13) .fa-circle:before {
     content: "\f0c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -299,8 +231,9 @@ ul.nav-sidebar>li:nth-child(15) {
     /* Use solid icons */
 }
 
+
 /* badge icon */
-.nav-item:nth-of-type(28) .fa-circle:before {
+.nav-item:nth-of-type(15) .fa-circle:before {
     content: "\f559";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -310,13 +243,93 @@ ul.nav-sidebar>li:nth-child(15) {
 }
 
 /* Volunteer icon */
-.nav-item:nth-of-type(29) .fa-circle:before {
+.nav-item:nth-of-type(16) .fa-circle:before {
     content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
     font-weight: 900;
     /* Use solid icons */
+}
+
+/* Organization icon */
+.nav-item:nth-of-type(18) .fa-circle:before {
+    content: "\f0e8";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Sponsor icon */
+.nav-item:nth-of-type(20) .fa-circle:before {
+    content: "\f4c6";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Fursa Friend icon */
+.nav-item:nth-of-type(22) .fa-circle:before {
+    content: "\f500";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* forbidden icon */
+.nav-item:nth-of-type(24) .fa-circle:before {
+    content: "\f05e";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Event Template icon */
+.nav-item:nth-of-type(26) .fa-circle:before {
+    content: "\f0e0";
+    /* Unicode for gear icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+    /* Required for solid style icons */
+}
+
+
+/* Faq icon */
+.nav-item:nth-of-type(28) .fa-circle:before {
+    content: "\f059";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+ul.nav-sidebar>li:nth-child(29) {
+    display: none !important;
+}
+
+/* Notification Icon */
+.nav-item:nth-of-type(30) {
+    content: "\f0f3";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+    display: none;
 }
 
 /* Buttons */

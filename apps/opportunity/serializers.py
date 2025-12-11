@@ -186,13 +186,14 @@ class OpportunityImageSerializer(serializers.ModelSerializer):
 
 class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
+    organization = serializers.SerializerMethodField()
 
     class Meta:
         model = OpportunitySponsorImage
         fields = ["id", "image", "organization", "position"]
 
     def get_image(self, obj):
-        # i want the profile_pic of the organization if present and if not then i want social_profile_pic_url and both not then null
+        # Get profile_pic of organization if present, else social_profile_pic_url, else null
         if obj.organization:
             if obj.organization.user.profile_pic:
                 return self.context["request"].build_absolute_uri(
@@ -200,6 +201,16 @@ class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
                 )
             elif obj.organization.user.social_profile_pic_url:
                 return obj.organization.user.social_profile_pic_url
+        return None
+
+    def get_organization(self, obj):
+        # Return organization with id and company_name as full_name
+        if obj.organization:
+            return {
+                "id": obj.organization.id,
+                "full_name": obj.organization.company_name or obj.organization.nickname,
+            }
+        return None
 
 
 class CustomUserSerializer(serializers.ModelSerializer):
