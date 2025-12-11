@@ -34,7 +34,7 @@ class PlatformStatisticsSerializer(serializers.Serializer):
     def get_volunteer_team_count(self, obj):
         # Count of volunteer teams: user_type = organization and _organizer_type = volunteer_team
         volunteer_team_type = MasterChoice.objects.filter(
-            choice_type__name="org_type", value_en="Volunteering Team"
+            choice_type__name="org_type", value_en="Volunteer Team"
         ).first()
 
         if volunteer_team_type:
@@ -48,7 +48,7 @@ class PlatformStatisticsSerializer(serializers.Serializer):
     def get_organization_count(self, obj):
         # Count of organizations: user_type = organization and _organizer_type is not volunteer_team
         volunteer_team_type = MasterChoice.objects.filter(
-            choice_type__name="org_type", value_en="Volunteering Team"
+            choice_type__name="org_type", value_en="Volunteer Team"
         ).first()
 
         organizations = CustomUser.objects.filter(

@@ -156,14 +156,13 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         #     queryset = queryset.filter(_learning_type=opportunity_type)
 
         # Format filter for in-person or online
-        # if format:
-        #     queryset = queryset.filter(models.Q(_format__value_en=format))
-
-        if in_person:
-            queryset = queryset.filter(_format__value_en="In-person")
-
-        if online:
-            queryset = queryset.filter(_format__value_en="Online")
+        # If both in_person and online are provided, bypass the format filter (show all)
+        if in_person and online:
+            pass  # No format filtering when both are requested
+        elif in_person:
+            queryset = queryset.filter(_format__value_en="IN PERSON")
+        elif online:
+            queryset = queryset.filter(_format__value_en="ONLINE")
 
         # Tags/Interests filter
         if tags:

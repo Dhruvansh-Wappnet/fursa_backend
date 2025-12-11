@@ -199,7 +199,7 @@ class AllProfilesListView(generics.ListAPIView):
             ).prefetch_related("user__interests")
 
             volunteer_team_type = MasterChoice.objects.filter(
-                choice_type__name="org_type", value_en="Volunteering Team"
+                choice_type__name="org_type", value_en="Volunteer Team"
             ).first()
 
             org_qs = OrganizationProfile.objects.select_related(
@@ -312,18 +312,18 @@ class AllProfilesListView(generics.ListAPIView):
                 base_q = Q(user__first_name__icontains=search_term) | Q(
                     user__last_name__icontains=search_term
                 )
-                volunteer_q = base_q | Q(nickname__icontains=search_term)
+                nickname_q = base_q | Q(nickname__icontains=search_term)
 
                 if len(parts) > 1:
                     for p in parts:
                         base_q |= Q(user__first_name__icontains=p) | Q(
                             user__last_name__icontains=p
                         )
-                        volunteer_q |= Q(nickname__icontains=p)
+                        nickname_q |= Q(nickname__icontains=p)
 
-                volunteer_qs = volunteer_qs.filter(volunteer_q | base_q)
-                org_qs = org_qs.filter(base_q)
-                volunteer_team_qs = volunteer_team_qs.filter(base_q)
+                volunteer_qs = volunteer_qs.filter(nickname_q | base_q)
+                org_qs = org_qs.filter(nickname_q | base_q)
+                volunteer_team_qs = volunteer_team_qs.filter(nickname_q | base_q)
 
             if name_filter:
                 name_parts = name_filter.split()
@@ -343,8 +343,10 @@ class AllProfilesListView(generics.ListAPIView):
 
             if nickname_filter:
                 volunteer_qs = volunteer_qs.filter(nickname__icontains=nickname_filter)
-                org_qs = OrganizationProfile.objects.none()
-                volunteer_team_qs = OrganizationProfile.objects.none()
+                org_qs = org_qs.filter(nickname__icontains=nickname_filter)
+                volunteer_team_qs = volunteer_team_qs.filter(
+                    nickname__icontains=nickname_filter
+                )
 
             if user_type_filter:
                 if user_type_filter == "volunteer":
@@ -474,7 +476,7 @@ class ListOrganizationsView(APIView):
                 is_deleted=False, organization_status=OrganizationStatusChoices.APPROVED
             )
             # also remove which users have organization type is Volubteer Team
-            .exclude(_organizer_type__value_en="Volunteering Team")
+            .exclude(_organizer_type__value_en="Volunteer Team")
             .exclude(user=self.request.user)
             .exclude(user__is_banned=True)
             .select_related("user")
