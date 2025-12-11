@@ -2870,6 +2870,181 @@ class ListAllOpportunities(APIView):
         )
 
 
+class ListUserOpportunities(APIView):
+    permission_classes = [AllowAny]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        # Get user_id from query parameters, if provided
+        user_id = request.query_params.get("user_id", None)
+        search_term = request.query_params.get("search", "").lower()
+        opportunity_type = request.query_params.get("opportunity_type", "").lower()
+        filter_type = request.query_params.get("filter_type", "").lower()
+
+        # Determine the user to filter by
+        if user_id:
+            try:
+                user = User.objects.get(id=user_id, is_deleted=False)
+            except User.DoesNotExist:
+                return CustomResponse(
+                    message_en=f"User with ID {user_id} not found",
+                    message_ar=f"المستخدم ذو المعرف {user_id} غير موجود",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+        else:
+            # Fallback to authenticated user
+            if not request.user.is_authenticated:
+                return CustomResponse(
+                    message_en="Authentication credentials were not provided",
+                    message_ar="لم يتم تقديم بيانات التوثيق",
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                )
+            user = request.user
+
+        # Initialize querysets
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
+
+        # Apply filter_type parameter for different filter options
+        if filter_type:
+            if filter_type == "registered":
+                volunteer_opportunities = volunteer_opportunities.filter(
+                    registrations__user=user, is_deleted=False
+                )
+                learn_serve_opportunities = learn_serve_opportunities.filter(
+                    learn_serve_registrations__user=user, is_deleted=False
+                )
+
+            elif filter_type == "organized":
+                # Display opportunities where user is registered, status is completed, and user attended
+                volunteer_opportunities = volunteer_opportunities.filter(
+                    registrations__user=user,
+                    opportunity_status="completed",
+                    registrations__attendances__is_attended=True,
+                    is_deleted=False,
+                ).distinct()
+                learn_serve_opportunities = learn_serve_opportunities.filter(
+                    learn_serve_registrations__user=user,
+                    opportunity_status="completed",
+                    learn_serve_registrations__is_attended=True,
+                    is_deleted=False,
+                ).distinct()
+
+        # Apply opportunity_type filter with exact matching
+        if opportunity_type:
+            if opportunity_type == "volunteer":
+                learn_serve_opportunities = learn_serve_opportunities.none()
+            elif opportunity_type == "learn":
+                volunteer_opportunities = volunteer_opportunities.none()
+
+        # Apply text search if provided
+        if search_term:
+            search_query = Q(title_en__icontains=search_term) | Q(
+                title_ar__icontains=search_term
+            )
+            volunteer_opportunities = volunteer_opportunities.filter(search_query)
+            learn_serve_opportunities = learn_serve_opportunities.filter(search_query)
+
+        # Apply Opportunity Status Filter
+        opportunity_status = request.query_params.get("opportunity_status")
+        if opportunity_status:
+            valid_statuses = [choice[0] for choice in OpportunityStatusChoices.choices]
+            if opportunity_status not in valid_statuses:
+                return CustomResponse(
+                    message_en=f"Invalid opportunity_status value: {opportunity_status}. Valid options are: {', '.join(valid_statuses)}",
+                    message_ar=f"قيمة حالة الفرصة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join(valid_statuses)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            volunteer_opportunities = volunteer_opportunities.filter(
+                opportunity_status=opportunity_status
+            )
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                opportunity_status=opportunity_status
+            )
+
+        # Apply date filters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+        if start_date:
+            volunteer_opportunities = volunteer_opportunities.filter(
+                start_date__gte=start_date
+            )
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                start_date__gte=start_date
+            )
+        if end_date:
+            volunteer_opportunities = volunteer_opportunities.filter(end_date__lte=end_date)
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                end_date__lte=end_date
+            )
+
+        # Apply tags filter
+        tags = request.query_params.getlist("tags")
+        if tags:
+            volunteer_query = Q()
+            learn_serve_query = Q()
+
+            for tag in tags:
+                volunteer_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                learn_serve_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+
+            volunteer_opportunities = volunteer_opportunities.filter(
+                volunteer_query
+            ).distinct()
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                learn_serve_query
+            ).distinct()
+
+        # Serialize the opportunity data
+        serialized_volunteer = VolunteerOpportunitySerializer(
+            volunteer_opportunities, many=True, context={"request": request}
+        ).data
+        serialized_learn_serve = LearnServeOpportunitySerializer(
+            learn_serve_opportunities, many=True, context={"request": request}
+        ).data
+
+        # Combine and sort data
+        combined_data = serialized_volunteer + serialized_learn_serve
+
+        order = {"in_progress": 1, "upcoming": 2, "completed": 3}
+
+        def _normalize_status(s):
+            if not s:
+                return ""
+            s = s.strip().lower()
+            s = s.replace("-", "_").replace(" ", "_")
+            if s == "inprogress":
+                s = "in_progress"
+            return s
+
+        combined_data.sort(
+            key=lambda x: order.get(_normalize_status(x.get("opportunity_status")), 99)
+        )
+
+        # Apply pagination if requested
+        page_param = request.query_params.get("page")
+        limit_param = request.query_params.get("limit")
+        if page_param or limit_param:
+            paginator = self.pagination_class()
+            try:
+                page = paginator.paginate_queryset(combined_data, request, view=self)
+                if page is not None:
+                    return paginator.get_paginated_response(page)
+            except Exception as e:  # noqa
+                pass
+
+        return CustomResponse(
+            data=combined_data,
+            message_en="Opportunities retrieved successfully",
+            message_ar="تم استرداد الفرص بنجاح",
+            status_code=status.HTTP_200_OK,
+        )
+
+
 class LearnServeOpportunityTimeSlotViewSet(viewsets.ModelViewSet):
     serializer_class = LearnServeOpportunityTimeSlotSerializer
     filter_backends = [DjangoFilterBackend]

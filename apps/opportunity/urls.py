@@ -20,6 +20,7 @@ from .views import LearnServeOpportunityViewSet
 from .views import LearnServeUnregisterView
 from .views import ListAllOpportunities
 from .views import ListOpportunities
+from .views import ListUserOpportunities
 from .views import OpportunityFeedbackViewSet
 from .views import OpportunityViewSet
 from .views import RequestOpportunityDeletionView
@@ -104,6 +105,11 @@ urlpatterns = [
         "list-all-opportunities/",
         ListAllOpportunities.as_view(),
         name="list_all_opportunities",
+    ),
+    path(
+        "list-user-opportunities/",
+        ListUserOpportunities.as_view(),
+        name="list_user_opportunities",
     ),
     path(
         "learn-serve-opportunity-registrations/",
