@@ -270,8 +270,11 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
 
 class OrganizationProfileListSerializer(serializers.ModelSerializer):
-    full_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    full_name = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OrganizationProfile
         fields = ["id", "full_name"]
+
+    def get_full_name(self, obj):
+        return obj.company_name
