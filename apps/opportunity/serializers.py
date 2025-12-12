@@ -2021,6 +2021,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     }
                 )
 
+            # Check if format is changing from online to in person and clear the link
+            new_format = validated_data.get("_format", None)
+            if new_format and instance._format:
+                old_format_value = instance._format.value_en.lower() if instance._format.value_en else ""
+                new_format_value = new_format.value_en.lower() if new_format.value_en else ""
+                
+                # If changing from online to in person, clear the link field
+                if old_format_value == "online" and new_format_value == "in person":
+                    validated_data["link"] = None
+
             new_learning_type = validated_data.get("_learning_type", None)
 
             if (
