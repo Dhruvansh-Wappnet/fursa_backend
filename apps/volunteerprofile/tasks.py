@@ -228,7 +228,7 @@ def update_all_statistics():
                     learn_distinct_participation_opps.add(opp.id)
 
             # Total participation opportunities
-            total_participation_opps = all_time_participation_opps + len(
+            total_participation_opps = all_time_participation_opps + len(  # noqa
                 learn_distinct_participation_opps
             )
 
@@ -469,8 +469,33 @@ def update_all_statistics():
                 volunteer.total_volunteer_hours = total_volunteer_hours_all_time
                 profile_fields_to_update.append("total_volunteer_hours")
 
-            if volunteer.total_opportunities != total_participation_opps:
-                volunteer.total_opportunities = total_participation_opps
+            # Calculate strict total opportunities for VolunteerProfile (Completed + Attended)
+            strict_vol_count = (
+                VolunteerOpportunity.objects.filter(
+                    registrations__user=user,
+                    opportunity_status="completed",
+                    registrations__attendances__is_attended=True,
+                    is_deleted=False,
+                )
+                .distinct()
+                .count()
+            )
+
+            strict_learn_count = (
+                LearnServeOpportunity.objects.filter(
+                    learn_serve_registrations__user=user,
+                    opportunity_status="completed",
+                    learn_serve_registrations__is_attended=True,
+                    is_deleted=False,
+                )
+                .distinct()
+                .count()
+            )
+
+            strict_total_opportunities = strict_vol_count + strict_learn_count
+
+            if volunteer.total_opportunities != strict_total_opportunities:
+                volunteer.total_opportunities = strict_total_opportunities
                 profile_fields_to_update.append("total_opportunities")
 
             if volunteer.opportunities_organized != all_time_organized:
