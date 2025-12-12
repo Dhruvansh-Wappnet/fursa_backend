@@ -2021,6 +2021,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     }
                 )
 
+            # Check if format is changing from online to in person and clear the link
+            new_format = validated_data.get("_format", None)
+            if new_format and instance._format:
+                old_format_value = instance._format.value_en.lower() if instance._format.value_en else ""
+                new_format_value = new_format.value_en.lower() if new_format.value_en else ""
+                
+                # If changing from online to in person, clear the link field
+                if old_format_value == "online" and new_format_value == "in person":
+                    validated_data["link"] = None
+
             new_learning_type = validated_data.get("_learning_type", None)
 
             if (
@@ -2665,6 +2675,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     volunteer_uuid = serializers.SerializerMethodField(read_only=True)
     is_attended = serializers.SerializerMethodField(read_only=True)
     date_wise_attended = serializers.SerializerMethodField(read_only=True)
+    phone_number = serializers.IntegerField(source="user.phone_number", read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -2684,6 +2695,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "is_attended",
             "date_wise_attended",
             "created_at",
+            "phone_number",
         ]
         read_only_fields = [
             "id",
@@ -2698,6 +2710,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
             "created_at",
+            "phone_number",
         ]
 
     def get_date_wise_attended(self, obj):
