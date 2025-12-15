@@ -475,7 +475,9 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
 
                 # PDF filename
                 filename = f"volunteer_opportunities_{obj.user.id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-                file_path = os.path.join("volunteer_reports", str(obj.user.id), filename)
+                file_path = os.path.join(
+                    settings.STORAGE_PATH, "volunteer_reports", str(obj.user.id), filename
+                )
 
                 # Generate PDF
                 pdf_content = pdfkit.from_string(

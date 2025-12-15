@@ -22,22 +22,22 @@ class Command(BaseCommand):
                 {"value_en": "Internship", "value_ar": "تدريب عملي"},
             ],
             "learn_serve_format": [
-                {"value_en": "Online", "value_ar": "متصل"},
-                {"value_en": "In-person", "value_ar": "شخصيًا"},
+                {"value_en": "ONLINE", "value_ar": "عن بعد"},
+                {"value_en": "IN PERSON", "value_ar": "حضوري"},
             ],
             "learn_serve_certificate_type": [
                 {"value_en": "Forsa Certificate", "value_ar": "شهادة فرصة"},
                 {"value_en": "Organizer’s Certificate", "value_ar": "شهادة المنظم"},
             ],
             "org_type": [
-                {"value_en": "Volunteering Team", "value_ar": "فريق التطوع"},
+                {"value_en": "Volunteer Team", "value_ar": "فريق تطوعي"},
                 {"value_en": "Private", "value_ar": "خاص"},
                 {"value_en": "Public", "value_ar": "عام"},
             ],
             "sponsor_type": [
-                {"value_en": "Financial Support", "value_ar": "الدعم المالي"},
-                {"value_en": "In-Kind Support", "value_ar": "الدعم العيني"},
-                {"value_en": "Media Support", "value_ar": "الدعم الإعلامي"},
+                {"value_en": "Financial sponsor", "value_ar": "رعاية مالية"},
+                {"value_en": "Supporting Partner", "value_ar": "شريك داعم"},
+                {"value_en": "Media sponsor", "value_ar": "رعاية إعلامية"},
             ],
             "type_of_support": [
                 {"value_en": "Logistical Support", "value_ar": "الدعم اللوجستي"},

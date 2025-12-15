@@ -55,20 +55,23 @@ INSTALLED_APPS = [
     "rest_framework.authtoken",
     "django_celery_beat",
     "django_celery_results",
-    "apps.base",
-    "apps.authentication",
-    "apps.volunteerprofile",
-    "apps.organizationprofile",
+    # Custom apps - ordered as per client requirements for admin sidebar
+    "apps.base",  # 1. Base
+    "apps.opportunity",  # 2. Opportunities
+    "apps.event",  # 3. Event
+    "apps.authentication",  # 4. User
+    "apps.volunteerprofile",  # 5. Volunteer profile
+    "apps.organizationprofile",  # 6. Organization profile
+    "apps.sponsors",  # 7. Sponsor
+    "apps.fursa_friend",  # 8. Forsa friends
+    "apps.community",  # 9. Community
+    "apps.email_template",  # 10. Email template
+    "apps.faq",  # 11. FAQs
+    # Other apps not in sidebar requirements
     "apps.notification",
-    "apps.sponsors",
-    "apps.opportunity",
-    "apps.faq",
     "apps.contactUs",
-    "apps.community",
-    "apps.event",
     "apps.my_calendar",
-    "apps.fursa_friend",
-    "apps.email_template",
+    # Third-party apps
     "drf_yasg",
     "django_extensions",
     "corsheaders",
@@ -249,7 +252,7 @@ AUTHENTICATION_METHOD = "OTP"  # Options: 'OTP' or 'LINK'
 # AUTHENTICATION_METHOD = "LINK"  # Options: 'OTP' or 'LINK'
 
 # In minutes
-OTP_OR_LINK_EXPIRY_TIME = 3
+OTP_OR_LINK_EXPIRY_TIME = 10
 
 # Setup the Email credentials
 EMAIL_BACKEND = env("EMAIL_BACKEND")
@@ -290,9 +293,9 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
     # In your Celery beat schedule
-    'update-all-statistics': {
-        'task': 'apps.volunteerprofile.tasks.update_all_statistics',
-        'schedule': crontab(minute=0),  # Run every hour
+    "update-all-statistics": {
+        "task": "apps.volunteerprofile.tasks.update_all_statistics",
+        "schedule": crontab(minute=0),  # Run every hour
         # "schedule": crontab(minute="*/1"),
     },
     "cleanup-old-statistics": {
@@ -340,27 +343,74 @@ SWAGGER_SETTINGS = {
     },
 }
 
-# Storage configuration for Django 4.2+
-STORAGES = {
-    "default": {
-        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
-    },
-    "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-    },
-}
-
-AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
-AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
-AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
-AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
-AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
-AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
-AWS_QUERYSTRING_AUTH = False
+# ============ STORAGE CONFIGURATION ============
+# Determine storage type from environment variable
+STORAGE_TYPE = env("STORAGE_TYPE").lower()
 STORAGE_PATH = env("STORAGE_PATH")
 
 
-MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+# Signed URL Configuration
+USE_SIGNED_URLS = env("USE_SIGNED_URLS", default="False").lower() in ["true", "1", "yes"]
+SIGNED_URL_EXPIRY = int(env("SIGNED_URL_EXPIRY", default="3600"))
+
+# Configure storage backend based on STORAGE_TYPE
+if STORAGE_TYPE == "gcp":
+    # Google Cloud Storage Configuration
+    GCS_BUCKET_NAME = env("GCS_BUCKET_NAME")
+    GCS_PROJECT_ID = env("GCS_PROJECT_ID")
+    GCS_CREDENTIALS_FILE = env(
+        "GCS_CREDENTIALS_FILE",
+    )
+    GCS_LOCATION = env("GCS_LOCATION")
+    GCS_DEFAULT_ACL = env("GCS_DEFAULT_ACL") if not USE_SIGNED_URLS else None
+    GCS_QUERYSTRING_AUTH = USE_SIGNED_URLS
+    GCS_EXPIRATION = SIGNED_URL_EXPIRY
+
+    # Set Google Application Credentials
+    GOOGLE_APPLICATION_CREDENTIALS = os.path.join(BASE_DIR, GCS_CREDENTIALS_FILE)
+
+    # Storage configuration for Django 4.2+
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.base.storage_backends.CustomGoogleCloudStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+    # Media URL for GCS
+    if not USE_SIGNED_URLS:
+        MEDIA_URL = f"https://storage.googleapis.com/{GCS_BUCKET_NAME}/"
+    else:
+        MEDIA_URL = "/media/"  # Signed URLs generated dynamically
+
+else:
+    # AWS S3 / MinIO Configuration (Default)
+    AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
+    AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
+    AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
+    AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL") if not USE_SIGNED_URLS else None
+    AWS_QUERYSTRING_AUTH = USE_SIGNED_URLS
+    AWS_QUERYSTRING_EXPIRE = SIGNED_URL_EXPIRY
+
+    # Storage configuration for Django 4.2+
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.base.storage_backends.CustomS3Boto3Storage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+    # Media URL for S3/MinIO
+    if not USE_SIGNED_URLS:
+        MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+    else:
+        MEDIA_URL = "/media/"  # Signed URLs generated dynamically
 
 
 SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY")
@@ -453,6 +503,20 @@ JAZZMIN_SETTINGS = {
     },
     "custom_css": "admin/css/forsa_custom.css",
     "custom_js": None,
+    # Sidebar ordering - client requirements
+    "order_with_respect_to": [
+        "base",  # 1. Base
+        "opportunity",  # 2. Opportunities
+        "event",  # 3. Event
+        "authentication",  # 4. User
+        "volunteerprofile",  # 5. Volunteer profile
+        "organizationprofile",  # 6. Organization profile
+        "sponsors",  # 7. Sponsor
+        "fursa_friend",  # 8. Forsa friends
+        "community",  # 9. Community
+        "email_template",  # 10. Email template
+        "faq",  # 11. FAQs
+    ],
 }
 
 JAZZMIN_UI_TWEAKS = {

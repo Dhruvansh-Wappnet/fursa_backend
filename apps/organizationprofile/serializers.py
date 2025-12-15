@@ -103,6 +103,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         model = OrganizationProfile
         fields = [
             "id",
+            "nickname",
             "company_name",
             "sector",
             "sector_display",
@@ -169,7 +170,7 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
     def get_is_volunteer_team(self, obj):
         """Return True if the organization is a volunteer team."""
-        if obj._organizer_type and obj._organizer_type.value_en == "Volunteering Team":
+        if obj._organizer_type and obj._organizer_type.value_en == "Volunteer Team":
             return True
         return False
 
@@ -269,8 +270,11 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
 
 class OrganizationProfileListSerializer(serializers.ModelSerializer):
-    full_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    full_name = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = OrganizationProfile
         fields = ["id", "full_name"]
+
+    def get_full_name(self, obj):
+        return obj.company_name

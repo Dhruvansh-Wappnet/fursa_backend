@@ -31,6 +31,7 @@ from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityRegistration
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityRegistration
+from apps.authentication.constants import UserType
 from apps.authentication.tasks import send_dynamic_email
 from apps.event.models import Event
 from apps.event.models import EventRegistration
@@ -365,12 +366,23 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     organizer_profile = getattr(
                         opportunity.created_by, "organizer_profile", None
                     )
+
+                    if (
+                        opportunity.created_by.user_type == UserType.ORGANIZATIONS
+                        and organizer_profile
+                    ):
+                        instructor_name = organizer_profile.company_name or "Organization"
+                    else:
+                        instructor_name = (
+                            opportunity.created_by.get_full_name() or "Instructor"
+                        )
+
                     context = {
                         "name": registration.user.get_full_name(),
                         "course": opportunity.title_en,
                         "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
                         "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
-                        "instructor": opportunity.created_by.get_full_name(),
+                        "instructor": instructor_name,
                         "instructor_title": getattr(
                             opportunity.created_by, "title", "Instructor"
                         ),
