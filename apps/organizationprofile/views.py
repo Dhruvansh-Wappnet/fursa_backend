@@ -486,7 +486,9 @@ class ListOrganizationsView(APIView):
         name_filter = request.query_params.get("name", None)
         if name_filter:
             organizations = organizations.filter(
-                Q(user__first_name__icontains=name_filter)
+                Q(company_name__icontains=name_filter)
+                | Q(nickname__icontains=name_filter)
+                | Q(user__first_name__icontains=name_filter)
                 | Q(user__last_name__icontains=name_filter)
             )
 
