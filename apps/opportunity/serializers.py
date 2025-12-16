@@ -3781,10 +3781,21 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         volunteer = self.validated_data["volunteer"]
         opportunity = self.validated_data["opportunity"]
 
+        # Check if the user was certified before deleting
+        was_certified = registration.is_certified
+        is_attended = registration.is_attended
+
         # Remove time-slot assignment if exists
         LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
         registration.delete()
+
+        # Decrement certificate count if the user was certified
+        if was_certified and is_attended and volunteer.user_type == "volunteer":
+            volunteer_profile = getattr(volunteer, "volunteer_profile", None)
+            if volunteer_profile and volunteer_profile.total_certificates > 0:
+                volunteer_profile.total_certificates -= 1
+                volunteer_profile.save(update_fields=["total_certificates"])
 
         #  SEND EMAIL TO REMOVED USER (ONLY USER, NOT CREATOR)
         context = {
