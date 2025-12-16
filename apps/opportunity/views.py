@@ -86,6 +86,7 @@ from apps.event.models import EventRegistration
 from apps.event.serializers import EventSerializer
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
@@ -2680,9 +2681,15 @@ class ListAllOpportunities(APIView):
             user = request.user
 
         # Initialize querysets
-        volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
-        learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
-        events = Event.objects.filter(is_deleted=False)
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(
+            is_deleted=False
+        ).exclude(approval_status=OrganizationStatusChoices.REJECTED)
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+            is_deleted=False
+        ).exclude(approval_status=OrganizationStatusChoices.REJECTED)
+        events = Event.objects.filter(is_deleted=False).exclude(
+            approval_status=OrganizationStatusChoices.REJECTED
+        )
 
         # Apply filter_type parameter for different filter options
         if filter_type:
@@ -3812,7 +3819,6 @@ class VolunteerAttendanceView(APIView):
                 )
         else:
             attendance_date = date.today()
-
 
         # BASIC VALIDATION
         if not opportunity_id and not event_id:
