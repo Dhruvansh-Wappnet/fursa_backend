@@ -371,9 +371,11 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         opportunity.created_by.user_type == UserType.ORGANIZATIONS
                         and organizer_profile
                     ):
-                        instructor_name = organizer_profile.company_name or "Organization"
+                        instructor_name = (  # noqa
+                            organizer_profile.company_name or "Organization"
+                        )
                     else:
-                        instructor_name = (
+                        instructor_name = (  # noqa
                             opportunity.created_by.get_full_name() or "Instructor"
                         )
 
@@ -382,7 +384,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         "course": opportunity.title_en,
                         "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
                         "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
-                        "instructor": instructor_name,
+                        "instructor": opportunity.created_by.get_full_name(),
                         "instructor_title": getattr(
                             opportunity.created_by, "title", "Instructor"
                         ),
