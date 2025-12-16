@@ -2026,9 +2026,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             # Check if format is changing from online to in person and clear the link
             new_format = validated_data.get("_format", None)
             if new_format and instance._format:
-                old_format_value = instance._format.value_en.lower() if instance._format.value_en else ""
+                old_format_value = (
+                    instance._format.value_en.lower() if instance._format.value_en else ""
+                )
                 new_format_value = new_format.value_en.lower() if new_format.value_en else ""
-                
+
                 # If changing from online to in person, clear the link field
                 if old_format_value == "online" and new_format_value == "in person":
                     validated_data["link"] = None
@@ -3779,10 +3781,21 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         volunteer = self.validated_data["volunteer"]
         opportunity = self.validated_data["opportunity"]
 
+        # Check if the user was certified before deleting
+        was_certified = registration.is_certified
+        is_attended = registration.is_attended
+
         # Remove time-slot assignment if exists
         LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
         registration.delete()
+
+        # Decrement certificate count if the user was certified
+        if was_certified and is_attended and volunteer.user_type == "volunteer":
+            volunteer_profile = getattr(volunteer, "volunteer_profile", None)
+            if volunteer_profile and volunteer_profile.total_certificates > 0:
+                volunteer_profile.total_certificates -= 1
+                volunteer_profile.save(update_fields=["total_certificates"])
 
         #  SEND EMAIL TO REMOVED USER (ONLY USER, NOT CREATOR)
         context = {
