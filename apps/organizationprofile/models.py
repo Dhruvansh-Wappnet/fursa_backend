@@ -26,6 +26,7 @@ class OrganizationProfile(BaseModel):
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="organizer_profile"
     )
+    nickname = models.CharField(max_length=50, blank=True, null=True)
     _organizer_type = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,
@@ -33,10 +34,13 @@ class OrganizationProfile(BaseModel):
         blank=True,
         null=True,
         limit_choices_to={"choice_type__name": "org_type"},
+        verbose_name="Entity Type",
     )
     registration_number = models.CharField(max_length=100, blank=True, null=True)
     license_number = models.CharField(max_length=100, blank=True, null=True)
-    company_name = models.CharField(max_length=255, blank=True, null=True)
+    company_name = models.CharField(
+        max_length=255, blank=True, null=True, verbose_name="Entity Name"
+    )
     sector = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,
@@ -49,6 +53,7 @@ class OrganizationProfile(BaseModel):
         max_length=20,
         choices=OrganizationStatusChoices.choices,
         default=OrganizationStatusChoices.PENDING,
+        verbose_name="Entity Status",
     )
     rejection_reason = models.TextField(blank=True, null=True)
     latitude = models.FloatField(null=True, blank=True)
@@ -63,8 +68,8 @@ class OrganizationProfile(BaseModel):
         return f"{self.id}"
 
     class Meta:
-        verbose_name = "Organization Profile"
-        verbose_name_plural = "Organization Profiles"
+        verbose_name = "Entity Profile"
+        verbose_name_plural = "Entity Profiles"
 
 
 class OrganizationDocument(BaseModel):
@@ -73,6 +78,10 @@ class OrganizationDocument(BaseModel):
     )
     document = models.FileField(upload_to=get_document_path)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Entity Document"
+        verbose_name_plural = "Entity Documents"
 
 
 class OrganizationStatistics(BaseModel):

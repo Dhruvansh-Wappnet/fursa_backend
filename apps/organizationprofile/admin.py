@@ -47,19 +47,26 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     list_display = (
         "user",
         "company_name",
+        "nickname",
         "_organizer_type",
         "organization_status",
         "action_buttons",
     )
     list_filter = ("_organizer_type", "organization_status")
-    search_fields = ("user__email", "company_name", "registration_number", "license_number")
+    search_fields = (
+        "user__email",
+        "company_name",
+        "nickname",
+        "registration_number",
+        "license_number",
+    )
     ordering = ("company_name",)
     inlines = [OrganizationDocumentInline]
 
     fieldsets = (
         (
             "Basic Information",
-            {"fields": ("user", "company_name", "sector")},
+            {"fields": ("user", "company_name", "sector", "nickname")},
         ),  # Keep 'field' as the model field name
         (
             "Registration Details",

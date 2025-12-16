@@ -34,7 +34,7 @@ class PlatformStatisticsSerializer(serializers.Serializer):
     def get_volunteer_team_count(self, obj):
         # Count of volunteer teams: user_type = organization and _organizer_type = volunteer_team
         volunteer_team_type = MasterChoice.objects.filter(
-            choice_type__name="org_type", value_en="Volunteering Team"
+            choice_type__name="org_type", value_en="Volunteer Team"
         ).first()
 
         if volunteer_team_type:
@@ -48,7 +48,7 @@ class PlatformStatisticsSerializer(serializers.Serializer):
     def get_organization_count(self, obj):
         # Count of organizations: user_type = organization and _organizer_type is not volunteer_team
         volunteer_team_type = MasterChoice.objects.filter(
-            choice_type__name="org_type", value_en="Volunteering Team"
+            choice_type__name="org_type", value_en="Volunteer Team"
         ).first()
 
         organizations = CustomUser.objects.filter(
@@ -80,3 +80,16 @@ class BannerImageWithStatsResponseSerializer(serializers.Serializer):
 
     banner_images = BannerImageSerializer(many=True)
     statistics = PlatformStatisticsSerializer()
+
+
+class UserRoleLicenseRequirementSerializer(serializers.Serializer):
+    """
+    Serializer for checking if license image is required for a user role.
+    """
+
+    license_required = serializers.BooleanField(
+        help_text="Indicates whether a license image is required for this user's role when creating opportunities."
+    )
+    user_role_display = serializers.CharField(
+        help_text="Display name of the user's role (Volunteer, Organization, or Volunteer Team)."
+    )

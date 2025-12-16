@@ -152,3 +152,40 @@ class ExpiringToken(Token):
 
     def is_expired(self):
         return self.expires_at and timezone.now() > self.expires_at
+
+
+class UserRoleLicenseRequirement(BaseModel):
+    """
+    Model to manage license image requirements for different user roles when creating opportunities.
+
+    This model handles three main user role types:
+    1. Volunteer - For users with 'Volunteer' user type
+    2. Organization - For users with 'Organization' user type (Public/Private organizations)
+    3. Volunteer Team - For users with 'Organization' user type but organization type is 'Volunteer Team'
+    """
+
+    # User role type choices
+    USER_ROLE_CHOICES = [
+        ("volunteer", "Volunteer"),
+        ("organization", "Organization"),
+        ("volunteer_team", "Volunteer Team"),
+    ]
+
+    user_role = models.CharField(
+        max_length=20,
+        choices=USER_ROLE_CHOICES,
+        unique=True,
+        help_text="The user role type for which this license requirement applies.",
+    )
+
+    license_required = models.BooleanField(
+        default=False,
+        help_text="If true, users with this role must provide a license image when creating opportunities.",
+    )
+
+    class Meta:
+        verbose_name = "License Requirement"
+        verbose_name_plural = "License Requirements"
+
+    def __str__(self):
+        return f"{self.get_user_role_display()} - License Required: {self.license_required}"

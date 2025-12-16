@@ -186,13 +186,14 @@ class OpportunityImageSerializer(serializers.ModelSerializer):
 
 class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
+    organization = serializers.SerializerMethodField()
 
     class Meta:
         model = OpportunitySponsorImage
         fields = ["id", "image", "organization", "position"]
 
     def get_image(self, obj):
-        # i want the profile_pic of the organization if present and if not then i want social_profile_pic_url and both not then null
+        # Get profile_pic of organization if present, else social_profile_pic_url, else null
         if obj.organization:
             if obj.organization.user.profile_pic:
                 return self.context["request"].build_absolute_uri(
@@ -200,6 +201,16 @@ class OpportunitySponsorImageSerializer(serializers.ModelSerializer):
                 )
             elif obj.organization.user.social_profile_pic_url:
                 return obj.organization.user.social_profile_pic_url
+        return None
+
+    def get_organization(self, obj):
+        # Return organization with id and company_name as full_name
+        if obj.organization:
+            return {
+                "id": obj.organization.id,
+                "full_name": obj.organization.company_name or obj.organization.nickname,
+            }
+        return None
 
 
 class CustomUserSerializer(serializers.ModelSerializer):
@@ -633,25 +644,27 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         end_time = data.get("end_time") or (self.instance.end_time if self.instance else None)
 
         # Only check if all fields are present
+        # Only check if all fields are present
         if start_date and end_date and start_time and end_time:
-            exclude_id = self.instance.id if self.instance else None
-            conflict = check_time_conflict_for_user(
-                user,
-                start_date,
-                end_date,
-                start_time,
-                end_time,
-                exclude_opportunity_id=exclude_id,
-            )
-            if conflict:
-                raise serializers.ValidationError(
-                    {
-                        "non_field_errors": {
-                            "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
-                            "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
-                        }
-                    }
+            if user.user_type == "volunteer":
+                exclude_id = self.instance.id if self.instance else None
+                conflict = check_time_conflict_for_user(
+                    user,
+                    start_date,
+                    end_date,
+                    start_time,
+                    end_time,
+                    exclude_opportunity_id=exclude_id,
                 )
+                if conflict:
+                    raise serializers.ValidationError(
+                        {
+                            "non_field_errors": {
+                                "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
+                                "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
+                            }
+                        }
+                    )
         return data
 
     def create(self, validated_data):
@@ -1292,8 +1305,7 @@ class LearnServeOpportunityTimeSlotSerializer(serializers.ModelSerializer):
                     )
 
             return data
-        except serializers.ValidationError as e:
-            print(f"Validation error: {e}")  # Log the error for debugging
+        except serializers.ValidationError as e:  # noqa
             raise  # Re-raise to be caught by viewset
         except Exception as e:
             raise serializers.ValidationError(
@@ -1587,24 +1599,25 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             )
 
             if start_date and end_date and start_time and end_time:
-                exclude_id = self.instance.id if self.instance else None
-                conflict = check_time_conflict_for_user(
-                    user,
-                    start_date,
-                    end_date,
-                    start_time,
-                    end_time,
-                    exclude_opportunity_id=exclude_id,
-                )
-                if conflict:
-                    raise serializers.ValidationError(
-                        {
-                            "non_field_errors": {
-                                "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
-                                "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
-                            }
-                        }
+                if user.user_type == "volunteer":
+                    exclude_id = self.instance.id if self.instance else None
+                    conflict = check_time_conflict_for_user(
+                        user,
+                        start_date,
+                        end_date,
+                        start_time,
+                        end_time,
+                        exclude_opportunity_id=exclude_id,
                     )
+                    if conflict:
+                        raise serializers.ValidationError(
+                            {
+                                "non_field_errors": {
+                                    "en": f"You cannot create or join this opportunity due to a time conflict with another opportunity: {getattr(conflict, 'title_en', str(conflict))}.",
+                                    "ar": f"لا يمكنك إنشاء أو الانضمام إلى هذه الفرصة بسبب تعارض الوقت مع فرصة أخرى: {getattr(conflict, 'title_ar', str(conflict))}.",
+                                }
+                            }
+                        )
 
             return data
         except ValidationError as e:  # noqa
@@ -2009,6 +2022,18 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         }
                     }
                 )
+
+            # Check if format is changing from online to in person and clear the link
+            new_format = validated_data.get("_format", None)
+            if new_format and instance._format:
+                old_format_value = (
+                    instance._format.value_en.lower() if instance._format.value_en else ""
+                )
+                new_format_value = new_format.value_en.lower() if new_format.value_en else ""
+
+                # If changing from online to in person, clear the link field
+                if old_format_value == "online" and new_format_value == "in person":
+                    validated_data["link"] = None
 
             new_learning_type = validated_data.get("_learning_type", None)
 
@@ -2654,6 +2679,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
     volunteer_uuid = serializers.SerializerMethodField(read_only=True)
     is_attended = serializers.SerializerMethodField(read_only=True)
     date_wise_attended = serializers.SerializerMethodField(read_only=True)
+    phone_number = serializers.IntegerField(source="user.phone_number", read_only=True)
 
     class Meta:
         model = VolunteerOpportunityRegistration
@@ -2673,6 +2699,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "is_attended",
             "date_wise_attended",
             "created_at",
+            "phone_number",
         ]
         read_only_fields = [
             "id",
@@ -2687,6 +2714,7 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             "qr_code_url",
             "volunteer_uuid",
             "created_at",
+            "phone_number",
         ]
 
     def get_date_wise_attended(self, obj):
@@ -3605,9 +3633,6 @@ class LearnServeOpportunityRegistrationSerializer(serializers.ModelSerializer):
                 required_age_from = 7  # Default minimum age if not specified
 
             if required_age_to is None:
-                print("11111111111111111111111111111")
-                print("User Age:", user_age)
-                print("Required Age From:", required_age_from)
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
                     raise ValidationError(

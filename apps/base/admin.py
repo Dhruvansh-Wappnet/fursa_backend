@@ -8,10 +8,12 @@ from django.utils.html import format_html
 from rest_framework.authtoken.models import TokenProxy
 
 from .models import BannerImage
-# from .models import ChoiceType
 from .models import Config
-# from .models import MasterChoice
+from .models import UserRoleLicenseRequirement
 from apps.volunteerprofile.models import Badge
+
+# from .models import ChoiceType
+# from .models import MasterChoice
 
 # Register your models here.
 # admin.site.register(ChoiceType)
@@ -120,3 +122,32 @@ class BadgeAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Badge, BadgeAdmin)
+
+
+@admin.register(UserRoleLicenseRequirement)
+class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
+    """
+    Admin configuration for UserRoleLicenseRequirement model.
+    Similar to UserTypeApproval, allows managing license requirements for different user roles.
+    """
+
+    list_display = ("id", "user_role", "license_required", "created_at", "updated_at")
+    list_filter = ("license_required", "user_role")
+    search_fields = ("user_role",)
+    ordering = ("user_role",)
+
+    fieldsets = (
+        (
+            "User Role Configuration",
+            {
+                "fields": ("user_role", "license_required"),
+                "description": (
+                    "Configure whether license images are required for this user role when creating opportunities"
+                ),
+            },
+        ),
+    )
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return True
