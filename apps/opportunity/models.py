@@ -514,7 +514,7 @@ class VolunteerOpportunityAttendance(BaseModel):
         on_delete=models.CASCADE,
         related_name="attendances",
     )
-    attended_date = models.DateField(auto_now_add=True)
+    attended_date = models.DateField()
     total_hours = models.FloatField(null=True, blank=True)
     is_attended = models.BooleanField(default=False)
 

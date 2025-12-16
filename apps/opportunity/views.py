@@ -3798,6 +3798,22 @@ class VolunteerAttendanceView(APIView):
         volunteer_uuid = request.data.get("volunteer_uuid")
         volunteer_ids = request.data.get("volunteer_ids")
 
+        # NEW: Optional attendance date
+        # If passed → attendance will be marked for this date and all date validations will be skipped
+        attendance_date_str = request.data.get("attendance_date")
+        if attendance_date_str:
+            try:
+                attendance_date = date.fromisoformat(attendance_date_str)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid attendance_date format. Use YYYY-MM-DD.",
+                    message_ar="صيغة تاريخ الحضور غير صالحة. استخدم YYYY-MM-DD.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            attendance_date = date.today()
+
+
         # BASIC VALIDATION
         if not opportunity_id and not event_id:
             return CustomResponse(
@@ -3829,7 +3845,6 @@ class VolunteerAttendanceView(APIView):
 
         uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
         is_single_scan = len(uuids) == 1
-        today = date.today()
 
         # OPPORTUNITY FLOW
         if opportunity_id:
@@ -3844,21 +3859,22 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Validate that scan date is within opportunity duration
-            if opportunity.start_date and opportunity.end_date:
-                if not (opportunity.start_date <= today <= opportunity.end_date):
-                    return CustomResponse(
-                        message_en="You cannot record attendance before or after the opportunity dates",
-                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
-            elif opportunity.start_date:
-                if today != opportunity.start_date:
-                    return CustomResponse(
-                        message_en="Attendance can only be recorded on the scheduled date.",
-                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
+            # DATE VALIDATION SKIPPED IF attendance_date PASSED
+            if not attendance_date_str:
+                if opportunity.start_date and opportunity.end_date:
+                    if not (opportunity.start_date <= attendance_date <= opportunity.end_date):
+                        return CustomResponse(
+                            message_en="You cannot record attendance before or after the opportunity dates",
+                            message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                elif opportunity.start_date:
+                    if attendance_date != opportunity.start_date:
+                        return CustomResponse(
+                            message_en="Attendance can only be recorded on the scheduled date.",
+                            message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
 
             # Permission check
             if not (
@@ -3912,7 +3928,7 @@ class VolunteerAttendanceView(APIView):
 
                 # Prevent duplicate attendance on same day
                 if VolunteerOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=today, is_attended=True
+                    registration=registration, attended_date=attendance_date, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -3922,11 +3938,10 @@ class VolunteerAttendanceView(APIView):
                         )
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
-
                 # Record attendance
                 with transaction.atomic():
                     attendance = VolunteerOpportunityAttendance.objects.create(
-                        registration=registration
+                        registration=registration, attended_date=attendance_date
                     )
                     hours_to_add = attendance.total_hours or 0
                     volunteer.total_volunteer_hours += hours_to_add
@@ -3934,7 +3949,7 @@ class VolunteerAttendanceView(APIView):
 
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
-                        year=attendance.attended_date.year,
+                        year=attendance_date.year,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,
@@ -3955,7 +3970,6 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk response
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3979,21 +3993,22 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Validate event date range
-            if event.start_date and event.end_date:
-                if not (event.start_date <= today <= event.end_date):
-                    return CustomResponse(
-                        message_en="You cannot record attendance before or after the opportunity dates",
-                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
-            elif event.start_date:
-                if today != event.start_date:
-                    return CustomResponse(
-                        message_en="Attendance can only be recorded on the scheduled date.",
-                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
+            # DATE VALIDATION SKIPPED IF attendance_date PASSED
+            if not attendance_date_str:
+                if event.start_date and event.end_date:
+                    if not (event.start_date <= attendance_date <= event.end_date):
+                        return CustomResponse(
+                            message_en="You cannot record attendance before or after the opportunity dates",
+                            message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                elif event.start_date:
+                    if attendance_date != event.start_date:
+                        return CustomResponse(
+                            message_en="Attendance can only be recorded on the scheduled date.",
+                            message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
 
             if not (
                 event.created_by.user == request.user
@@ -4045,7 +4060,7 @@ class VolunteerAttendanceView(APIView):
                     continue
 
                 if EventOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=today, is_attended=True
+                    registration=registration, attended_date=attendance_date, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -4058,7 +4073,7 @@ class VolunteerAttendanceView(APIView):
 
                 with transaction.atomic():
                     attendance = EventOpportunityAttendance.objects.create(
-                        registration=registration
+                        registration=registration, attended_date=attendance_date
                     )
                     hours_to_add = attendance.total_hours or 0
                     volunteer.total_volunteer_hours += hours_to_add
@@ -4066,7 +4081,7 @@ class VolunteerAttendanceView(APIView):
 
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
-                        year=attendance.attended_date.year,
+                        year=attendance_date.year,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,

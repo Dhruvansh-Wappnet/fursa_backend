@@ -113,6 +113,14 @@ class CustomUser(BaseModel, AbstractUser):
     nationality = models.CharField(choices=NationalityChoices.choices, null=True, blank=True)
     birth_year = models.IntegerField(blank=True, null=True)
 
+    # Civil ID field (required for all users)
+    civil_id = models.CharField(
+        max_length=12,
+        blank=True,
+        null=True,
+        verbose_name="Civil ID",
+        help_text="User's civil identification number (max 12 characters)"
+    )
     # Emergency contact fields (required for volunteers under 18)
     emergency_contact_name = models.CharField(max_length=100, blank=True, null=True)
     emergency_contact_phone = models.CharField(max_length=20, blank=True, null=True)

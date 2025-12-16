@@ -26,6 +26,7 @@ from apps.volunteerprofile.models import VolunteerProfile
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
+    civil_id = serializers.CharField(source="user.civil_id", required=True)
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
     dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
     email = serializers.EmailField(source="user.email", read_only=True)
@@ -121,6 +122,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "interest_display",
             "dob",
             "email",
+            "civil_id",
         ]
 
     def get_interest_display(self, obj):

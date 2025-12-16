@@ -244,6 +244,15 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
                 user._interests.set(value)
             else:
                 setattr(user, attr, value)
+
+        # If company_name updated on the organization profile and no explicit first_name/last_name
+        # provided in the user payload, populate user.first_name and user.last_name from it.
+        company_name = getattr(instance, "company_name", None)
+        if company_name and not (user_data.get("first_name") or user_data.get("last_name")):
+            parts = company_name.strip().split(None, 1)
+            user.first_name = parts[0]
+            user.last_name = parts[1] if len(parts) > 1 else ""
+
         user.save()
 
         # Normalize and update interests
