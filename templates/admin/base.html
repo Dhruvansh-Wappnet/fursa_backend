@@ -9,17 +9,17 @@
     }
 
     .notification-count {
-    position: absolute;
-    top: -5px;
-    right: -5px;
-    background-color: red;
-    color: white;
-    border-radius: 50%;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: bold;
-    display: none;
-}
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        background-color: red;
+        color: white;
+        border-radius: 50%;
+        padding: 1px 6px;
+        font-size: 11px;
+        font-weight: bold;
+        display: none;
+    }
 </style>
 {% endblock %}
 
@@ -44,9 +44,11 @@
                 .then(data => {
                     const badge = document.getElementById('notification-count');
                     if (data.unread_count > 0) {
-                        badge.textContent = data.unread_count;
+                        badge.dataset.count = data.unread_count;
+                        badge.textContent = data.unread_count > 99 ? '99+' : data.unread_count;
                         badge.style.display = 'inline-block';
                     } else {
+                        badge.dataset.count = 0;
                         badge.style.display = 'none';
                     }
                 })
@@ -71,9 +73,10 @@
                     if (response.ok) {
                         const badge = document.getElementById('notification-count');
                         if (badge) {
-                            let count = parseInt(badge.textContent || "0");
+                            let count = parseInt(badge.dataset.count || badge.textContent || "0");
                             count += isRead ? -1 : 1;
-                            badge.textContent = count;
+                            badge.dataset.count = count;
+                            badge.textContent = count > 99 ? '99+' : count;
                             if (count <= 0) {
                                 badge.style.display = 'none';
                             } else {
@@ -96,7 +99,7 @@
                     sidebar.scrollTop = parseInt(savedScrollTop, 10);
                 }
 
-                sidebar.addEventListener('scroll', function() {
+                sidebar.addEventListener('scroll', function () {
                     sessionStorage.setItem('adminSidebarScroll', sidebar.scrollTop);
                 });
             }
