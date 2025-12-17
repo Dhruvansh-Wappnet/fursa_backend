@@ -86,6 +86,26 @@
                 });
             }
         });
+        // Sidebar scroll position persistence
+        function initSidebarScroll() {
+            const sidebar = document.querySelector('.main-sidebar .os-viewport') || document.querySelector('.main-sidebar') || document.querySelector('.sidebar');
+            if (sidebar && !sidebar.dataset.scrollInit) {
+                sidebar.dataset.scrollInit = "true";
+                const savedScrollTop = sessionStorage.getItem('adminSidebarScroll');
+                if (savedScrollTop) {
+                    sidebar.scrollTop = parseInt(savedScrollTop, 10);
+                }
+
+                sidebar.addEventListener('scroll', function() {
+                    sessionStorage.setItem('adminSidebarScroll', sidebar.scrollTop);
+                });
+            }
+        }
+
+        initSidebarScroll();
+        // Retry for dynamic elements (e.g. OverlayScrollbars)
+        setTimeout(initSidebarScroll, 300);
+
     });
 </script>
 {% endblock %}
