@@ -4,13 +4,11 @@ import logging
 import os
 import tempfile
 from datetime import datetime
-from itertools import chain
 
 import pdfkit
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db.models import Q
 from django.template.loader import get_template
 from rest_framework import serializers
 
@@ -19,13 +17,13 @@ from apps.authentication.serializers import InterestSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.models import LearnServeOpportunity
-from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
+    civil_id = serializers.CharField(source="user.civil_id", required=True)
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
     dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
     email = serializers.EmailField(source="user.email", read_only=True)
@@ -121,6 +119,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "interest_display",
             "dob",
             "email",
+            "civil_id",
         ]
 
     def get_interest_display(self, obj):
@@ -416,18 +415,17 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
 
     def get_opportunities(self, obj):
         # Collect opportunities
-        volunteer_opportunities = VolunteerOpportunity.objects.filter(
-            Q(registrations__user=obj.user) | Q(created_by=obj.user)
-        ).distinct()
-
-        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
-            Q(learn_serve_registrations__user=obj.user) | Q(created_by=obj.user)
-        ).distinct()
-
-        opportunities = sorted(
-            chain(volunteer_opportunities, learn_serve_opportunities),
-            key=lambda x: x.created_at,
-            reverse=True,
+        # Filter LearnServeOpportunity where user is registered, attended, and certified
+        # AND the opportunity type is "Course"
+        opportunities = (
+            LearnServeOpportunity.objects.filter(
+                learn_serve_registrations__user=obj.user,
+                learn_serve_registrations__is_attended=True,
+                learn_serve_registrations__is_certified=True,
+                _learning_type__value_en="Course",
+            )
+            .distinct()
+            .order_by("-created_at")
         )
 
         # Serialize & add row numbers

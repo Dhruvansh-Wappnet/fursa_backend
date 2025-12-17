@@ -30,13 +30,19 @@ document.addEventListener("DOMContentLoaded", function () {
     modalContainer.style.alignItems = "center";
 
     modalContainer.innerHTML = `
-        <div id="custom-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 2px 8px rgba(0,0,0,0.26);">
+        <div id="custom-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 2px 8px rgba(0,0,0,0.26); position: relative;">
+            <span id="modal-close-x" style="position: absolute; top: 10px; right: 15px; font-size: 24px; cursor: pointer; color: #aaa; font-weight: bold;">&times;</span>
             <h3 id="custom-modal-title" style="margin-top: 0;"></h3>
             <div id="custom-modal-body" style="margin: 15px 0;"></div>
             <div id="custom-modal-buttons" style="text-align: right;"></div>
         </div>
     `;
     document.body.appendChild(modalContainer);
+
+    // Close modal when clicking the X button
+    document.getElementById("modal-close-x").addEventListener("click", function () {
+        hideModal();
+    });
 
     function showModal(title, bodyContent, buttonsHTML) {
         document.getElementById("custom-modal-title").innerHTML = title;
@@ -62,7 +68,7 @@ document.addEventListener("DOMContentLoaded", function () {
                  <textarea id="modal-ban-reason" rows="4" style="width: 100%;"></textarea>
                  <div id="ban-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
                 `<div style="margin-top: 10px; text-align: right;">
-                     <button id="modal-cancel">Cancel</button>
+                     <button id="modal-cancel" style="margin-right: 10px;">Cancel</button>
                      <button id="modal-save" style="margin-right: 10px;">Save</button>
                  </div>`
             );

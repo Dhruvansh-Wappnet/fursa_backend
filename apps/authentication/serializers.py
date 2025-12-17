@@ -31,6 +31,14 @@ from apps.volunteerprofile.models import VolunteerProfile
 
 
 class UserSerializer(serializers.ModelSerializer):
+    civil_id = serializers.CharField(
+        max_length=12,
+        required=False,
+        allow_blank=True,
+        error_messages={
+            'max_length': 'Civil ID must not exceed 12 characters',
+        }
+    )
     profile_pic = serializers.ImageField(required=False)
     is_social_login = serializers.BooleanField(read_only=True)
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
@@ -117,6 +125,7 @@ class UserSerializer(serializers.ModelSerializer):
             "is_banned",
             "preferred_language",
             "company_name",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -188,6 +197,41 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, attrs):
+        # Civil ID validation: only required for volunteer user_type.
+        user_type = attrs.get("user_type")
+        civil_id_raw = attrs.get("civil_id")
+        if user_type == UserType.VOLUNTEERS:
+            civil_id = (civil_id_raw or "").strip()
+            if not civil_id:
+                raise ValidationError({
+                    "civil_id": {
+                        "en": "Civil ID is required",
+                        "ar": "الرقم المدني مطلوب"
+                    }
+                })
+            if len(civil_id) > 12:
+                raise ValidationError({
+                    "civil_id": {
+                        "en": "Civil ID must not exceed 12 characters",
+                        "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                    }
+                })
+            attrs["civil_id"] = civil_id
+        else:
+            # For non-volunteer (e.g., organization) users, accept civil_id if provided but do not require it
+            if civil_id_raw is not None:
+                civil_id = (civil_id_raw or "").strip()
+                if civil_id == "":
+                    attrs.pop("civil_id", None)
+                else:
+                    if len(civil_id) > 12:
+                        raise ValidationError({
+                            "civil_id": {
+                                "en": "Civil ID must not exceed 12 characters",
+                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                            }
+                        })
+                    attrs["civil_id"] = civil_id
         email = attrs.get("email")
         if not email:
             raise ValidationError(
@@ -392,6 +436,12 @@ class UserSerializer(serializers.ModelSerializer):
         user.emergency_contact_country_code = emergency_contact_country_code
         user.emergency_contact_civil_id = emergency_contact_civil_id
         user.emergency_contact_relationship = emergency_contact_relationship
+
+        # If this is an organization user and company_name provided, populate first_name and last_name
+        if user_type == UserType.ORGANIZATIONS and company_name:
+            name_parts = company_name.strip().split(None, 1)
+            user.first_name = name_parts[0]
+            user.last_name = name_parts[1] if len(name_parts) > 1 else ""
 
         user.save()
 
@@ -776,6 +826,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "nationality",
             "gender_display",
             "preferred_language",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -842,6 +893,15 @@ class AccountInfoSerializer(serializers.ModelSerializer):
 
 
 class SocialAuthSerializer(serializers.ModelSerializer):
+    # Make civil_id optional for social login requests so existing users can login without it.
+    civil_id = serializers.CharField(
+        max_length=12,
+        required=False,
+        allow_blank=True,
+        error_messages={
+            'max_length': 'Civil ID must not exceed 12 characters',
+        }
+    )
     email = serializers.EmailField(validators=[])
     is_new_user = serializers.SerializerMethodField(read_only=True)
     manual_id = serializers.CharField(read_only=True)
@@ -932,6 +992,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nationality",
             "preferred_language",
             "company_name",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -1027,7 +1088,59 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     def validate(self, data):
         email = data.get("email")
         user_type = data.get("user_type")
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
+
+        # If this is a new user (no existing user found) and user_type is volunteer, civil_id is required.
+        if not user:
+            if user_type == UserType.VOLUNTEERS:
+                civil_id = data.get("civil_id", "").strip()
+                if not civil_id:
+                    raise ValidationError({
+                        "civil_id": {
+                            "en": "Civil ID is required",
+                            "ar": "الرقم المدني مطلوب"
+                        }
+                    })
+                if len(civil_id) > 12:
+                    raise ValidationError({
+                        "civil_id": {
+                            "en": "Civil ID must not exceed 12 characters",
+                            "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                        }
+                    })
+                data["civil_id"] = civil_id
+            else:
+                # New non-volunteer users: accept civil_id if provided but do not require it
+                civil_id_raw = data.get("civil_id")
+                if civil_id_raw is not None:
+                    civil_id = (civil_id_raw or "").strip()
+                    if civil_id == "":
+                        data.pop("civil_id", None)
+                    else:
+                        if len(civil_id) > 12:
+                            raise ValidationError({
+                                "civil_id": {
+                                    "en": "Civil ID must not exceed 12 characters",
+                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                                }
+                            })
+                        data["civil_id"] = civil_id
+        else:
+            # Existing users: do not enforce civil_id presence. If provided, normalize it.
+            civil_id = data.get("civil_id")
+            if civil_id is not None:
+                civil_id = civil_id.strip()
+                if civil_id == "":
+                    data.pop("civil_id", None)
+                else:
+                    if len(civil_id) > 12:
+                        raise ValidationError({
+                            "civil_id": {
+                                "en": "Civil ID must not exceed 12 characters",
+                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                            }
+                        })
+                    data["civil_id"] = civil_id
         if not user and user_type is None:
             raise serializers.ValidationError(
                 {
@@ -1204,6 +1317,12 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 )
             user.first_name = validated_data.get("first_name", user.first_name)
             user.last_name = validated_data.get("last_name", user.last_name)
+            # If organization and company_name present in payload, use it to populate names
+            org_company_name = validated_data.get("company_name") or None
+            if user.user_type == UserType.ORGANIZATIONS and org_company_name:
+                parts = org_company_name.strip().split(None, 1)
+                user.first_name = parts[0]
+                user.last_name = parts[1] if len(parts) > 1 else ""
             user.social_media_id = validated_data.get("social_media_id", user.social_media_id)
             user.social_media_provider = validated_data.get(
                 "social_media_provider", user.social_media_provider
@@ -1254,6 +1373,16 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user.emergency_contact_civil_id = emergency_contact_civil_id
             user.emergency_contact_relationship = emergency_contact_relationship
             user.save()
+
+        # After creating/updating user, if organization data was provided and user is organization,
+        # ensure user's names reflect company_name when available
+        if user.user_type == UserType.ORGANIZATIONS:
+            company_name = organization_data.get("company_name")
+            if company_name:
+                parts = company_name.strip().split(None, 1)
+                user.first_name = parts[0]
+                user.last_name = parts[1] if len(parts) > 1 else ""
+                user.save()
 
         if user_type == UserType.VOLUNTEERS:
             volunteer_profile, created = VolunteerProfile.objects.get_or_create(user=user)
