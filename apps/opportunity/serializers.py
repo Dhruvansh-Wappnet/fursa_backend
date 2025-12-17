@@ -869,11 +869,11 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                     org_user = sponsor_image_data["organization"].user
                     current_year = timezone.now().year
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user, year=current_year, defaults={"sponsored": 0}
                     )
 
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
 
             i += 1
@@ -1084,10 +1084,10 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 try:
                     org_user = OrganizationProfile.objects.get(id=org_id).user
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user, year=current_year, defaults={"sponsored": 0}
                     )
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
                 except OrganizationProfile.DoesNotExist:
                     continue  # Skip if organization doesn't exist
@@ -1986,11 +1986,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                         org_user = sponsor_image_data["organization"].user
                         current_year = timezone.now().year
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user, year=current_year, defaults={"sponsored": 0}
                         )
 
                         if not created:
-                            stats.sponsored += 1
+                            stats.sponsored += 0
                             stats.save()
 
                 i += 1
@@ -2315,10 +2315,10 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     try:
                         org_user = OrganizationProfile.objects.get(id=org_id).user
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user, year=current_year, defaults={"sponsored": 0}
                         )
                         if not created:
-                            stats.sponsored += 1
+                            stats.sponsored += 0
                             stats.save()
                     except OrganizationProfile.DoesNotExist:
                         continue  # Skip if organization doesn't exist

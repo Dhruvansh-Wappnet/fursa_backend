@@ -15,6 +15,7 @@ from celery import shared_task
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import F
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -38,6 +39,7 @@ from apps.event.models import EventRegistration
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationStatistics
 
 
 # Volunteer Opportunity Tasks
@@ -69,6 +71,18 @@ def update_opportunity_status():
                     f"Volunteer opportunity {opp.id} ({opp.title_en}) changed from private to public upon completion."
                 )
 
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                for sponsor_image in opp.opportunity_sponsor_images.all():
+                    if sponsor_image.organization:
+                        org_user = sponsor_image.organization.user
+                        current_year = timezone.now().year
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                        )
+                        if not created:
+                            stats.sponsored = F("sponsored") + 1
+                            stats.save()
+
             opp.save()
 
     # Update LearnServe Opportunities
@@ -92,6 +106,17 @@ def update_opportunity_status():
                 )
                 generate_certificates_for_completed_learnserve_opportunities.delay()
 
+                for sponsor_image in opp.opportunity_sponsor_images.all():
+                    if sponsor_image.organization:
+                        org_user = sponsor_image.organization.user
+                        current_year = timezone.now().year
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                        )
+                        if not created:
+                            stats.sponsored = F("sponsored") + 1
+                            stats.save()
+
     # Update Events
     events = Event.objects.all()
     for event in events:
@@ -106,6 +131,18 @@ def update_opportunity_status():
         # Check if event has event_status attribute, otherwise we need to implement this feature
         if hasattr(event, "event_status") and event.event_status != new_status:
             event.event_status = new_status
+
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                for sponsor_image in event.event_sponsor_images.all():
+                    if sponsor_image.organization:
+                        org_user = sponsor_image.organization.user
+                        current_year = timezone.now().year
+                        stats, created = OrganizationStatistics.objects.get_or_create(
+                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                        )
+                        if not created:
+                            stats.sponsored = F("sponsored") + 1
+                            stats.save()
             event.save()
 
 
