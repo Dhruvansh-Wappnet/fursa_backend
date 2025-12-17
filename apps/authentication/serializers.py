@@ -36,8 +36,8 @@ class UserSerializer(serializers.ModelSerializer):
         required=False,
         allow_blank=True,
         error_messages={
-            'max_length': 'Civil ID must not exceed 12 characters',
-        }
+            "max_length": "Civil ID must not exceed 12 characters",
+        },
     )
     profile_pic = serializers.ImageField(required=False)
     is_social_login = serializers.BooleanField(read_only=True)
@@ -203,19 +203,18 @@ class UserSerializer(serializers.ModelSerializer):
         if user_type == UserType.VOLUNTEERS:
             civil_id = (civil_id_raw or "").strip()
             if not civil_id:
-                raise ValidationError({
-                    "civil_id": {
-                        "en": "Civil ID is required",
-                        "ar": "الرقم المدني مطلوب"
-                    }
-                })
+                raise ValidationError(
+                    {"civil_id": {"en": "Civil ID is required", "ar": "الرقم المدني مطلوب"}}
+                )
             if len(civil_id) > 12:
-                raise ValidationError({
-                    "civil_id": {
-                        "en": "Civil ID must not exceed 12 characters",
-                        "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                raise ValidationError(
+                    {
+                        "civil_id": {
+                            "en": "Civil ID must not exceed 12 characters",
+                            "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                        }
                     }
-                })
+                )
             attrs["civil_id"] = civil_id
         else:
             # For non-volunteer (e.g., organization) users, accept civil_id if provided but do not require it
@@ -225,12 +224,14 @@ class UserSerializer(serializers.ModelSerializer):
                     attrs.pop("civil_id", None)
                 else:
                     if len(civil_id) > 12:
-                        raise ValidationError({
-                            "civil_id": {
-                                "en": "Civil ID must not exceed 12 characters",
-                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "Civil ID must not exceed 12 characters",
+                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
                             }
-                        })
+                        )
                     attrs["civil_id"] = civil_id
         email = attrs.get("email")
         if not email:
@@ -899,8 +900,8 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         required=False,
         allow_blank=True,
         error_messages={
-            'max_length': 'Civil ID must not exceed 12 characters',
-        }
+            "max_length": "Civil ID must not exceed 12 characters",
+        },
     )
     email = serializers.EmailField(validators=[])
     is_new_user = serializers.SerializerMethodField(read_only=True)
@@ -1095,19 +1096,23 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             if user_type == UserType.VOLUNTEERS:
                 civil_id = data.get("civil_id", "").strip()
                 if not civil_id:
-                    raise ValidationError({
-                        "civil_id": {
-                            "en": "Civil ID is required",
-                            "ar": "الرقم المدني مطلوب"
+                    raise ValidationError(
+                        {
+                            "civil_id": {
+                                "en": "Civil ID is required",
+                                "ar": "الرقم المدني مطلوب",
+                            }
                         }
-                    })
+                    )
                 if len(civil_id) > 12:
-                    raise ValidationError({
-                        "civil_id": {
-                            "en": "Civil ID must not exceed 12 characters",
-                            "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                    raise ValidationError(
+                        {
+                            "civil_id": {
+                                "en": "Civil ID must not exceed 12 characters",
+                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                            }
                         }
-                    })
+                    )
                 data["civil_id"] = civil_id
             else:
                 # New non-volunteer users: accept civil_id if provided but do not require it
@@ -1118,12 +1123,14 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                         data.pop("civil_id", None)
                     else:
                         if len(civil_id) > 12:
-                            raise ValidationError({
-                                "civil_id": {
-                                    "en": "Civil ID must not exceed 12 characters",
-                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                            raise ValidationError(
+                                {
+                                    "civil_id": {
+                                        "en": "Civil ID must not exceed 12 characters",
+                                        "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                    }
                                 }
-                            })
+                            )
                         data["civil_id"] = civil_id
         else:
             # Existing users: do not enforce civil_id presence. If provided, normalize it.
@@ -1134,12 +1141,14 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                     data.pop("civil_id", None)
                 else:
                     if len(civil_id) > 12:
-                        raise ValidationError({
-                            "civil_id": {
-                                "en": "Civil ID must not exceed 12 characters",
-                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا"
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "Civil ID must not exceed 12 characters",
+                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
                             }
-                        })
+                        )
                     data["civil_id"] = civil_id
         if not user and user_type is None:
             raise serializers.ValidationError(
@@ -1541,6 +1550,7 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
 class OrganizationPublicSerializer(serializers.ModelSerializer):
     company_name = serializers.SerializerMethodField()
     registration_number = serializers.SerializerMethodField()
+    nickname = serializers.SerializerMethodField()
     field = serializers.SerializerMethodField()
     documents = serializers.SerializerMethodField()
     social_media = serializers.SerializerMethodField()
@@ -1568,6 +1578,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "profile_pic",
             "company_name",
             "registration_number",
+            "nickname",
             "field",
             "documents",
             "social_media",
@@ -1587,6 +1598,11 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "learn_opportunity_organized",
             "sponsored",
         ]
+
+    def get_nickname(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            return obj.organizer_profile.nickname
+        return None
 
     def get_sector_display(self, obj):
         """Return the serialized `_organizer_type` details in response."""
