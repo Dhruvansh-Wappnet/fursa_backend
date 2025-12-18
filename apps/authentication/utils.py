@@ -146,3 +146,27 @@ def send_contact_us_mail(contact):
         # Log the error but don't raise it to prevent the contact form submission from failing
         print(f"Error sending contact form email: {str(e)}")
         # You might want to add proper logging here
+
+
+def send_admin_notification_email(template_name, context_data, deep_link=None):
+    """
+    Send a notification email to superusers using a specific template.
+    """
+    try:
+        # Get all superusers
+        admins = User.objects.filter(is_superuser=True, user_type="admin")
+
+        if not admins.exists():
+            return  # No superusers to notify
+
+        # Prepare context
+        context = context_data.copy()
+        if deep_link:
+            context["deep_link"] = deep_link
+
+        # Send email to each admin using dynamic template
+        for admin in admins:
+            send_dynamic_email(template_name, admin, context)
+
+    except Exception as e:
+        print(f"Error sending admin notification email: {str(e)}")

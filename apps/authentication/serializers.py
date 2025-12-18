@@ -19,6 +19,7 @@ from apps.authentication.models import Interest
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
+from apps.authentication.utils import send_admin_notification_email
 from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
 from apps.base.models import ExpiringToken
@@ -470,6 +471,23 @@ class UserSerializer(serializers.ModelSerializer):
                 OrganizationDocument.objects.create(
                     organizer_profile=organizer_profile, document=document
                 )
+
+            # Send admin notification
+            try:
+                deep_link = (
+                    f"{settings.BACKEND_HOST}/admin/organizationprofile/organizationprofile/"
+                )
+                send_admin_notification_email(
+                    template_name="admin_notification_new_entity",
+                    context_data={
+                        "entity_name": organizer_profile.company_name
+                        or organizer_profile.nickname
+                        or user.email
+                    },
+                    deep_link=deep_link,
+                )
+            except Exception as e:
+                print(f"Error sending notification: {e}")
 
         send_account_activate_mail(user)
         return user
@@ -1338,10 +1356,10 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             )
             if profile_pic and not user.profile_pic:
                 user.social_profile_pic_url = profile_pic
-            user.birth_year = birth_year
-            user.dob = dob
-            user.country_code = country_code
-            user.nationality = nationality
+            user.birth_year = birth_year or user.birth_year
+            user.dob = dob or user.dob
+            user.country_code = country_code or user.country_code
+            user.nationality = nationality or user.nationality
             # Update emergency contact fields
             user.emergency_contact_name = emergency_contact_name or user.emergency_contact_name
             user.emergency_contact_phone = (

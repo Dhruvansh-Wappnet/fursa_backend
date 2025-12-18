@@ -295,8 +295,8 @@ CELERY_BEAT_SCHEDULE = {
     # In your Celery beat schedule
     "update-all-statistics": {
         "task": "apps.volunteerprofile.tasks.update_all_statistics",
-        "schedule": crontab(minute=0),  # Run every hour
-        # "schedule": crontab(minute="*/1"),
+        # "schedule": crontab(minute=0),  # Run every minute
+        "schedule": crontab(minute="*/1"),
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",

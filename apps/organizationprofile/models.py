@@ -26,7 +26,7 @@ class OrganizationProfile(BaseModel):
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="organizer_profile"
     )
-    nickname = models.CharField(max_length=50, blank=True, null=True)
+    nickname = models.CharField(max_length=50, blank=True, null=True, verbose_name="username")
     _organizer_type = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,

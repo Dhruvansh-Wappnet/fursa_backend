@@ -574,9 +574,11 @@ class VolunteerStatisticsListView(generics.ListAPIView):
             opportunity_status="completed", is_deleted=False
         ).count()
 
-        # sum of all learn and serve opportunities with status completed
+        # sum of all learn and serve opportunities with status completed (Course and Internship only)
         learn_serve_opportunities_completed = LearnServeOpportunity.objects.filter(
-            opportunity_status="completed", is_deleted=False
+            opportunity_status="completed",
+            is_deleted=False,
+            _learning_type__value_en__in=["Course", "Internship"],
         ).count()
 
         relief_trips = VolunteerOpportunity.objects.filter(
@@ -626,11 +628,11 @@ class TopVolunteersView(generics.ListAPIView):
         ).select_related("user")
         # Top 10 by volunteering hours
         top_volunteers_by_hours = sorted(
-            volunteer_qs, key=lambda v: v.volunteer_hours or 0, reverse=True
+            volunteer_qs, key=lambda v: (-(v.volunteer_hours or 0), v.created_at)
         )[:10]
         # Top 10 by organizing hours
         top_volunteers_by_organizing = sorted(
-            volunteer_qs, key=lambda v: v.opportunities_organized or 0, reverse=True
+            volunteer_qs, key=lambda v: (-(v.opportunities_organized or 0), v.created_at)
         )[:10]
         individuals_data = [
             {
@@ -644,11 +646,12 @@ class TopVolunteersView(generics.ListAPIView):
                 ),
                 "user": v.user,  # Include user object for profile_pic
                 "badge_info": self.get_badge_info(v.user),
+                "created_at": v.created_at,
             }
             for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
         ]
         individuals_data = sorted(
-            individuals_data, key=lambda x: x["total_hours"], reverse=True
+            individuals_data, key=lambda x: (-x["total_hours"], x["created_at"])
         )[:10]
 
         # 2. Volunteer Teams (org_type = Volunteer Team)
@@ -672,14 +675,15 @@ class TopVolunteersView(generics.ListAPIView):
                 ),
                 "user": t.user,  # Include user object for profile_pic
                 "badge_info": self.get_badge_info(t.user),
+                "created_at": s.created_at,
             }
             for t in team_profiles
             for s in team_stats
             if s.user_id == t.user.id
         ]
-        team_data = sorted(team_data, key=lambda x: x["executed_opportunities"], reverse=True)[
-            :10
-        ]
+        team_data = sorted(
+            team_data, key=lambda x: (-x["executed_opportunities"], x["created_at"])
+        )[:10]
 
         # 3. Companies and Government Entities (org_type = Private or Public)
         company_type = MasterChoice.objects.filter(
@@ -710,12 +714,15 @@ class TopVolunteersView(generics.ListAPIView):
                 ),
                 "user": o.user,  # Include user object for profile_pic
                 "badge_info": self.get_badge_info(o.user),
+                "created_at": s.created_at,
             }
             for o in org_profiles
             for s in org_stats
             if s.user_id == o.user.id
         ]
-        org_data = sorted(org_data, key=lambda x: x["sponsored_count"], reverse=True)[:10]
+        org_data = sorted(org_data, key=lambda x: (-x["sponsored_count"], x["created_at"]))[
+            :10
+        ]
 
         # Handle pagination or return full data if no pagination parameters are provided
         paginated_individuals = self.paginate_queryset(individuals_data)

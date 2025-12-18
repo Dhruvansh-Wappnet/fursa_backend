@@ -138,10 +138,10 @@ def update_opportunity_status():
                         org_user = sponsor_image.organization.user
                         current_year = timezone.now().year
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user, year=current_year, defaults={"sponsored": 0}
                         )
                         if not created:
-                            stats.sponsored = F("sponsored") + 1
+                            stats.sponsored = F("sponsored") + 0
                             stats.save()
             event.save()
 
@@ -560,7 +560,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     # Update volunteer statistics
                     volunteer_profile = getattr(registration.user, "volunteer_profile", None)
                     if volunteer_profile:
-                        volunteer_profile.total_certificates += 0
+                        volunteer_profile.total_certificates += 1
                         volunteer_profile.save(update_fields=["total_certificates"])
 
                     logger.info(

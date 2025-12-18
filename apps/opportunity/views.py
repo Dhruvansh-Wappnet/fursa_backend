@@ -77,6 +77,7 @@ from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_dynamic_email
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
@@ -1495,9 +1496,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             #     )
 
             if required_age_to is None:
-                print("222222222222222222222222222222222")
-                print("User Age:", user_age)
-                print("Required Age From:", required_age_from)
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
                     raise ValidationError(
@@ -4694,21 +4692,32 @@ class RequestOpportunityDeletionView(APIView):
             send_admin_notification(title_en, title_ar, message_en, message_ar)
 
             # Send email notification to all admins
-            admin_users = User.objects.filter(is_superuser=True, is_active=True)
-            print("admin_users: ", admin_users)
+            # Send email notification to all admins
+            model_name = (
+                "volunteeropportunity"
+                if opportunity_type == "volunteer"
+                else "learnserveopportunity"
+            )
+            deep_link = f"{settings.BACKEND_HOST}/admin/opportunity/{model_name}/"
+
             context = {
                 "opportunity": opportunity,
+                "opportunity_name": opportunity.title_en or opportunity.title_ar,
+                "opportunity_type": (
+                    "Volunteer Opportunity"
+                    if opportunity_type == "volunteer"
+                    else "Learn & Serve Opportunity"
+                ),
                 "request_date": now,
                 "reason": reason,
                 "user": request.user,
             }
 
-            for admin in admin_users:
-                send_dynamic_email(
-                    template_name="opportunity_deletion_request_admin",
-                    user=admin,
-                    context=context,
-                )
+            send_admin_notification_email(
+                template_name="opportunity_deletion_request_admin",
+                context_data=context,
+                deep_link=deep_link,
+            )
 
             return CustomResponse(
                 message_en="Your deletion request has been submitted and is awaiting admin approval.",
