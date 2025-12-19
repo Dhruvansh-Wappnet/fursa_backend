@@ -32,6 +32,7 @@ from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.tasks import send_dynamic_email
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
@@ -761,6 +762,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         if not user_approval.requires_approval:
             opportunity.approval_status = OrganizationStatusChoices.APPROVED
             opportunity.save()
+        else:
+            try:
+                deep_link = f"{settings.BACKEND_HOST}/admin/opportunity/volunteeropportunity/"
+                send_admin_notification_email(
+                    template_name="admin_notification_new_opportunity",
+                    context_data={
+                        "opportunity_name": opportunity.title_en or opportunity.title_ar
+                    },
+                    deep_link=deep_link,
+                )
+            except Exception as e:
+                print(f"Error sending notification: {e}")
 
         if opportunity.created_by.user_type == "organization" and not opportunity.is_public:
             org_profile = getattr(opportunity.created_by, "organizer_profile", None)
@@ -1899,6 +1912,20 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if user_approval and not user_approval.requires_approval:
                 opportunity.approval_status = OrganizationStatusChoices.APPROVED
                 opportunity.save()
+            elif user_approval and user_approval.requires_approval:
+                try:
+                    deep_link = (
+                        f"{settings.BACKEND_HOST}/admin/opportunity/learnserveopportunity/"
+                    )
+                    send_admin_notification_email(
+                        template_name="admin_notification_new_opportunity",
+                        context_data={
+                            "opportunity_name": opportunity.title_en or opportunity.title_ar
+                        },
+                        deep_link=deep_link,
+                    )
+                except Exception as e:
+                    print(f"Error sending notification: {e}")
 
             if _interests is not None:
                 opportunity._interests.set(_interests)

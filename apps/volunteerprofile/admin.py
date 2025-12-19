@@ -106,18 +106,36 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "organization__company_name",
         "occupation",
     )
-    readonly_fields = ("uuid", "qr_code_preview")  # Keep uuid and preview read-only
+    readonly_fields = (
+        "uuid",
+        "qr_code_preview",
+        "user_civil_id",
+    )  # Keep uuid and preview read-only
     raw_id_fields = ("user", "organization", "current_badge")
 
     fieldsets = (
         (
             "Basic Information",
-            {"fields": ("user", "organization", "nickname", "_gender", "uuid")},
+            {
+                "fields": (
+                    "user",
+                    "organization",
+                    "nickname",
+                    "_gender",
+                    "uuid",
+                    "user_civil_id",
+                )
+            },
         ),
         ("Profile Details", {"fields": ("occupation", "experience", "health_concerns")}),
         ("Verification & Privacy", {"fields": ("is_public", "is_verified")}),
         ("QR Code", {"fields": ("qr_code", "qr_code_preview")}),  # qr_code is editable
     )
+
+    def user_civil_id(self, obj):
+        return obj.user.civil_id if obj.user else "-"
+
+    user_civil_id.short_description = "Civil ID"
 
     def qr_code_preview(self, obj):
         """Display QR code image preview in the admin panel."""

@@ -98,5 +98,10 @@ TEMPLATE_CHOICES = [
     ("event_three_day_reminder", "3-Day Reminder for Event"),
     ("event_day_of_notification", "Day-Of Notification for Event"),
     ("event_completion_notification", "Completion Notification for Event"),
+    ("learnserve_unregister_notification", "Learn & Share Unregister Notification"),
+    # Admin Notification Templates
+    ("admin_notification_new_entity", "Admin Notification New Entity"),
+    ("admin_notification_new_opportunity", "Admin Notification New Opportunity"),
+    ("admin_notification_new_event", "Admin Notification New Event"),
     # Add more as needed
 ]

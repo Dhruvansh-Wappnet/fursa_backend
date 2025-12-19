@@ -44,6 +44,7 @@ from .serializers import EventSerializer
 from .serializers import EventTimeSlotSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_dynamic_email
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
@@ -2168,22 +2169,20 @@ class RequestEventDeletionView(APIView):
             send_admin_notification(title_en, title_ar, message_en, message_ar)
 
             # Send email notification to all admins
-            admin_users = User.objects.filter(is_staff=True, is_active=True)
-
+            deep_link = f"{settings.BACKEND_HOST}/admin/event/event/"
             context = {
                 "event": event,
+                "event_name": event.title_en or event.title_ar,
                 "request_date": now,
                 "reason": reason,
                 "user": request.user,
             }
 
-            # Send to all admins
-            for admin in admin_users:
-                send_dynamic_email(
-                    template_name="event_deletion_request_admin",
-                    user=admin,
-                    context=context,
-                )
+            send_admin_notification_email(
+                template_name="event_deletion_request_admin",
+                context_data=context,
+                deep_link=deep_link,
+            )
 
             return CustomResponse(
                 message_en="Your deletion request has been submitted and is awaiting admin approval.",

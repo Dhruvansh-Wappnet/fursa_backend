@@ -328,7 +328,8 @@ class Command(BaseCommand):
                         <p><strong>Sponsor Type:</strong> {{ sponsor.sponsor_type_name }}</p>
                         {% endif %}
                     </div>
-                    <p>Please review the new sponsor information in the admin panel.</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
@@ -352,7 +353,8 @@ class Command(BaseCommand):
                         <p><strong>نوع الرعاية:</strong> {{ sponsor.sponsor_type_name }}</p>
                         {% endif %}
                     </div>
-                    <p>يرجى مراجعة معلومات الراعي الجديد في لوحة الإدارة.</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
                     <p>أطيب التحيات,<br>فريق Forsa</p>
                 """,
             },
@@ -810,6 +812,85 @@ class Command(BaseCommand):
                     <p>شكراً لك على إنشاء الفرص مع Forsa!</p>
                 """,
             },
+            # Admin Notification Templates
+            {
+                "name": "admin_notification_new_entity",
+                "language": "en",
+                "subject": "New Entity Registered",
+                "content": """
+                    <p>Dear Admin,</p>
+                    <p>A new entity has been registered on the platform.</p>
+                    <p><strong>Entity Name:</strong> {{ entity_name }}</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
+            {
+                "name": "admin_notification_new_entity",
+                "language": "ar",
+                "subject": "تم تسجيل كيان جديد",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>تم تسجيل كيان جديد على المنصة.</p>
+                    <p><strong>اسم الكيان:</strong> {{ entity_name }}</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
+                "name": "admin_notification_new_opportunity",
+                "language": "en",
+                "subject": "New Initiative Submitted",
+                "content": """
+                    <p>Dear Admin,</p>
+                    <p>A new opportunity has been submitted for approval.</p>
+                    <p><strong>Opportunity Name:</strong> {{ opportunity_name }}</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
+            {
+                "name": "admin_notification_new_opportunity",
+                "language": "ar",
+                "subject": "تم تقديم مبادرة جديدة",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>تم تقديم فرصة جديدة للموافقة عليها.</p>
+                    <p><strong>اسم الفرصة:</strong> {{ opportunity_name }}</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
+            {
+                "name": "admin_notification_new_event",
+                "language": "en",
+                "subject": "New Initiative Submitted",
+                "content": """
+                    <p>Dear Admin,</p>
+                    <p>A new event has been submitted for approval.</p>
+                    <p><strong>Event Name:</strong> {{ event_name }}</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
+                    <p>Best regards,<br>The Forsa Team</p>
+                """,
+            },
+            {
+                "name": "admin_notification_new_event",
+                "language": "ar",
+                "subject": "تم تقديم مبادرة جديدة",
+                "content": """
+                    <p>عزيزي المشرف,</p>
+                    <p>تم تقديم حدث جديد للموافقة عليه.</p>
+                    <p><strong>اسم الحدث:</strong> {{ event_name }}</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
+                    <p>أطيب التحيات,<br>فريق Forsa</p>
+                """,
+            },
             # learn_serve_registration_confirmation: Learn & Serve Registration Confirmation
             {
                 "name": "learn_serve_registration_confirmation",
@@ -886,7 +967,8 @@ class Command(BaseCommand):
                         <p><strong>Request Date:</strong> {{ request_date }}</p>
                         <p style="margin-bottom: 0;"><strong>Request Reason:</strong> {{ reason|default:"No reason provided" }}</p>
                     </div>
-                    <p>Please review this deletion request in the admin dashboard. The opportunity can only be deleted up to one week before the due date.</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
@@ -905,7 +987,8 @@ class Command(BaseCommand):
                         <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
                         <p style="margin-bottom: 0;"><strong>سبب الطلب:</strong> {{ reason|default:"لم يتم تقديم سبب" }}</p>
                     </div>
-                    <p>يرجى مراجعة طلب الحذف في لوحة تحكم المشرف. يمكن حذف الفرصة فقط حتى أسبوع قبل تاريخ الاستحقاق.</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
                     <p>أطيب التحيات,<br>فريق Forsa</p>
                 """,
             },
@@ -1266,7 +1349,8 @@ class Command(BaseCommand):
                         <p><strong>Request Date:</strong> {{ request_date }}</p>
                         <p style="margin-bottom: 0;"><strong>Request Reason:</strong> {{ reason|default:"No reason provided" }}</p>
                     </div>
-                    <p>Please review this deletion request in the admin dashboard. The event can only be deleted up to one week before the due date.</p>
+                    <p>Please click the link below to view details and take action:</p>
+                    <p><a href="{{ deep_link }}">View Details</a></p>
                     <p>Best regards,<br>The Forsa Team</p>
                 """,
             },
@@ -1287,7 +1371,8 @@ class Command(BaseCommand):
                         <p><strong>تاريخ الطلب:</strong> {{ request_date }}</p>
                         <p style="margin-bottom: 0;"><strong>سبب الطلب:</strong> {{ reason|default:"لم يتم تقديم سبب" }}</p>
                     </div>
-                    <p>يرجى مراجعة طلب الحذف في لوحة تحكم المشرف. يمكن حذف الحدث فقط حتى أسبوع قبل تاريخ الاستحقاق.</p>
+                    <p>يرجى النقر على الرابط أدناه لعرض التفاصيل واتخاذ الإجراء:</p>
+                    <p><a href="{{ deep_link }}">عرض التفاصيل</a></p>
                     <p>أطيب التحيات,<br>فريق Forsa</p>
                 """,
             },

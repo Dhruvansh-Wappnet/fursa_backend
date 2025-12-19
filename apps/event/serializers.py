@@ -22,6 +22,7 @@ from .models import EventTimeSlot
 from apps.authentication.models import Interest
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
@@ -878,6 +879,16 @@ class EventSerializer(serializers.ModelSerializer):
             if not user_approval.requires_approval:
                 event.approval_status = OrganizationStatusChoices.APPROVED
                 event.save()
+            else:
+                try:
+                    deep_link = f"{settings.BACKEND_HOST}/admin/event/event/"
+                    send_admin_notification_email(
+                        template_name="admin_notification_new_event",
+                        context_data={"event_name": event.title_en or event.title_ar},
+                        deep_link=deep_link,
+                    )
+                except Exception as e:
+                    print(f"Error sending notification: {e}")
 
             return event
         except ValidationError as e:  # noqa

@@ -74,6 +74,7 @@ class CustomUserAdmin(UserAdmin):
                     "birth_year",
                     "phone_number",
                     "profile_pic",
+                    "civil_id",
                 )
             },
         ),
