@@ -547,7 +547,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         pass
 
         # Case 2: Organization Certificates
-        elif certificate_type == "organization certificate":
+        elif certificate_type == "organizer’s certificate":
             registrations = LearnServeOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_attended=True, is_certified=False
             )

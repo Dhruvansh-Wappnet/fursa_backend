@@ -83,24 +83,26 @@ def update_all_statistics():
     Unified task that updates all volunteer and organization statistics:
 
     For VolunteerProfile:
-      - current_year_hours (participation + organized hours for current year)
+      - current_year_hours (participation hours for current year)
       - total_volunteer_hours (sum of all yearly volunteer_hours from VolunteerStatistics)
-      - total_opportunities (distinct opportunities participated)
-      - opportunities_organized (all-time organized count)
+      - total_opportunities (distinct opportunities where user attended at least once)
+      - opportunities_organized (always 0 for volunteers)
 
     For VolunteerStatistics (per year):
-      - volunteer_hours (participation + organized hours)
+      - volunteer_hours (participation hours only)
       - opportunities_participated (distinct participated count)
-      - opportunities_organized (yearly organized count)
+      - opportunities_organized (always 0 for volunteers)
 
     For OrganizationStatistics (per year):
-      - vol_opportunity_organized
-      - learn_opportunity_organized
-      - organization_hours
+      - vol_opportunity_organized (count after end date)
+      - learn_opportunity_organized (count after end date)
+      - organization_hours (sum of all attended hours)
     """
     logger.info("Starting unified statistics sync")
 
-    current_year = timezone.now().year
+    now = timezone.now()
+    current_year = now.year
+    today = now.date()
     updated_volunteer_profiles = 0
     updated_volunteer_statistics = 0
     updated_org_statistics = 0
@@ -116,6 +118,9 @@ def update_all_statistics():
             volunteer_attendances = VolunteerOpportunityAttendance.objects.filter(
                 registration__user=user,
                 is_attended=True,
+                is_deleted=False,
+                registration__is_deleted=False,
+                registration__opportunity__is_deleted=False,
             ).select_related("registration__opportunity")
 
             yearly_participation_hours_volunteer = {}
@@ -145,7 +150,9 @@ def update_all_statistics():
             yearly_participation_opps_learnserve = {}
 
             learn_regs = LearnServeOpportunityRegistration.objects.filter(
-                user=user
+                user=user,
+                is_deleted=False,
+                opportunity__is_deleted=False,
             ).select_related("opportunity")
 
             for reg in learn_regs:
@@ -181,106 +188,27 @@ def update_all_statistics():
                     )
                     yearly_participation_opps_learnserve.setdefault(year, set()).add(opp.id)
 
-            # ============ ORGANIZED STATISTICS ============
-            yearly_organized_hours = {}
-
-            # --- VolunteerOpportunity organized ---
-            vol_organized = VolunteerOpportunity.objects.filter(
-                created_by=user,
-                registrations__attendances__is_attended=True,
-            ).distinct()
-
-            # --- LearnServe organized ---
-            learn_organized = LearnServeOpportunity.objects.filter(
-                created_by=user,
-                _learning_type__value_en__in=["Course", "Internship"],
-                learn_serve_registrations__is_attended=True,
-            ).distinct()
-
-            # Calculate organized counts (including consultation logic)
-            yearly_organized_counts = {}
-            all_time_organized = 0
-
-            # VolunteerOpportunity organized counts
-            for row in vol_organized.values("start_date__year").annotate(
-                count=Count("id", distinct=True)
-            ):
-                if row["start_date__year"]:
-                    yearly_organized_counts[row["start_date__year"]] = (
-                        yearly_organized_counts.get(row["start_date__year"], 0) + row["count"]
-                    )
-            all_time_organized += vol_organized.count()
-
-            # LearnServe Course/Internship with attendance
-            for row in learn_organized.values("start_date__year").annotate(
-                count=Count("id", distinct=True)
-            ):
-                if row["start_date__year"]:
-                    yearly_organized_counts[row["start_date__year"]] = (
-                        yearly_organized_counts.get(row["start_date__year"], 0) + row["count"]
-                    )
-            all_time_organized += learn_organized.count()
-
-            all_organized_opps = list(vol_organized) + list(learn_organized)
-
-            for opp in all_organized_opps:
-                if not opp.start_date:
-                    continue
-
-                year = opp.start_date.year
-
-                # Skip VolunteerOpportunity if no attendance
-                if isinstance(opp, VolunteerOpportunity):
-                    if not opp.registrations.filter(attendances__is_attended=True).exists():
-                        continue
-
-                # Handle LearnServe Course/Internship attendance requirement
-                if isinstance(opp, LearnServeOpportunity):
-                    # We already filtered learn_organized for Course/Internship and is_attended=True
-                    # So we just calculate the hours
-                    pass
-
-                # Default hours calculation
-                if opp.end_date:
-                    days_diff = (opp.end_date - opp.start_date).days + 1
-                    start_time = getattr(opp, "start_time", None)
-                    end_time = getattr(opp, "end_time", None)
-                    hours_diff = 0
-
-                    if start_time and end_time:
-                        hours_diff = (
-                            datetime.combine(date.min, end_time)
-                            - datetime.combine(date.min, start_time)
-                        ).total_seconds() / 3600
-
-                    total_hours = days_diff * hours_diff if hours_diff else days_diff * 24
-                    yearly_organized_hours[year] = (
-                        yearly_organized_hours.get(year, 0) + total_hours
-                    )
-
             # ============ COMBINE PARTICIPATION + ORGANIZED HOURS ============
 
-            # Get all years where volunteer has activity
+            # Get all years where volunteer has activity or existing statistics
+            existing_years = set(
+                VolunteerStatistics.objects.filter(user=user).values_list("year", flat=True)
+            )
             all_years = (
                 set(yearly_participation_hours_volunteer.keys())
                 | set(yearly_participation_hours_learnserve.keys())
-                | set(yearly_organized_hours.keys())
                 | set(yearly_participation_opps_volunteer.keys())
                 | set(yearly_participation_opps_learnserve.keys())
-                | set(yearly_organized_counts.keys())
+                | existing_years
             )
 
             # ============ UPDATE VOLUNTEER STATISTICS (YEARLY) ============
 
             for year in all_years:
                 participation_hours_vol = yearly_participation_hours_volunteer.get(year, 0)
-                participation_hours_learn = yearly_participation_hours_learnserve.get(year, 0)
-                organized_hours = yearly_organized_hours.get(year, 0)
 
-                # Total volunteer hours = participation + organized
-                total_volunteer_hours_year = (
-                    participation_hours_vol + participation_hours_learn + organized_hours
-                )
+                # Total volunteer hours = participation only (must be from specific days marked as Attended)
+                total_volunteer_hours_year = participation_hours_vol
 
                 # Total opportunities participated (not organized)
                 participation_opps_vol = len(
@@ -292,9 +220,6 @@ def update_all_statistics():
                 total_participation_opps_year = (
                     participation_opps_vol + participation_opps_learn
                 )
-
-                # Organized count for year
-                organized_count_year = yearly_organized_counts.get(year, 0)
 
                 # Update VolunteerStatistics
                 stats, _ = VolunteerStatistics.objects.get_or_create(user=user, year=year)
@@ -310,9 +235,9 @@ def update_all_statistics():
 
                 if (
                     hasattr(stats, "opportunities_organized")
-                    and stats.opportunities_organized != organized_count_year
+                    and stats.opportunities_organized != 0
                 ):
-                    stats.opportunities_organized = organized_count_year
+                    stats.opportunities_organized = 0
                     fields_to_update.append("opportunities_organized")
 
                 if fields_to_update:
@@ -329,19 +254,11 @@ def update_all_statistics():
                 or 0
             )
 
-            # Current year hours (participation + organized)
+            # Current year hours (participation only)
             current_year_participation_vol = yearly_participation_hours_volunteer.get(
                 current_year, 0
             )
-            current_year_participation_learn = yearly_participation_hours_learnserve.get(
-                current_year, 0
-            )
-            current_year_organized = yearly_organized_hours.get(current_year, 0)
-            current_year_hours_total = (
-                current_year_participation_vol
-                + current_year_participation_learn
-                + current_year_organized
-            )
+            current_year_hours_total = current_year_participation_vol
 
             # Update VolunteerProfile
             profile_fields_to_update = []
@@ -354,12 +271,12 @@ def update_all_statistics():
                 volunteer.total_volunteer_hours = total_volunteer_hours_all_time
                 profile_fields_to_update.append("total_volunteer_hours")
 
-            # Calculate strict total opportunities for VolunteerProfile (Completed + Attended)
             strict_vol_count = (
                 VolunteerOpportunity.objects.filter(
                     registrations__user=user,
-                    opportunity_status="completed",
                     registrations__attendances__is_attended=True,
+                    registrations__is_deleted=False,
+                    registrations__attendances__is_deleted=False,
                     is_deleted=False,
                 )
                 .distinct()
@@ -369,8 +286,8 @@ def update_all_statistics():
             strict_learn_count = (
                 LearnServeOpportunity.objects.filter(
                     learn_serve_registrations__user=user,
-                    opportunity_status="completed",
                     learn_serve_registrations__is_attended=True,
+                    learn_serve_registrations__is_deleted=False,
                     is_deleted=False,
                     _learning_type__value_en__in=["Course", "Internship"],
                 )
@@ -384,8 +301,8 @@ def update_all_statistics():
                 volunteer.total_opportunities = strict_total_opportunities
                 profile_fields_to_update.append("total_opportunities")
 
-            if volunteer.opportunities_organized != all_time_organized:
-                volunteer.opportunities_organized = all_time_organized
+            if volunteer.opportunities_organized != 0:
+                volunteer.opportunities_organized = 0
                 profile_fields_to_update.append("opportunities_organized")
 
             if profile_fields_to_update:
@@ -401,21 +318,41 @@ def update_all_statistics():
         try:
             user = org_profile.user
 
-            # Get organized opportunities
+            # Get organized opportunities for counting (only after end date)
+            vol_count = (
+                VolunteerOpportunity.objects.filter(
+                    created_by=user,
+                    end_date__lt=today,
+                    is_deleted=False,
+                )
+                .distinct()
+                .count()
+            )
+
+            learn_count = (
+                LearnServeOpportunity.objects.filter(
+                    created_by=user,
+                    _learning_type__value_en__in=["Course", "Internship"],
+                    end_date__lt=today,
+                    is_deleted=False,
+                )
+                .distinct()
+                .count()
+            )
+
+            # Get organized opportunities for hours calculation (must have attendance)
             vol_opps = VolunteerOpportunity.objects.filter(
                 created_by=user,
                 registrations__attendances__is_attended=True,
+                is_deleted=False,
             ).distinct()
 
             learn_opps = LearnServeOpportunity.objects.filter(
                 created_by=user,
                 _learning_type__value_en__in=["Course", "Internship"],
                 learn_serve_registrations__is_attended=True,
+                is_deleted=False,
             ).distinct()
-
-            # Calculate organized opportunity counts
-            vol_count = vol_opps.count()
-            learn_count = learn_opps.count()
 
             # Calculate organization hours
             total_org_hours = 0
@@ -430,7 +367,10 @@ def update_all_statistics():
                     # Sum hours for all attended dates for all volunteers
                     total_hours_for_opp = (
                         VolunteerOpportunityAttendance.objects.filter(
-                            registration__opportunity=opp, is_attended=True
+                            registration__opportunity=opp,
+                            is_attended=True,
+                            is_deleted=False,
+                            registration__is_deleted=False,
                         ).aggregate(total=Sum("total_hours"))["total"]
                         or 0
                     )
@@ -441,7 +381,8 @@ def update_all_statistics():
                     # Since LearnServe doesn't have day-wise attendance model yet,
                     # we assume is_attended=True means they attended all days.
                     attended_volunteers = opp.learn_serve_registrations.filter(
-                        is_attended=True
+                        is_attended=True,
+                        is_deleted=False,
                     ).count()
 
                     days_diff = (opp.end_date - opp.start_date).days + 1
