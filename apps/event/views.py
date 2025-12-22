@@ -667,6 +667,7 @@ class EventViewSet(viewsets.ModelViewSet):
             )
 
             # Create notification for the registered user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
@@ -702,6 +703,7 @@ class EventViewSet(viewsets.ModelViewSet):
                 else event.created_by.id
             )
 
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_EVENT
             create_notification_for_users(
                 title_en=f"New registration for your '{event.title_en}' event",
                 title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
@@ -976,6 +978,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # 2. Notification for registered user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
@@ -997,6 +1000,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # 4. Notification to creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_EVENT
             create_notification_for_users(
                 title_en=f"New registration for your '{event.title_en}' event",
                 title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
@@ -2092,6 +2096,7 @@ class UnregisterEventView(APIView):
             )
 
             # Create notification for event creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{event.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{event.title_ar}'",
@@ -2101,6 +2106,7 @@ class UnregisterEventView(APIView):
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{event.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{event.title_ar}'",

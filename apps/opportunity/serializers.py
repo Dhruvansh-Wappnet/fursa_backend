@@ -3837,6 +3837,7 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         )
 
         #  SEND NOTIFICATION TO REMOVED USER ONLY
+        # NOTIFICATION_KEY: YOU_HAVE_BEEN_REMOVED_FROM
         create_notification_for_users(
             title_en=f"You have been removed from '{opportunity.title_en}'",
             title_ar=f"تمت إزالتك من '{opportunity.title_ar}'",

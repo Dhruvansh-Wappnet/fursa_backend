@@ -63,6 +63,7 @@ def notify_friends_for_volunteer_backup():
                 f"كصديق فرصة، نطلب دعمك بغض النظر عن المهارات أو الاهتمامات."
             )
 
+            # NOTIFICATION_KEY: VOLUNTEER_BACKUP_NEEDED
             notification = Notification.objects.create(
                 title_en=f"Volunteer Backup Needed: {opp.title_en}",
                 title_ar=f"مطلوب دعم تطوعي: {opp.title_ar}",
