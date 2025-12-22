@@ -10,16 +10,11 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
-from django.db.models import Case
-from django.db.models import IntegerField
 from django.db.models import Q
-from django.db.models import Value
-from django.db.models import When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_date
-from django.utils.timezone import now
 from django_filters import rest_framework as filters
 from rest_framework import status
 from rest_framework import viewsets
@@ -54,6 +49,12 @@ from apps.opportunity.constants import INTEREST_MAPPING
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
+
+# from django.db.models import Case
+# from django.db.models import IntegerField
+# from django.db.models import Value
+# from django.db.models import When
+# from django.utils.timezone import now
 
 
 # for listing and retreiving event I want the condition of authentication to be optional
@@ -343,15 +344,22 @@ class EventViewSet(viewsets.ModelViewSet):
                 Q(title_en__icontains=search) | Q(title_ar__icontains=search)
             )
 
-        # Annotate future/past events and order
-        today = now().date()
-        queryset = queryset.annotate(
-            is_future=Case(
-                When(start_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
-                output_field=IntegerField(),
-            )
-        ).order_by("is_future", "start_date")
+        # Previous ordering logic (kept as comment for reference):
+        # The original implementation annotated events as 'future' or 'past'
+        # and ordered them by that flag then by start_date:
+        #
+        # today = now().date()
+        # queryset = queryset.annotate(
+        #     is_future=Case(
+        #         When(start_date__gte=today, then=Value(0)),  # Future or today
+        #         default=Value(1),  # Past
+        #         output_field=IntegerField(),
+        #     )
+        # ).order_by("is_future", "start_date")
+        #
+        # Simplified ordering per client request: display last added events first.
+        # Use `created_at` from BaseModel to sort by creation time (newest first).
+        queryset = queryset.order_by("-created_at")
 
         return queryset
 
