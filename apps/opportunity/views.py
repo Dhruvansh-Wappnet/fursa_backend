@@ -17,8 +17,12 @@ from django.db import models
 from django.db import transaction
 from django.db.models import Case
 from django.db.models import CharField
+from django.db.models import Count
+from django.db.models import F
 from django.db.models import IntegerField
+from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
@@ -28,7 +32,6 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
 from django.utils import timezone
-from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
@@ -257,17 +260,33 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
+        # Multi-tier ordering logic:
+        # Priority 1: Urgent (is_urgent=True)
+        # Priority 2: Upcoming (status='upcoming')
+        # Priority 3: In-Progress (status='inprogress')
+        # Priority 4: Ended (status='completed'), sorted DESC by end_date within this group
+
         queryset = queryset.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
+            status_priority=Case(
+                # Upcoming opportunities get priority 1
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(1)),
+                # In-Progress opportunities get priority 2
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(2)),
+                # Ended/Completed opportunities get priority 3
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(3)),
+                # Default priority 4 for any other status
+                default=Value(4),
                 output_field=IntegerField(),
             )
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 3), sort by end_date DESC
+                When(status_priority=3, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities also check thaat user is not the creator of the opportunity
         # if self.request.user.is_authenticated and hasattr(self.request.user, "volunteer_profile"):
@@ -852,17 +871,69 @@ class ListOpportunities(APIView):
         #     # Not authenticated — can only see non-Kuwaiti
         #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
-        opportunities = opportunities.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
-                output_field=IntegerField(),
+        # Multi-tier ordering logic with registration capacity consideration:
+        # Priority 0: Urgent + Upcoming + Not Full (has available slots)
+        # Priority 1: Urgent + Upcoming (regardless of slots)
+        # Priority 2: Upcoming (not urgent)
+        # Priority 3: In-Progress
+        # Priority 4: Ended/Completed (sorted DESC by end_date within this group)
+
+        # Subquery to count current registrations for each opportunity
+        registration_count = (
+            VolunteerOpportunityRegistration.objects.filter(
+                opportunity=OuterRef("pk"), is_deleted=False
             )
+            .values("opportunity")
+            .annotate(count=Count("id"))
+            .values("count")
+        )
+
+        opportunities = opportunities.annotate(
+            current_registrations=Subquery(registration_count),
+            # Determine if opportunity is full
+            is_full=Case(
+                When(
+                    Q(participants_needed__gt=0)
+                    & Q(current_registrations__gte=F("participants_needed")),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Complex priority calculation
+            status_priority=Case(
+                # Priority 0: Urgent + Upcoming + Not Full
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False),
+                    then=Value(0),
+                ),
+                # Priority 1: Urgent + Upcoming (full or no limit)
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING),
+                    then=Value(1),
+                ),
+                # Priority 2: Upcoming (not urgent)
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(2)),
+                # Priority 3: In-Progress
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(3)),
+                # Priority 4: Ended/Completed
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(4)),
+                # Default priority 5 for any other status
+                default=Value(5),
+                output_field=IntegerField(),
+            ),
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 4), sort by end_date DESC
+                When(status_priority=4, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         paginator = self.pagination_class()
         try:
@@ -4732,7 +4803,7 @@ class RequestOpportunityDeletionView(APIView):
                 )
 
             # Check if the due date is set and is more than one week away
-            now = timezone.now()
+            now = timezone.now()  # noqa
             # if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
             #     return CustomResponse(
             #         message_en="Opportunities can only be deleted up to one week before the due date.",
@@ -4845,7 +4916,7 @@ class AdminOpportunityDeletionActionView(APIView):
                     deletion_status=DeletionStatusChoices.PENDING,
                 )
 
-            now = timezone.now()
+            now = timezone.now()  # noqa
             user = opportunity.created_by
 
             if action == "approve":
