@@ -128,6 +128,7 @@ def send_contact_us_mail(contact):
         current_time = timezone.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # Create notification with improved title and message
+        # NOTIFICATION_KEY: CONTACT_FORM_SUBMISSION
         notification = Notification.objects.create(
             title_en=f"Contact Form Submission - {contact.name_en}",
             title_ar=f"تقديم نموذج الاتصال - {contact.name_ar}",

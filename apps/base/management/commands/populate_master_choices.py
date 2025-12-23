@@ -205,11 +205,11 @@ class Command(BaseCommand):
                 {"value_en": "Consultation", "value_ar": "استشارة"},
             ],
             "event_participation_type": [
-                {"value_en": "Paid Event", "value_ar": "حدث مدفوع الأجر"},
-                {"value_en": "Free Event", "value_ar": "حدث مجاني"},
+                {"value_en": "Paid Event", "value_ar": "فعالية مدفوع الأجر"},
+                {"value_en": "Free Event", "value_ar": "فعالية مجاني"},
                 {
                     "value_en": "Free Event (Registration Required)",
-                    "value_ar": "حدث مجاني (التسجيل مطلوب)",
+                    "value_ar": "فعالية مجاني (التسجيل مطلوب)",
                 },
             ],
             "emergency_contact_relationship": [

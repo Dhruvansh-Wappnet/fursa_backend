@@ -236,7 +236,9 @@ class PostViewSet(viewsets.ModelViewSet):
         # Boolean filters - convert string to boolean
         if proposing_idea:
             proposing_idea_bool = proposing_idea.lower() == "true"
-            queryset = queryset.filter(proposing_idea=proposing_idea_bool)
+            queryset = queryset.filter(
+                proposing_idea=proposing_idea_bool, is_funding_required=False
+            )
 
         # if needs_support:
         #     needs_support_bool = needs_support.lower() == "true"
@@ -582,6 +584,7 @@ class PostViewSet(viewsets.ModelViewSet):
             )
 
             # Optional: Create internal notification for recipient
+            # NOTIFICATION_KEY: NEW_MESSAGE_REGARDING_YOUR_POST
             create_notification_for_users(
                 title_en=f"New message regarding your post '{post.title_en}'",
                 title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",

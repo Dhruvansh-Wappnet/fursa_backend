@@ -157,6 +157,10 @@ class Event(BaseModel):
 
     view_count = models.PositiveIntegerField(default=0)
 
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Event)"
 

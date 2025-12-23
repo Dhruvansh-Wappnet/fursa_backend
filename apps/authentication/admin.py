@@ -221,6 +221,7 @@ class CustomUserAdmin(UserAdmin):
         )
 
         # Create platform notification
+        # NOTIFICATION_KEY: ACCOUNT_BANNED
         create_notification_for_users(
             title_en="Account Banned",
             title_ar="تم حظر الحساب",
@@ -255,6 +256,7 @@ class CustomUserAdmin(UserAdmin):
         )
 
         # Create notification for the user
+        # NOTIFICATION_KEY: ACCOUNT_UNBANNED
         create_notification_for_users(
             title_en="Account Unbanned",
             title_ar="تم إلغاء حظر الحساب",

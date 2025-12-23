@@ -148,6 +148,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             context=context,
         )
 
+        # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Volunteer Opportunity Approved",
             title_ar="تمت الموافقة على فرصة التطوع",
@@ -184,6 +185,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     context=context,
                 )
 
+                # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_REJECTED
                 create_notification_for_users(
                     title_en="Volunteer Opportunity Rejected",
                     title_ar="تم رفض فرصة التطوع",
@@ -670,6 +672,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             context=context,
         )
 
+        # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Learn & Share Opportunity Approved",
             title_ar="تمت الموافقة على فرصة التعلم والخدمة",
@@ -705,6 +708,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 context=context,
             )
 
+            # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_REJECTED
             create_notification_for_users(
                 title_en="Learn & Share Opportunity Rejected",
                 title_ar="تم رفض فرصة التعلم والخدمة",

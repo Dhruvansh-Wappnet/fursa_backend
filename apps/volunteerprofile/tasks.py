@@ -172,16 +172,40 @@ def update_all_statistics():
 
                     days_diff = (opp.end_date - opp.start_date).days + 1
                     hours_per_day = 0
-                    if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
-                        hours_per_day = (
-                            datetime.combine(date.min, opp.end_time)
-                            - datetime.combine(date.min, opp.start_time)
-                        ).total_seconds() / 3600
+
+                    # Check if start_time and end_time are provided
+                    if opp.start_time and opp.end_time:
+                        try:
+                            hours_per_day = (
+                                datetime.combine(date.min, opp.end_time)
+                                - datetime.combine(date.min, opp.start_time)
+                            ).total_seconds() / 3600
+                            logger.debug(
+                                f"LearnServe Opp {opp.id} ({opp.title_en}): "
+                                f"start_time={opp.start_time}, end_time={opp.end_time}, "
+                                f"hours_per_day={hours_per_day}"
+                            )
+                        except Exception as e:
+                            logger.error(
+                                f"Error calculating hours for LearnServe Opp {opp.id}: {e}"
+                            )
+                            hours_per_day = 8
+                    else:
+                        # Default to 8 hours per day if times are not specified
+                        hours_per_day = 8
+                        logger.debug(
+                            f"LearnServe Opp {opp.id} ({opp.title_en}): "
+                            f"No start/end time, using default {hours_per_day} hours/day"
+                        )
 
                     # Since LearnServe doesn't have day-wise attendance model yet,
                     # we assume is_attended=True means they attended all days.
-                    # But we use the same calculation logic as requested.
                     total_hours = days_diff * hours_per_day
+
+                    logger.debug(
+                        f"LearnServe Opp {opp.id}: days={days_diff}, "
+                        f"hours_per_day={hours_per_day}, total_hours={total_hours}"
+                    )
 
                     yearly_participation_hours_learnserve[year] = (
                         yearly_participation_hours_learnserve.get(year, 0) + total_hours
@@ -206,9 +230,13 @@ def update_all_statistics():
 
             for year in all_years:
                 participation_hours_vol = yearly_participation_hours_volunteer.get(year, 0)
+                participation_hours_learn = yearly_participation_hours_learnserve.get(year, 0)
 
                 # Total volunteer hours = participation only (must be from specific days marked as Attended)
-                total_volunteer_hours_year = participation_hours_vol
+                # Include both VolunteerOpportunity and LearnServe hours
+                total_volunteer_hours_year = (
+                    participation_hours_vol + participation_hours_learn
+                )
 
                 # Total opportunities participated (not organized)
                 participation_opps_vol = len(
@@ -258,7 +286,12 @@ def update_all_statistics():
             current_year_participation_vol = yearly_participation_hours_volunteer.get(
                 current_year, 0
             )
-            current_year_hours_total = current_year_participation_vol
+            current_year_participation_learn = yearly_participation_hours_learnserve.get(
+                current_year, 0
+            )
+            current_year_hours_total = (
+                current_year_participation_vol + current_year_participation_learn
+            )
 
             # Update VolunteerProfile
             profile_fields_to_update = []
@@ -283,19 +316,19 @@ def update_all_statistics():
                 .count()
             )
 
-            strict_learn_count = (
-                LearnServeOpportunity.objects.filter(
-                    learn_serve_registrations__user=user,
-                    learn_serve_registrations__is_attended=True,
-                    learn_serve_registrations__is_deleted=False,
-                    is_deleted=False,
-                    _learning_type__value_en__in=["Course", "Internship"],
-                )
-                .distinct()
-                .count()
-            )
+            # strict_learn_count = (
+            #     LearnServeOpportunity.objects.filter(
+            #         learn_serve_registrations__user=user,
+            #         learn_serve_registrations__is_attended=True,
+            #         learn_serve_registrations__is_deleted=False,
+            #         is_deleted=False,
+            #         _learning_type__value_en__in=["Course", "Internship"],
+            #     )
+            #     .distinct()
+            #     .count()
+            # )
 
-            strict_total_opportunities = strict_vol_count + strict_learn_count
+            strict_total_opportunities = strict_vol_count
 
             if volunteer.total_opportunities != strict_total_opportunities:
                 volunteer.total_opportunities = strict_total_opportunities

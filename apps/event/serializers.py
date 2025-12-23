@@ -481,6 +481,7 @@ class EventSerializer(serializers.ModelSerializer):
             "event_id",
             "has_scan_permission",
             "manual_tracking",
+            "primary_language",
         ]
         read_only_fields = [
             "id",
@@ -753,6 +754,8 @@ class EventSerializer(serializers.ModelSerializer):
             interest_names = manual_interest_names or interest_names
 
             source_lang = validated_data.get("primary_language", "en")
+            print("source_lang: ", source_lang)
+            print("validated_data: ", validated_data)
             validated_data = translate_event_data(validated_data, source_lang)
 
             event_id = validated_data.pop("event_id", None)

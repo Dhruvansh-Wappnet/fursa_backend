@@ -250,6 +250,7 @@ def check_and_ban_non_attending_users():
                 send_dynamic_email("user_ban_notification_low_attendance", user, user_context)
 
                 # 2. Notification to Banned User
+                # NOTIFICATION_KEY: ACCOUNT_TEMPORARILY_BANNED
                 create_notification_for_users(
                     title_en="Account Temporarily Banned",
                     title_ar="تم تعليق الحساب مؤقتًا",
@@ -273,6 +274,7 @@ def check_and_ban_non_attending_users():
                     )
 
                 # 4. Notification to Admins
+                # NOTIFICATION_KEY: USER_TEMPORARILY_BANNED
                 create_notification_for_users(
                     title_en=f"User {user.email} Temporarily Banned",
                     title_ar=f"تم تعليق المستخدم {user.email} مؤقتًا",
@@ -328,6 +330,7 @@ def unban_users_after_one_month():
             send_dynamic_email("user_unban_email", user, user_context)
 
             # Notification
+            # NOTIFICATION_KEY: ACCOUNT_UNBANNED
             create_notification_for_users(
                 title_en="Account Unbanned",
                 title_ar="تم رفع الحظر عن الحساب",
