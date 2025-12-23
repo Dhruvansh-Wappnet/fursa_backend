@@ -3866,15 +3866,15 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         #  SEND NOTIFICATION TO REMOVED USER ONLY
         # NOTIFICATION_KEY: YOU_HAVE_BEEN_REMOVED_FROM
         create_notification_for_users(
-            title_en=f"You have been removed from '{opportunity.title_en}'",
-            title_ar=f"تمت إزالتك من '{opportunity.title_ar}'",
+            title_en=f"You've been unregistered from Learn & Share '{opportunity.title_en}' by the organizer",
+            title_ar=f"تم إلغاء تسجيلك في '{opportunity.title_ar}' من قبل المنظم",
             message_en=(
-                f"You have been removed from the opportunity '{opportunity.title_en}'. "
+                f"The organizer has unregistered you from the  \"Learn & Share\" opportunity'{opportunity.title_en}'."
                 f"If you believe this was a mistake, please contact the organizer."
             ),
             message_ar=(
-                f"لقد تمت إزالتك من الفرصة '{opportunity.title_ar}'. "
-                "إذا كنت تعتقد أن هذا خطأ، يرجى التواصل مع المنظم."
+                f"قام المنظم بإلغاء تسجيلك بفرصة \"تعلم وشارك\" '{opportunity.title_ar}'. "
+                "إذا كنت تعتقد أن هذا تم بالخطأ، يرجى التواصل مع المنظم."
             ),
             user_ids=[volunteer.id],
         )
