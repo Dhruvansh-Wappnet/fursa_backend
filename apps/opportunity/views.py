@@ -356,13 +356,13 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             self.request.user.volunteer_profile.opportunities_organized -= 1
             self.request.user.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            # Use the opportunity start date if available to scope the stat row
+            event_date = getattr(instance, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=self.request.user,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 1
@@ -1126,13 +1126,12 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 request.user.volunteer_profile.opportunities_organized -= 1
                 request.user.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(instance, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=request.user,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 1
@@ -1923,13 +1922,14 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         volunteer_user.volunteer_profile.total_opportunities += 1
                         volunteer_user.volunteer_profile.save()
 
-                        current_year = timezone.now().year
+                        event_date = (
+                            getattr(opportunity, "start_date", None) or timezone.now().date()
+                        )
                         stats, created = VolunteerStatistics.objects.get_or_create(
                             user=volunteer_user,
-                            year=current_year,
-                            defaults={
-                                "opportunities_participated": 1,
-                            },
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"opportunities_participated": 1},
                         )
                         if not created:
                             stats.opportunities_participated += 1
@@ -2135,13 +2135,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                             volunteer_user.volunteer_profile.total_opportunities -= 1
                             volunteer_user.volunteer_profile.save()
 
-                            current_year = timezone.now().year
+                            event_date = (
+                                getattr(opportunity, "start_date", None)
+                                or timezone.now().date()
+                            )
                             stats, created = VolunteerStatistics.objects.get_or_create(
                                 user=volunteer_user,
-                                year=current_year,
-                                defaults={
-                                    "opportunities_participated": 0,
-                                },
+                                year=event_date.year,
+                                month=event_date.month,
+                                defaults={"opportunities_participated": 0},
                             )
                             if not created:
                                 stats.opportunities_participated -= 1
@@ -4082,6 +4084,7 @@ class VolunteerAttendanceView(APIView):
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
                         year=attendance_date.year,
+                        month=attendance_date.month,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,
@@ -4214,6 +4217,7 @@ class VolunteerAttendanceView(APIView):
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
                         year=attendance_date.year,
+                        month=attendance_date.month,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,
@@ -4608,13 +4612,12 @@ class UnregisterVolunteerOpportunityView(APIView):
                 user.volunteer_profile.total_opportunities -= 1
                 user.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=user,
-                    year=current_year,
-                    defaults={
-                        "opportunities_participated": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_participated": 0},
                 )
                 if not created:
                     stats.opportunities_participated -= 1
@@ -4932,13 +4935,14 @@ class AdminOpportunityDeletionActionView(APIView):
                     user.volunteer_profile.opportunities_organized -= 1
                     user.volunteer_profile.save()
 
-                    current_year = timezone.now().year
+                    event_date = (
+                        getattr(opportunity, "start_date", None) or timezone.now().date()
+                    )
                     stats, created = VolunteerStatistics.objects.get_or_create(
                         user=user,
-                        year=current_year,
-                        defaults={
-                            "opportunities_organized": 0,
-                        },
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"opportunities_organized": 0},
                     )
                     if not created:
                         stats.opportunities_organized -= 1

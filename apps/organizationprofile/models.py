@@ -89,19 +89,26 @@ class OrganizationStatistics(BaseModel):
         User, on_delete=models.CASCADE, related_name="organization_statistics"
     )
     year = models.IntegerField()
+    # New nullable month field to support month-level statistics (1-12). Null indicates a year-level row.
+    month = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        choices=[(i, i) for i in range(1, 13)],
+        help_text="Month for month-level statistics (1-12). Null for year-level aggregates.",
+    )
     organization_hours = models.FloatField(default=0)
     vol_opportunity_organized = models.IntegerField(default=0)
     learn_opportunity_organized = models.IntegerField(default=0)
     sponsored = models.IntegerField(default=0)
 
     class Meta:
-        unique_together = ("user", "year")
+        unique_together = ("user", "year", "month")
         ordering = ["-year", "-organization_hours"]
         verbose_name = "Organization Statistics"
         verbose_name_plural = "Organization Statistics"
         indexes = [
             models.Index(fields=["-year", "-organization_hours"]),
-            models.Index(fields=["user", "year"]),
+            models.Index(fields=["user", "year", "month"]),
         ]
 
     def __str__(self):

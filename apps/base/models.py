@@ -119,6 +119,25 @@ class Config(BaseModel):
         ("years", "Years"),
     ]
 
+    # New choices for statistics listing period unit
+    UNIT_CHOICES = [("month", "Month"), ("year", "Year")]
+
+    # Configurable unit for TopVolunteersView and similar listings
+    unit = models.CharField(
+        max_length=10,
+        choices=UNIT_CHOICES,
+        default="month",
+        verbose_name="Achievement's section unit",
+        help_text="Unit of time for top-listings (month or year).",
+    )
+
+    # Configurable duration to look back from today (in units)
+    duration = models.PositiveIntegerField(
+        default=1,
+        verbose_name="Achievement's section duration",
+        help_text="Number of units to look back for top-listings (e.g., 3 months, 1 year).",
+    )
+
     number_of_opportunities = models.PositiveIntegerField(
         default=5,
         help_text="Minimum number of opportunities a volunteer must apply to in order to avoid getting banned.",

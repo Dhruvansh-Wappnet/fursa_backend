@@ -214,23 +214,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -377,23 +377,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 1
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,
@@ -734,23 +734,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -897,23 +897,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 0
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,

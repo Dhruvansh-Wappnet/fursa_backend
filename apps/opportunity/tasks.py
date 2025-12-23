@@ -75,9 +75,12 @@ def update_opportunity_status():
                 for sponsor_image in opp.opportunity_sponsor_images.all():
                     if sponsor_image.organization:
                         org_user = sponsor_image.organization.user
-                        current_year = timezone.now().year
+                        event_date = getattr(opp, "start_date", None) or timezone.now().date()
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 1},
                         )
                         if not created:
                             stats.sponsored = F("sponsored") + 1
@@ -109,9 +112,12 @@ def update_opportunity_status():
                 for sponsor_image in opp.opportunity_sponsor_images.all():
                     if sponsor_image.organization:
                         org_user = sponsor_image.organization.user
-                        current_year = timezone.now().year
+                        event_date = getattr(opp, "start_date", None) or timezone.now().date()
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 1},
                         )
                         if not created:
                             stats.sponsored = F("sponsored") + 1
@@ -136,9 +142,14 @@ def update_opportunity_status():
                 for sponsor_image in event.event_sponsor_images.all():
                     if sponsor_image.organization:
                         org_user = sponsor_image.organization.user
-                        current_year = timezone.now().year
+                        event_date = (
+                            getattr(event, "start_date", None) or timezone.now().date()
+                        )
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 0}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 0},
                         )
                         if not created:
                             stats.sponsored = F("sponsored") + 0

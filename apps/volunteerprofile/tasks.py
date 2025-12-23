@@ -125,29 +125,48 @@ def update_all_statistics():
 
             yearly_participation_hours_volunteer = {}
             yearly_participation_opps_volunteer = {}
+            # Monthly breakdowns (year, month) -> values
+            monthly_participation_hours_volunteer = {}
+            monthly_participation_opps_volunteer = {}
 
             for att in volunteer_attendances:
                 opp = att.registration.opportunity
                 if not opp:
                     continue
-
-                year = (
-                    att.attended_date.year
-                    if att.attended_date
-                    else (opp.start_date.year if opp.start_date else current_year)
-                )
+                # Derive year and month from attendance.attended_date when present,
+                # otherwise fall back to opportunity.start_date or current_year
+                att_date = att.attended_date or getattr(opp, "start_date", None)
+                if att_date:
+                    year = att_date.year
+                    month = att_date.month
+                else:
+                    year = current_year
+                    month = None
 
                 # Use total_hours from attendance record
                 total_hours = att.total_hours or 0
 
+                # Yearly aggregation
                 yearly_participation_hours_volunteer[year] = (
                     yearly_participation_hours_volunteer.get(year, 0) + total_hours
                 )
                 yearly_participation_opps_volunteer.setdefault(year, set()).add(opp.id)
 
+                # Monthly aggregation (only when month is known)
+                if month:
+                    monthly_participation_hours_volunteer[(year, month)] = (
+                        monthly_participation_hours_volunteer.get((year, month), 0)
+                        + total_hours
+                    )
+                    monthly_participation_opps_volunteer.setdefault((year, month), set()).add(
+                        opp.id
+                    )
+
             # --- LearnServe participation ---
             yearly_participation_hours_learnserve = {}
             yearly_participation_opps_learnserve = {}
+            monthly_participation_hours_learnserve = {}
+            monthly_participation_opps_learnserve = {}
 
             learn_regs = LearnServeOpportunityRegistration.objects.filter(
                 user=user,
@@ -161,6 +180,7 @@ def update_all_statistics():
                     continue
 
                 year = opp.start_date.year
+                month = opp.start_date.month
 
                 # LearnServe count statistics only for Course and Internship
                 if opp._learning_type and opp._learning_type.value_en in [
@@ -200,7 +220,17 @@ def update_all_statistics():
 
                     # Since LearnServe doesn't have day-wise attendance model yet,
                     # we assume is_attended=True means they attended all days.
+
                     total_hours = days_diff * hours_per_day
+
+                    # Monthly aggregation
+                    monthly_participation_hours_learnserve[(year, month)] = (
+                        monthly_participation_hours_learnserve.get((year, month), 0)
+                        + total_hours
+                    )
+                    monthly_participation_opps_learnserve.setdefault((year, month), set()).add(
+                        opp.id
+                    )
 
                     logger.debug(
                         f"LearnServe Opp {opp.id}: days={days_diff}, "
@@ -218,6 +248,7 @@ def update_all_statistics():
             existing_years = set(
                 VolunteerStatistics.objects.filter(user=user).values_list("year", flat=True)
             )
+
             all_years = (
                 set(yearly_participation_hours_volunteer.keys())
                 | set(yearly_participation_hours_learnserve.keys())
@@ -226,51 +257,49 @@ def update_all_statistics():
                 | existing_years
             )
 
-            # ============ UPDATE VOLUNTEER STATISTICS (YEARLY) ============
+            # Also collect all month keys
+            all_month_keys = set(monthly_participation_hours_volunteer.keys()) | set(
+                monthly_participation_hours_learnserve.keys()
+            )
 
-            for year in all_years:
-                participation_hours_vol = yearly_participation_hours_volunteer.get(year, 0)
-                participation_hours_learn = yearly_participation_hours_learnserve.get(year, 0)
+            # ============ UPDATE VOLUNTEER STATISTICS (MONTHLY) ============
+            for y, m in all_month_keys:
+                participation_hours_vol_m = monthly_participation_hours_volunteer.get(
+                    (y, m), 0
+                )
+                participation_hours_learn_m = monthly_participation_hours_learnserve.get(
+                    (y, m), 0
+                )
+                total_hours_month = participation_hours_vol_m + participation_hours_learn_m
 
-                # Total volunteer hours = participation only (must be from specific days marked as Attended)
-                # Include both VolunteerOpportunity and LearnServe hours
-                total_volunteer_hours_year = (
-                    participation_hours_vol + participation_hours_learn
+                participation_opps_vol_m = len(
+                    monthly_participation_opps_volunteer.get((y, m), set())
+                )
+                participation_opps_learn_m = len(
+                    monthly_participation_opps_learnserve.get((y, m), set())
+                )
+                total_participation_opps_month = (
+                    participation_opps_vol_m + participation_opps_learn_m
                 )
 
-                # Total opportunities participated (not organized)
-                participation_opps_vol = len(
-                    yearly_participation_opps_volunteer.get(year, set())
+                stats_m, _ = VolunteerStatistics.objects.get_or_create(
+                    user=user, year=y, month=m
                 )
-                participation_opps_learn = len(
-                    yearly_participation_opps_learnserve.get(year, set())
-                )
-                total_participation_opps_year = (
-                    participation_opps_vol + participation_opps_learn
-                )
-
-                # Update VolunteerStatistics
-                stats, _ = VolunteerStatistics.objects.get_or_create(user=user, year=year)
-                fields_to_update = []
-
-                if stats.volunteer_hours != total_volunteer_hours_year:
-                    stats.volunteer_hours = total_volunteer_hours_year
-                    fields_to_update.append("volunteer_hours")
-
-                if stats.opportunities_participated != total_participation_opps_year:
-                    stats.opportunities_participated = total_participation_opps_year
-                    fields_to_update.append("opportunities_participated")
-
-                if (
-                    hasattr(stats, "opportunities_organized")
-                    and stats.opportunities_organized != 0
-                ):
-                    stats.opportunities_organized = 0
-                    fields_to_update.append("opportunities_organized")
-
-                if fields_to_update:
-                    stats.save(update_fields=fields_to_update)
+                fields_to_update_m = []
+                if stats_m.volunteer_hours != total_hours_month:
+                    stats_m.volunteer_hours = total_hours_month
+                    fields_to_update_m.append("volunteer_hours")
+                if stats_m.opportunities_participated != total_participation_opps_month:
+                    stats_m.opportunities_participated = total_participation_opps_month
+                    fields_to_update_m.append("opportunities_participated")
+                if fields_to_update_m:
+                    stats_m.save(update_fields=fields_to_update_m)
                     updated_volunteer_statistics += 1
+
+            # NOTE: Do NOT create separate year-level statistics rows (month=NULL).
+            # All statistics are stored as month-scoped rows. Yearly aggregates
+            # should be computed by summing month rows when needed (views/queries).
+            # Therefore we intentionally skip creating/updating year-scoped rows here.
 
             # ============ UPDATE VOLUNTEER PROFILE ============
 
@@ -431,9 +460,10 @@ def update_all_statistics():
                     opp_duration = days_diff * hours_per_day
                     total_org_hours += opp_duration * attended_volunteers
 
-            # Update OrganizationStatistics
+            # Update OrganizationStatistics as month-scoped records only
+            current_month = today.month
             org_stats, _ = OrganizationStatistics.objects.get_or_create(
-                user=user, year=current_year
+                user=user, year=current_year, month=current_month
             )
             org_fields_to_update = []
 
