@@ -178,6 +178,13 @@ class VolunteerStatistics(BaseModel):
         CustomUser, on_delete=models.CASCADE, related_name="volunteer_statistics"
     )
     year = models.IntegerField()
+    # New nullable month field to support month-level statistics (1-12). Null indicates a year-level row.
+    month = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        choices=[(i, i) for i in range(1, 13)],
+        help_text="Month for month-level statistics (1-12). Null for year-level aggregates.",
+    )
     volunteer_hours = models.FloatField(default=0)
     opportunities_participated = models.IntegerField(default=0)
     opportunities_organized = models.IntegerField(default=0)
@@ -188,13 +195,14 @@ class VolunteerStatistics(BaseModel):
     )
 
     class Meta:
-        unique_together = ("user", "year")
+        # Allow both year-level rows (month=NULL) and month-level rows.
+        unique_together = ("user", "year", "month")
         ordering = ["-year", "-volunteer_hours"]
         verbose_name = "Volunteer Statistics"
         verbose_name_plural = "Volunteer Statistics"
         indexes = [
             models.Index(fields=["-year", "-volunteer_hours"]),
-            models.Index(fields=["user", "year"]),
+            models.Index(fields=["user", "year", "month"]),
         ]
 
     def calculate_badge(self):

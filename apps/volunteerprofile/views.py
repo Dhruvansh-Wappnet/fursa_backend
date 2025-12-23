@@ -5,9 +5,12 @@ from mimetypes import guess_type
 
 from django.core.files.storage import default_storage
 from django.db.models import CharField
+from django.db.models import FloatField
+from django.db.models import Min
 from django.db.models import Q
 from django.db.models import Sum
 from django.db.models import Value
+from django.db.models.functions import Coalesce
 from django.db.models.functions import Concat
 from django.http import HttpResponse
 from django.http import JsonResponse
@@ -19,9 +22,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.base.utils import build_stats_q_for_period
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import ScanPermission
@@ -566,8 +571,11 @@ class VolunteerStatisticsListView(generics.ListAPIView):
             {"year": year, "total_hours": yearly_totals_dict.get(year, 0)} for year in years
         ]
 
-        # Grand total hours
-        grand_total = sum(y["total_hours"] for y in year_list)
+        # Grand total hours across all recorded statistics (ignore per-year breakdown)
+        grand_agg = VolunteerStatistics.objects.aggregate(
+            total_hours=Coalesce(Sum("volunteer_hours"), Value(0), output_field=FloatField())
+        )
+        grand_total = int(grand_agg.get("total_hours") or 0)
 
         # Volunteer Opportunities Completed: all opportunities where at least one volunteer
         # attended AND their attendance was explicitly marked as "attend" (is_attended=True)
@@ -638,39 +646,58 @@ class TopVolunteersView(generics.ListAPIView):
         return None
 
     def get(self, request, *args, **kwargs):
-        current_year = datetime.now().year
+        # Read admin-configured period (unit + duration)
+        cfg = Config.objects.first()
+        unit = cfg.unit if cfg else "month"
+        duration = cfg.duration if cfg else 1
 
-        # 1. Top Individuals (volunteers)
-        volunteer_qs = VolunteerStatistics.objects.filter(
-            year=current_year, user__user_type="volunteer"
-        ).select_related("user")
-        # Top 10 by volunteering hours
-        top_volunteers_by_hours = sorted(
-            volunteer_qs, key=lambda v: (-(v.volunteer_hours or 0), v.created_at)
-        )[:10]
-        # Top 10 by organizing hours
-        top_volunteers_by_organizing = sorted(
-            volunteer_qs, key=lambda v: (-(v.opportunities_organized or 0), v.created_at)
-        )[:10]
-        individuals_data = [
-            {
-                "user_id": v.user.id,
-                "name": v.user.get_full_name() or v.user.email,
-                "nickname": v.user.volunteer_profile.nickname,
-                "volunteer_hours": int(v.volunteer_hours or 0.0),
-                "organizing_hours": int(v.opportunities_organized or 0),
-                "total_hours": int(
-                    (v.volunteer_hours or 0.0) + (v.opportunities_organized or 0)
+        # Build Q filter for volunteer statistics according to unit/duration
+        period_q = build_stats_q_for_period(unit, duration)
+
+        # Aggregate per user across matching statistic rows
+        volunteer_agg = (
+            VolunteerStatistics.objects.filter(
+                period_q, user__user_type="volunteer", is_deleted=False
+            )
+            .values("user")
+            .annotate(
+                total_hours=Coalesce(
+                    Sum("volunteer_hours"), Value(0), output_field=FloatField()
                 ),
-                "user": v.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(v.user),
-                "created_at": v.created_at,
-            }
-            for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
-        ]
-        individuals_data = sorted(
-            individuals_data, key=lambda x: (-x["total_hours"], x["created_at"])
-        )[:10]
+                total_organizing=Coalesce(
+                    Sum("opportunities_organized"), Value(0), output_field=FloatField()
+                ),
+                earliest_created=Min("created_at"),
+            )
+            .order_by("-total_hours", "earliest_created")[:10]
+        )
+
+        user_ids = [a["user"] for a in volunteer_agg]
+        profiles_map = {
+            vp.user.id: vp
+            for vp in VolunteerProfile.objects.filter(user_id__in=user_ids).select_related(
+                "user"
+            )
+        }
+
+        individuals_data = []
+        for a in volunteer_agg:
+            uid = a["user"]
+            vp = profiles_map.get(uid)
+            user_obj = vp.user if vp else None
+            individuals_data.append(
+                {
+                    "user_id": uid,
+                    "name": user_obj.get_full_name() if user_obj else None,
+                    "nickname": vp.nickname if vp else None,
+                    "volunteer_hours": int(a["total_hours"] or 0),
+                    "organizing_hours": int(a["total_organizing"] or 0),
+                    "total_hours": int((a["total_hours"] or 0) + (a["total_organizing"] or 0)),
+                    "user": user_obj,
+                    "badge_info": self.get_badge_info(user_obj) if user_obj else None,
+                    "created_at": a.get("earliest_created"),
+                }
+            )
 
         # 2. Volunteer Teams (org_type = Volunteer Team)
         team_type = MasterChoice.objects.filter(
@@ -682,7 +709,7 @@ class TopVolunteersView(generics.ListAPIView):
                 _organizer_type=team_type, organization_status="approved"
             ).select_related("user")
         team_stats = OrganizationStatistics.objects.filter(
-            year=current_year, user__in=[t.user for t in team_profiles]
+            period_q, user__in=[t.user for t in team_profiles], is_deleted=False
         )
         team_data = [
             {
@@ -719,7 +746,7 @@ class TopVolunteersView(generics.ListAPIView):
 
             print(f"Found {org_profiles.count()} organization profiles.")
         org_stats = OrganizationStatistics.objects.filter(
-            year=current_year, user__in=[o.user for o in org_profiles]
+            period_q, user__in=[o.user for o in org_profiles], is_deleted=False
         )
         org_data = [
             {
@@ -768,6 +795,8 @@ class TopVolunteersView(generics.ListAPIView):
                 ).data
                 if paginated_orgs is not None
                 else [],
+                "unit": unit,
+                "duration": duration,
             }
             return self.get_paginated_response(response_data)
         else:
@@ -779,6 +808,8 @@ class TopVolunteersView(generics.ListAPIView):
                 "top_companies_and_government": TopCompanyGovernmentSerializer(
                     org_data, many=True
                 ).data,
+                "unit": unit,
+                "duration": duration,
             }
             return CustomResponse(
                 data=response_data,
