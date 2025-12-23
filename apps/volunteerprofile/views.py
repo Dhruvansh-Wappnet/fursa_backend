@@ -569,18 +569,36 @@ class VolunteerStatisticsListView(generics.ListAPIView):
         # Grand total hours
         grand_total = sum(y["total_hours"] for y in year_list)
 
-        # sum of all volunteer opportunities with status completed
-        volunteer_opportunities_completed = VolunteerOpportunity.objects.filter(
-            opportunity_status="completed", is_deleted=False
-        ).count()
+        # Volunteer Opportunities Completed: all opportunities where at least one volunteer
+        # attended AND their attendance was explicitly marked as "attend" (is_attended=True)
+        volunteer_opportunities_completed = (
+            VolunteerOpportunity.objects.filter(
+                opportunity_status="completed",
+                registrations__attendances__is_attended=True,
+                registrations__attendances__is_deleted=False,
+                registrations__is_deleted=False,
+                is_deleted=False,
+            )
+            .distinct()
+            .count()
+        )
 
-        # sum of all learn and serve opportunities with status completed (Course and Internship only)
-        learn_serve_opportunities_completed = LearnServeOpportunity.objects.filter(
-            opportunity_status="completed",
-            is_deleted=False,
-            _learning_type__value_en__in=["Course", "Internship"],
-        ).count()
+        # Learn & Share Opportunities Completed: all "Learn & Share" opportunities
+        # (Course and Internship only) where at least one participant attended AND
+        # their attendance was explicitly marked as "attend" (is_attended=True)
+        learn_serve_opportunities_completed = (
+            LearnServeOpportunity.objects.filter(
+                opportunity_status="completed",
+                learn_serve_registrations__is_attended=True,
+                learn_serve_registrations__is_deleted=False,
+                is_deleted=False,
+                _learning_type__value_en__in=["Course", "Internship"],
+            )
+            .distinct()
+            .count()
+        )
 
+        # Relief Trips: all Relief Trips where is_relief=True
         relief_trips = VolunteerOpportunity.objects.filter(
             is_relief=True, is_deleted=False
         ).count()

@@ -10,7 +10,12 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import models
+from django.db.models import Case
+from django.db.models import F
+from django.db.models import IntegerField
 from django.db.models import Q
+from django.db.models import Value
+from django.db.models import When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -344,22 +349,32 @@ class EventViewSet(viewsets.ModelViewSet):
                 Q(title_en__icontains=search) | Q(title_ar__icontains=search)
             )
 
-        # Previous ordering logic (kept as comment for reference):
-        # The original implementation annotated events as 'future' or 'past'
-        # and ordered them by that flag then by start_date:
-        #
-        # today = now().date()
-        # queryset = queryset.annotate(
-        #     is_future=Case(
-        #         When(start_date__gte=today, then=Value(0)),  # Future or today
-        #         default=Value(1),  # Past
-        #         output_field=IntegerField(),
-        #     )
-        # ).order_by("is_future", "start_date")
-        #
-        # Simplified ordering per client request: display last added events first.
-        # Use `created_at` from BaseModel to sort by creation time (newest first).
-        queryset = queryset.order_by("-created_at")
+        # Multi-tier ordering logic:
+        # Priority 1: Upcoming (event_status='upcoming')
+        # Priority 2: In-Progress (event_status='inprogress')
+        # Priority 3: Ended (event_status='completed'), sorted DESC by end_date within this group
+
+        queryset = queryset.annotate(
+            status_priority=Case(
+                # Upcoming events get priority 0
+                When(event_status=OpportunityStatusChoices.UPCOMING, then=Value(0)),
+                # In-Progress events get priority 1
+                When(event_status=OpportunityStatusChoices.INPROGRESS, then=Value(1)),
+                # Ended/Completed events get priority 2
+                When(event_status=OpportunityStatusChoices.COMPLETED, then=Value(2)),
+                # Default priority 3 for any other status
+                default=Value(3),
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            "status_priority",  # First by status priority
+            Case(
+                # For ended events (priority 2), sort by end_date DESC
+                When(status_priority=2, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         return queryset
 
@@ -667,6 +682,7 @@ class EventViewSet(viewsets.ModelViewSet):
             )
 
             # Create notification for the registered user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
@@ -702,6 +718,7 @@ class EventViewSet(viewsets.ModelViewSet):
                 else event.created_by.id
             )
 
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_EVENT
             create_notification_for_users(
                 title_en=f"New registration for your '{event.title_en}' event",
                 title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
@@ -976,6 +993,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # 2. Notification for registered user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{event.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{event.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
@@ -997,6 +1015,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # 4. Notification to creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_EVENT
             create_notification_for_users(
                 title_en=f"New registration for your '{event.title_en}' event",
                 title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
@@ -2092,6 +2111,7 @@ class UnregisterEventView(APIView):
             )
 
             # Create notification for event creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{event.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{event.title_ar}'",
@@ -2101,6 +2121,7 @@ class UnregisterEventView(APIView):
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{event.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{event.title_ar}'",

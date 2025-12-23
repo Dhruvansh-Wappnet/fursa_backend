@@ -17,8 +17,12 @@ from django.db import models
 from django.db import transaction
 from django.db.models import Case
 from django.db.models import CharField
+from django.db.models import Count
+from django.db.models import F
 from django.db.models import IntegerField
+from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
@@ -28,7 +32,6 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
 from django.utils import timezone
-from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
@@ -257,17 +260,33 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
+        # Multi-tier ordering logic:
+        # Priority 1: Urgent (is_urgent=True)
+        # Priority 2: Upcoming (status='upcoming')
+        # Priority 3: In-Progress (status='inprogress')
+        # Priority 4: Ended (status='completed'), sorted DESC by end_date within this group
+
         queryset = queryset.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
+            status_priority=Case(
+                # Upcoming opportunities get priority 1
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(1)),
+                # In-Progress opportunities get priority 2
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(2)),
+                # Ended/Completed opportunities get priority 3
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(3)),
+                # Default priority 4 for any other status
+                default=Value(4),
                 output_field=IntegerField(),
             )
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 3), sort by end_date DESC
+                When(status_priority=3, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities also check thaat user is not the creator of the opportunity
         # if self.request.user.is_authenticated and hasattr(self.request.user, "volunteer_profile"):
@@ -852,17 +871,69 @@ class ListOpportunities(APIView):
         #     # Not authenticated — can only see non-Kuwaiti
         #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
-        opportunities = opportunities.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
-                output_field=IntegerField(),
+        # Multi-tier ordering logic with registration capacity consideration:
+        # Priority 0: Urgent + Upcoming + Not Full (has available slots)
+        # Priority 1: Urgent + Upcoming (regardless of slots)
+        # Priority 2: Upcoming (not urgent)
+        # Priority 3: In-Progress
+        # Priority 4: Ended/Completed (sorted DESC by end_date within this group)
+
+        # Subquery to count current registrations for each opportunity
+        registration_count = (
+            VolunteerOpportunityRegistration.objects.filter(
+                opportunity=OuterRef("pk"), is_deleted=False
             )
+            .values("opportunity")
+            .annotate(count=Count("id"))
+            .values("count")
+        )
+
+        opportunities = opportunities.annotate(
+            current_registrations=Subquery(registration_count),
+            # Determine if opportunity is full
+            is_full=Case(
+                When(
+                    Q(participants_needed__gt=0)
+                    & Q(current_registrations__gte=F("participants_needed")),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Complex priority calculation
+            status_priority=Case(
+                # Priority 0: Urgent + Upcoming + Not Full
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False),
+                    then=Value(0),
+                ),
+                # Priority 1: Urgent + Upcoming (full or no limit)
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING),
+                    then=Value(1),
+                ),
+                # Priority 2: Upcoming (not urgent)
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(2)),
+                # Priority 3: In-Progress
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(3)),
+                # Priority 4: Ended/Completed
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(4)),
+                # Default priority 5 for any other status
+                default=Value(5),
+                output_field=IntegerField(),
+            ),
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 4), sort by end_date DESC
+                When(status_priority=4, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         paginator = self.pagination_class()
         try:
@@ -1241,6 +1312,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
                 )
 
                 # Create notification
+                # NOTIFICATION_KEY: ROLE_UPDATED_FOR
                 create_notification_for_users(
                     title_en=f"Role updated for '{opportunity.title_en}'",
                     title_ar=f"تم تحديث الدور في '{opportunity.title_ar}'",
@@ -1536,15 +1608,17 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # Create notification for the user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Volunteer opportunity is confirmed. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
             # Create notification for the opportunity creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_OPPORTUNITY
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
@@ -1911,10 +1985,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notifications for all successfully registered users
             if user_ids_for_notification:
+                # NOTIFICATION_KEY: YOUVE_BEEN_REGISTERED_FOR_BY_THE_ORGANIZER_ON
                 create_notification_for_users(
                     title_en=f"You've been registered for '{opportunity.title_en}' by the organizer on {timezone.now().strftime('%B %d, %Y')}",
                     title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم في {timezone.now().strftime('%d/%m/%Y')}",
-                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
+                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
                     message_ar=f"قام المنظم بتسجيلك في '{opportunity.title_ar}'. تم جدولة الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. يرجى التحقق من بريدك الإلكتروني لمزيد من التفاصيل.",
                     user_ids=user_ids_for_notification,
                 )
@@ -2145,6 +2220,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             # Create notifications for all successfully unregistered users
             if unregistered_users:
                 user_ids_for_notification = [user.id for user in unregistered_users]
+                # NOTIFICATION_KEY: YOUVE_BEEN_UNREGISTERED_FROM_BY_THE_ORGANIZER
                 create_notification_for_users(
                     title_en=f"You've been unregistered from '{opportunity.title_en}' by the organizer",
                     title_ar=f"تم إلغاء تسجيلك من '{opportunity.title_ar}' من قبل المنظم",
@@ -2840,7 +2916,8 @@ class ListAllOpportunities(APIView):
         # Combine and sort data
         combined_data = serialized_volunteer + serialized_learn_serve + serialized_events
 
-        order = {"in_progress": 1, "upcoming": 2, "completed": 3}
+        # Priority order: Upcoming (1), In-Progress (2), Completed (3)
+        order = {"upcoming": 1, "in_progress": 2, "completed": 3}
 
         def _normalize_status(s):
             if not s:
@@ -2851,9 +2928,33 @@ class ListAllOpportunities(APIView):
                 s = "in_progress"
             return s
 
-        combined_data.sort(
-            key=lambda x: order.get(_normalize_status(x.get("opportunity_status")), 99)
-        )
+        def _get_sort_key(item):
+            """
+            Sort key function:
+            - Primary: Status priority (upcoming=1, in_progress=2, completed=3)
+            - Secondary: For completed items, sort by end_date DESC (newest first)
+            """
+            status = _normalize_status(item.get("opportunity_status"))
+            priority = order.get(status, 99)
+
+            # For completed items, add end_date as secondary sort (negated for DESC)
+            if status == "completed":
+                end_date = item.get("end_date")
+                if end_date:
+                    # Convert to sortable format and negate for descending order
+                    # Using negative timestamp so newer dates come first
+                    try:
+                        from datetime import datetime
+
+                        date_obj = datetime.fromisoformat(str(end_date).replace("Z", "+00:00"))
+                        return (priority, -date_obj.timestamp())
+                    except (ValueError, AttributeError):
+                        return (priority, 0)
+                return (priority, 0)
+
+            return (priority, 0)
+
+        combined_data.sort(key=_get_sort_key)
 
         # Apply pagination if requested
         page_param = request.query_params.get("page")
@@ -3015,7 +3116,8 @@ class ListUserOpportunities(APIView):
         # Combine and sort data
         combined_data = serialized_volunteer + serialized_learn_serve
 
-        order = {"in_progress": 1, "upcoming": 2, "completed": 3}
+        # Priority order: Upcoming (1), In-Progress (2), Completed (3)
+        order = {"upcoming": 1, "in_progress": 2, "completed": 3}
 
         def _normalize_status(s):
             if not s:
@@ -3026,9 +3128,33 @@ class ListUserOpportunities(APIView):
                 s = "in_progress"
             return s
 
-        combined_data.sort(
-            key=lambda x: order.get(_normalize_status(x.get("opportunity_status")), 99)
-        )
+        def _get_sort_key(item):
+            """
+            Sort key function:
+            - Primary: Status priority (upcoming=1, in_progress=2, completed=3)
+            - Secondary: For completed items, sort by end_date DESC (newest first)
+            """
+            status = _normalize_status(item.get("opportunity_status"))
+            priority = order.get(status, 99)
+
+            # For completed items, add end_date as secondary sort (negated for DESC)
+            if status == "completed":
+                end_date = item.get("end_date")
+                if end_date:
+                    # Convert to sortable format and negate for descending order
+                    # Using negative timestamp so newer dates come first
+                    try:
+                        from datetime import datetime
+
+                        date_obj = datetime.fromisoformat(str(end_date).replace("Z", "+00:00"))
+                        return (priority, -date_obj.timestamp())
+                    except (ValueError, AttributeError):
+                        return (priority, 0)
+                return (priority, 0)
+
+            return (priority, 0)
+
+        combined_data.sort(key=_get_sort_key)
 
         # Apply pagination if requested
         page_param = request.query_params.get("page")
@@ -3341,10 +3467,11 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Create notification for the user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
@@ -3362,10 +3489,11 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Create notification for the opportunity creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_OPPORTUNITY
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد لفرصة '{opportunity.title_ar}'",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your Learn & Share opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
                 message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
                 user_ids=[opportunity.created_by.id],
             )
@@ -4505,6 +4633,7 @@ class UnregisterVolunteerOpportunityView(APIView):
             )
 
             # Create notification for opportunity creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
@@ -4514,6 +4643,7 @@ class UnregisterVolunteerOpportunityView(APIView):
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
@@ -4585,6 +4715,7 @@ class UnregisterLearnServeOpportunityView(APIView):
             )
 
             # Create notification for opportunity creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
@@ -4594,6 +4725,7 @@ class UnregisterLearnServeOpportunityView(APIView):
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
@@ -4671,7 +4803,7 @@ class RequestOpportunityDeletionView(APIView):
                 )
 
             # Check if the due date is set and is more than one week away
-            now = timezone.now()
+            now = timezone.now()  # noqa
             # if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
             #     return CustomResponse(
             #         message_en="Opportunities can only be deleted up to one week before the due date.",
@@ -4784,7 +4916,7 @@ class AdminOpportunityDeletionActionView(APIView):
                     deletion_status=DeletionStatusChoices.PENDING,
                 )
 
-            now = timezone.now()
+            now = timezone.now()  # noqa
             user = opportunity.created_by
 
             if action == "approve":
@@ -5061,6 +5193,7 @@ class ScanPermissionBulkUpdateView(APIView):
             )
 
             # --- Notification ---
+            # NOTIFICATION_KEY: SCAN_PERMISSION_FOR
             create_notification_for_users(
                 title_en=f"Scan permission {'granted' if is_allowed else 'revoked'} for {context['entity_type']}",
                 title_ar=f"تم {context['status_ar']} إذن المسح لـ {context['entity_type']}",

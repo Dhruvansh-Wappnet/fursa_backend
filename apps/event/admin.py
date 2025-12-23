@@ -141,6 +141,7 @@ class EventAdmin(admin.ModelAdmin):
         )
 
         # Create notification
+        # NOTIFICATION_KEY: EVENT_APPROVED
         create_notification_for_users(
             title_en="Event Approved",
             title_ar="تمت الموافقة على الحدث",
@@ -178,6 +179,7 @@ class EventAdmin(admin.ModelAdmin):
                 )
 
                 # Create notification
+                # NOTIFICATION_KEY: EVENT_REJECTED
                 create_notification_for_users(
                     title_en="Event Rejected",
                     title_ar="تم رفض الحدث",

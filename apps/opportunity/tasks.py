@@ -160,6 +160,7 @@ def send_three_day_reminder():
     )
     for opp in volunteer_opps:
         for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: UPCOMING_VOLUNTEER_OPPORTUNITY
             Notification.objects.create(
                 title_en=f"Upcoming Volunteer Opportunity: {opp.title_en}",
                 title_ar=f"فرصة تطوعية قادمة: {opp.title_ar}",
@@ -190,6 +191,7 @@ def send_three_day_reminder():
             logger.info(
                 f"Sending 3-day reminder for Learn & Serve opportunity {opp.id} to user {reg.user.id}"
             )
+            # NOTIFICATION_KEY: UPCOMING_LEARN_SHARE
             Notification.objects.create(
                 title_en=f"Upcoming Learn & Share: {opp.title_en}",
                 title_ar=f"فرصة تعلم وخدمة قادمة: {opp.title_ar}",
@@ -213,6 +215,7 @@ def send_three_day_reminder():
     )
     for event in events:
         for reg in EventRegistration.objects.filter(event=event):
+            # NOTIFICATION_KEY: UPCOMING_EVENT
             Notification.objects.create(
                 title_en=f"Upcoming Event: {event.title_en}",
                 title_ar=f"حدث قادم: {event.title_ar}",
@@ -240,6 +243,7 @@ def send_day_of_notification():
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
     ):
         for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: TODAY_VOLUNTEER_OPPORTUNITY
             notification = Notification.objects.create(
                 title_en=f"Today: Volunteer Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تطوعية - {opp.title_ar}",
@@ -259,6 +263,7 @@ def send_day_of_notification():
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
     ):
         for reg in LearnServeOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: TODAY_LEARN_SHARE_OPPORTUNITY
             notification = Notification.objects.create(
                 title_en=f"Today: Learn & Share Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
@@ -278,6 +283,7 @@ def send_day_of_notification():
         start_date=today, approval_status=OrganizationStatusChoices.APPROVED
     ):
         for reg in EventRegistration.objects.filter(event=event):
+            # NOTIFICATION_KEY: TODAY_EVENT
             notification = Notification.objects.create(
                 title_en=f"Today: Event - {event.title_en}",
                 title_ar=f"اليوم: حدث - {event.title_ar}",
@@ -308,6 +314,7 @@ def send_completion_notification():
         registrations = VolunteerOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_VOLUNTEER_OPPORTUNITY_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Volunteer Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت الفرصة التطوعية - {opp.title_ar}",
@@ -331,6 +338,7 @@ def send_completion_notification():
         registrations = LearnServeOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_LEARN_SHARE_OPPORTUNITY_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
@@ -354,6 +362,7 @@ def send_completion_notification():
         registrations = EventRegistration.objects.filter(event=event)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_EVENT_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Event Completed - {event.title_en}",
                 title_ar=f"شكرًا: اكتمل الحدث - {event.title_ar}",
