@@ -80,10 +80,10 @@ def update_opportunity_status():
                             user=org_user,
                             year=event_date.year,
                             month=event_date.month,
-                            defaults={"sponsored": 1},
+                            defaults={"sponsored": 0},
                         )
                         if not created:
-                            stats.sponsored = F("sponsored") + 1
+                            stats.sponsored = F("sponsored") + 0
                             stats.save()
 
             opp.save()
@@ -117,10 +117,10 @@ def update_opportunity_status():
                             user=org_user,
                             year=event_date.year,
                             month=event_date.month,
-                            defaults={"sponsored": 1},
+                            defaults={"sponsored": 0},
                         )
                         if not created:
-                            stats.sponsored = F("sponsored") + 1
+                            stats.sponsored = F("sponsored") + 0
                             stats.save()
 
     # Update Events
