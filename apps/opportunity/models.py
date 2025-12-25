@@ -200,7 +200,7 @@ class LearnServeOpportunity(Opportunity):
         verbose_name_plural = "LearnShare Opportunities"
 
     def __str__(self):
-        return f"{self.title_en or self.title_ar} (Learn & Serve)"
+        return f"{self.title_en or self.title_ar} (Learn & Share)"
 
 
 class OpportunityImage(BaseModel):

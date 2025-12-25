@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin import SimpleListFilter
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserCreationForm
 from django.http import JsonResponse
@@ -33,6 +35,38 @@ class CustomUserCreationForm(UserCreationForm):
         return user
 
 
+class CustomUserAdminForm(forms.ModelForm):
+    class Meta:
+        model = CustomUser
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "user_type" in self.fields:
+            choices = list(self.fields["user_type"].choices)
+            self.fields["user_type"].choices = [
+                (val, "Entity" if str(label).lower() == "organization" else label)
+                for val, label in choices
+            ]
+
+
+class CustomUserTypeFilter(SimpleListFilter):
+    title = "User Type"
+    parameter_name = "user_type"
+
+    def lookups(self, request, model_admin):
+        return [
+            (val, "Entity" if str(label).lower() == "organization" else label)
+            for val, label in CustomUser._meta.get_field("user_type").choices
+        ]
+
+    def queryset(self, request, queryset):
+        v = self.value()
+        if v:
+            return queryset.filter(user_type=v)
+        return queryset
+
+
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
     """
@@ -40,11 +74,12 @@ class CustomUserAdmin(UserAdmin):
     """
 
     model = CustomUser
+    form = CustomUserAdminForm
     list_display = (
         "email",
         "username",
         "phone_number",
-        "user_type",
+        "user_type_label",
         "is_banned",  # Added field
         "ban_unban_button",  # Added custom button
         "is_active",
@@ -52,7 +87,7 @@ class CustomUserAdmin(UserAdmin):
         "is_superuser",
     )
     list_filter = (
-        "user_type",
+        CustomUserTypeFilter,
         "is_banned",
         "is_active",
         "is_staff",
@@ -137,7 +172,9 @@ class CustomUserAdmin(UserAdmin):
         Make `email` read-only after creation to prevent accidental changes.
         """
         if obj:  # Editing an existing object
-            return ("email",)
+            # Prevent admin from changing user_type after creation (affects flow)
+            # and show a custom readonly display (`user_type_display`) so label can be 'Entity'
+            return ("email", "user_type_display")
         return ()
 
     def ban_unban_button(self, obj):
@@ -157,6 +194,69 @@ class CustomUserAdmin(UserAdmin):
 
     ban_unban_button.short_description = "Actions"
     ban_unban_button.allow_tags = True
+
+    def user_type_label(self, obj):
+        try:
+            label = obj.get_user_type_display()
+        except Exception:
+            label = obj.user_type
+        return "Entity" if str(label).lower() == "organization" else label
+
+    user_type_label.short_description = "User Type"
+
+    def get_form(self, request, obj=None, **kwargs):
+        """Ensure change/add forms show 'Entity' in the `user_type` choices."""
+        form = super().get_form(request, obj, **kwargs)
+        try:
+            if "user_type" in form.base_fields:
+                choices = list(form.base_fields["user_type"].choices)
+                form.base_fields["user_type"].choices = [
+                    (val, "Entity" if str(label).lower() == "organization" else label)
+                    for val, label in choices
+                ]
+        except Exception:
+            pass
+        return form
+
+    def user_type(self, obj):
+        """Readonly display for `user_type` field in change view showing 'Entity'."""
+        try:
+            label = obj.get_user_type_display()
+        except Exception:
+            label = obj.user_type
+        return "Entity" if str(label).lower() == "organization" else label
+
+    user_type.short_description = "User Type"
+
+    def user_type_display(self, obj):
+        """Readonly method used in change view to display 'Entity' instead of 'Organization'."""
+        try:
+            label = obj.get_user_type_display()
+        except Exception:
+            label = obj.user_type
+        return "Entity" if str(label).lower() == "organization" else label
+
+    user_type_display.short_description = "User Type"
+
+    def get_fieldsets(self, request, obj=None):
+        """Replace `user_type` with `user_type_display` in fieldsets for change view.
+
+        This ensures the readonly display method is used when editing an existing user.
+        """
+        fieldsets = list(self.fieldsets)
+        if obj:
+            new_fieldsets = []
+            for title, opts in fieldsets:
+                fields = list(opts.get("fields", ()))
+                if "user_type" in fields:
+                    fields = ["user_type_display" if f == "user_type" else f for f in fields]
+                    new_opts = dict(opts)
+                    new_opts["fields"] = tuple(fields)
+                    new_fieldsets.append((title, new_opts))
+                else:
+                    new_fieldsets.append((title, opts))
+            return tuple(new_fieldsets)
+        return tuple(fieldsets)
 
     def ban_user(self, request, queryset):
         """
@@ -285,15 +385,51 @@ class CustomUserAdmin(UserAdmin):
 #     search_fields = ("name_en", "name_ar")
 
 
+class UserTypeApprovalAdminForm(forms.ModelForm):
+    class Meta:
+        model = UserTypeApproval
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = list(self.fields["user_type"].choices)
+        self.fields["user_type"].choices = [
+            (val, "Entity" if str(label).lower() == "organization" else label)
+            for val, label in choices
+        ]
+
+
+class UserTypeFilter(SimpleListFilter):
+    title = "User Type"
+    parameter_name = "user_type"
+
+    def lookups(self, request, model_admin):
+        return [
+            (val, "Entity" if str(label).lower() == "organization" else label)
+            for val, label in UserTypeApproval.USER_TYPE_CHOICES
+        ]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value:
+            return queryset.filter(user_type=value)
+        return queryset
+
+
 @admin.register(UserTypeApproval)
 class UserTypeApprovalAdmin(admin.ModelAdmin):
-    """
-    Admin configuration for UserTypeApproval model.
-    """
+    form = UserTypeApprovalAdminForm
 
-    list_display = ("user_type", "requires_approval")
-    list_filter = ("requires_approval",)
+    list_display = ("user_type_label", "requires_approval")
+    list_filter = ("requires_approval", UserTypeFilter)
     search_fields = ("user_type",)
+
+    def user_type_label(self, obj):
+        choices_map = dict(UserTypeApproval.USER_TYPE_CHOICES)
+        label = choices_map.get(obj.user_type, obj.user_type)
+        return "Entity" if str(label).lower() == "organization" else label
+
+    user_type_label.short_description = "User Type"
 
     def has_delete_permission(self, request, obj=None):
         # Disallow deletion from admin
