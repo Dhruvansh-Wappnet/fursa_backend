@@ -539,6 +539,10 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
 
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
+
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
@@ -1058,6 +1062,10 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")

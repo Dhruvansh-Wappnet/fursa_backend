@@ -153,5 +153,9 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
 
         return JsonResponse({"error": "Invalid request"}, status=400)
 
+    def has_delete_permission(self, request, obj=None):
+        # Disallow deletion from admin
+        return False
+
     class Media:
         js = ("admin/js/approve_reject.js",)

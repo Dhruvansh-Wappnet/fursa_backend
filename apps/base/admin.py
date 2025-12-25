@@ -90,6 +90,8 @@ except admin.sites.NotRegistered:
 
 @admin.register(Config)
 class ConfigAdmin(admin.ModelAdmin):
+    exclude = ("deleted_at", "is_deleted")
+
     def has_add_permission(self, request):
         # Prevent adding more than one Config instance
         return not Config.objects.exists()
@@ -119,6 +121,10 @@ class BadgeAdmin(admin.ModelAdmin):
         return obj.description[:50] + ("..." if len(obj.description) > 50 else "")
 
     description_short.short_description = "Description"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
 
 admin.site.register(Badge, BadgeAdmin)
@@ -150,4 +156,4 @@ class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
-        return True
+        return False
