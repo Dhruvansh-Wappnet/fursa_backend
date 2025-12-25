@@ -515,7 +515,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                         user=user,
                         context=context,
                     )
-
+                    # IMPORTANT_OPPORTUNITY_UPDATE
                     # Create notification
                     notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
                     notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
@@ -1087,7 +1087,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                         user=user,
                         context=context,
                     )
-
+                    # IMPORTANT_OPPORTUNITY_UPDATE
                     # Create notification
                     notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
                     notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"

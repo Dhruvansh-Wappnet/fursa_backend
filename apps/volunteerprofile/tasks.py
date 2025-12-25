@@ -21,6 +21,7 @@ from apps.base.models import MasterChoice
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import OpportunitySponsorImage
+from apps.opportunity.models import OpportunityStatusChoices
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityAttendance
 from apps.organizationprofile.models import OrganizationProfile
@@ -249,7 +250,7 @@ def update_all_statistics():
                 VolunteerStatistics.objects.filter(user=user).values_list("year", flat=True)
             )
 
-            all_years = (
+            all_years = (  # noqa
                 set(yearly_participation_hours_volunteer.keys())
                 | set(yearly_participation_hours_learnserve.keys())
                 | set(yearly_participation_opps_volunteer.keys())
@@ -478,6 +479,31 @@ def update_all_statistics():
             if org_stats.organization_hours != total_org_hours:
                 org_stats.organization_hours = total_org_hours
                 org_fields_to_update.append("organization_hours")
+
+            # Calculate sponsor count (only for completed opportunities)
+            sponsored_count = (
+                OpportunitySponsorImage.objects.filter(
+                    organization__user=user,
+                    is_deleted=False,
+                )
+                .filter(
+                    Q(
+                        volunteer_opportunity__isnull=False,
+                        volunteer_opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
+                        volunteer_opportunity__is_deleted=False,
+                    )
+                    | Q(
+                        learn_serve_opportunity__isnull=False,
+                        learn_serve_opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
+                        learn_serve_opportunity__is_deleted=False,
+                    )
+                )
+                .count()
+            )
+
+            if org_stats.sponsored != sponsored_count:
+                org_stats.sponsored = sponsored_count
+                org_fields_to_update.append("sponsored")
 
             if org_fields_to_update:
                 org_stats.save(update_fields=org_fields_to_update)
