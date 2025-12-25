@@ -1,0 +1,218 @@
+/* Email Template Grouped List Styling */
+
+.email-template-grouped-list {
+    padding: 20px 0;
+}
+
+.template-category-section {
+    margin-bottom: 30px;
+    background: #ffffff;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.category-header {
+    background: #29246D;
+    color: #ffffff !important;
+    padding: 15px 20px;
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.category-header i {
+    font-size: 1.2rem;
+    min-width: 24px;
+    text-align: center;
+    color: #ffffff !important;
+}
+
+.category-header span {
+    flex: 1;
+    color: #ffffff !important;
+}
+
+.category-templates {
+    padding: 0;
+}
+
+.category-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #ffffff;
+}
+
+.category-table thead {
+    background: #29246D;
+    border-bottom: 1px solid #29246D;
+}
+
+.category-table thead th {
+    padding: 12px 15px;
+    text-align: left;
+    font-weight: 600;
+    color: #ffffff !important;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.category-table tbody tr {
+    border-bottom: 1px solid #f0f0f0;
+    transition: background-color 0.2s ease;
+}
+
+.category-table tbody tr:hover {
+    background-color: #f8f9fa;
+}
+
+.category-table tbody tr:last-child {
+    border-bottom: none;
+}
+
+.category-table tbody td {
+    padding: 12px 15px;
+    color: #495057;
+    font-size: 0.9rem;
+}
+
+.category-table tbody td a {
+    color: #ffffff;
+    text-decoration: none;
+    font-weight: 400;
+    transition: color 0.2s ease;
+}
+
+.category-table tbody td a:hover {
+    color: #29246D;
+    text-decoration: underline;
+}
+
+.template-actions {
+    text-align: right;
+}
+
+.btn-edit {
+    display: inline-block;
+    padding: 6px 16px;
+    background: #29246D;
+    color: #ffffff !important;
+    border-radius: 4px;
+    text-decoration: none !important;
+    font-weight: 500;
+    font-size: 0.85rem;
+    transition: all 0.2s ease;
+}
+
+.btn-edit:hover {
+    background: #332d86;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+    .category-header {
+        font-size: 1rem;
+        padding: 12px 15px;
+    }
+
+    .category-table {
+        font-size: 0.8rem;
+    }
+
+    .category-table thead th,
+    .category-table tbody td {
+        padding: 10px 12px;
+    }
+}
+
+/* Simple fade-in animation */
+.template-category-section {
+    animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+/* ========================================
+   Default Admin Table Styling (for filtered/search results)
+   ======================================== */
+
+/* Style the default Django admin results table */
+#result_list {
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+#result_list thead th {
+    background: #29246D !important;
+    color: #ffffff !important;
+    padding: 12px 15px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    border-bottom: 1px solid #29246D !important;
+}
+
+#result_list thead th a {
+    color: #ffffff !important;
+}
+
+#result_list thead th a:hover {
+    color: #e0e0e0 !important;
+}
+
+#result_list tbody tr {
+    border-bottom: 1px solid #f0f0f0;
+    transition: background-color 0.2s ease;
+}
+
+#result_list tbody tr:hover {
+    background-color: #f8f9fa;
+}
+
+#result_list tbody td {
+    padding: 12px 15px;
+    color: #495057;
+    font-size: 0.9rem;
+}
+
+#result_list tbody td a {
+    color: #7367f0;
+    text-decoration: none;
+    font-weight: 400;
+    transition: color 0.2s ease;
+}
+
+#result_list tbody td a:hover {
+    color: #29246D;
+    text-decoration: underline;
+}
+
+/* Style action buttons in default view */
+.submit-row input[type="submit"],
+.submit-row a.button {
+    background: #29246D !important;
+    color: #ffffff !important;
+    border-radius: 4px;
+    padding: 8px 16px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.submit-row input[type="submit"]:hover,
+.submit-row a.button:hover {
+    background: #332d86 !important;
+}
