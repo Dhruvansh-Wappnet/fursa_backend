@@ -66,6 +66,7 @@ class VolunteerProfile(BaseModel):
         null=True,
         blank=True,
         related_name="volunteers",
+        verbose_name="Entity",
     )
     nickname = models.CharField(max_length=50, blank=True, null=True, verbose_name="username")
     _gender = models.ForeignKey(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin import SimpleListFilter
 from django.contrib.auth.models import Group
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -130,15 +132,42 @@ class BadgeAdmin(admin.ModelAdmin):
 admin.site.register(Badge, BadgeAdmin)
 
 
+class UserRoleLicenseRequirementAdminForm(forms.ModelForm):
+    class Meta:
+        model = UserRoleLicenseRequirement
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = list(self.fields["user_role"].choices)
+        self.fields["user_role"].choices = [
+            (val, "Entity" if val == "organization" else label) for val, label in choices
+        ]
+
+
+class UserRoleFilter(SimpleListFilter):
+    title = "User Role"
+    parameter_name = "user_role"
+
+    def lookups(self, request, model_admin):
+        return [
+            (val, "Entity" if val == "organization" else label)
+            for val, label in UserRoleLicenseRequirement.USER_ROLE_CHOICES
+        ]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value:
+            return queryset.filter(user_role=value)
+        return queryset
+
+
 @admin.register(UserRoleLicenseRequirement)
 class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
-    """
-    Admin configuration for UserRoleLicenseRequirement model.
-    Similar to UserTypeApproval, allows managing license requirements for different user roles.
-    """
+    form = UserRoleLicenseRequirementAdminForm
 
-    list_display = ("id", "user_role", "license_required", "created_at", "updated_at")
-    list_filter = ("license_required", "user_role")
+    list_display = ("id", "user_role_label", "license_required", "created_at", "updated_at")
+    list_filter = ("license_required", UserRoleFilter)
     search_fields = ("user_role",)
     ordering = ("user_role",)
 
@@ -153,6 +182,11 @@ class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
             },
         ),
     )
+
+    def user_role_label(self, obj):
+        return "Entity" if obj.user_role == "organization" else obj.get_user_role_display()
+
+    user_role_label.short_description = "User Role"
 
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
