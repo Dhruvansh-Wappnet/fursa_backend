@@ -294,3 +294,7 @@ class UserTypeApprovalAdmin(admin.ModelAdmin):
     list_display = ("user_type", "requires_approval")
     list_filter = ("requires_approval",)
     search_fields = ("user_type",)
+
+    def has_delete_permission(self, request, obj=None):
+        # Disallow deletion from admin
+        return False

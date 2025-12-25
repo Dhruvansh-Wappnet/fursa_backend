@@ -168,3 +168,6 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         else:
             # Normal save behavior, including potential QR code regeneration
             super().save_model(request, obj, form, change)
+
+    def has_delete_permission(self, request, obj=...):
+        return False
