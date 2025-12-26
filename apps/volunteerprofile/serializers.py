@@ -9,6 +9,7 @@ import pdfkit
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Sum
 from django.template.loader import get_template
 from django.utils import timezone
 from rest_framework import serializers
@@ -239,6 +240,20 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         return None
 
     def get_statistics(self, obj):
+        """
+        Sum statistics from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        # Get all-time statistics from monthly records only
+        stats = obj.user.volunteer_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(
+            total_hours=Sum("volunteer_hours"),
+            total_opportunities=Sum("opportunities_participated"),
+            total_certificates=Sum("certificates_earned"),
+            opportunities_organized=Sum("opportunities_organized"),
+        )
+
         return {
             "current_year": {
                 "hours": obj.current_year_hours,
@@ -246,10 +261,16 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
                 # \"badge\": obj.current_badge,
             },
             "all_time": {
-                "total_hours": round(obj.total_volunteer_hours, 2),
-                "total_opportunities": round(obj.total_opportunities, 2),
-                "total_certificates": round(obj.total_certificates, 2),
-                "opportunities_organized": round(obj.opportunities_organized, 2),
+                "total_hours": round(stats["total_hours"], 2) if stats["total_hours"] else 0,
+                "total_opportunities": round(stats["total_opportunities"], 2)
+                if stats["total_opportunities"]
+                else 0,
+                "total_certificates": round(stats["total_certificates"], 2)
+                if stats["total_certificates"]
+                else 0,
+                "opportunities_organized": round(stats["opportunities_organized"], 2)
+                if stats["opportunities_organized"]
+                else 0,
             },
         }
 

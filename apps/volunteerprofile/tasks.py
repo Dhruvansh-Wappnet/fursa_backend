@@ -305,9 +305,10 @@ def update_all_statistics():
 
             # Calculate totals from VolunteerStatistics
             total_volunteer_hours_all_time = (
-                VolunteerStatistics.objects.filter(user=user).aggregate(
-                    total=Sum("volunteer_hours")
-                )["total"]
+                VolunteerStatistics.objects.filter(
+                    user=user,
+                    month__isnull=False,  # Only monthly records, exclude year-level summaries
+                ).aggregate(total=Sum("volunteer_hours"))["total"]
                 or 0
             )
 
