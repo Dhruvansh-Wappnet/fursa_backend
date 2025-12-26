@@ -10,7 +10,6 @@ from celery import shared_task
 from celery.utils.log import get_task_logger
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db.models import Count
 from django.db.models import Q
 from django.db.models import Sum
 from django.utils import timezone
@@ -306,9 +305,10 @@ def update_all_statistics():
 
             # Calculate totals from VolunteerStatistics
             total_volunteer_hours_all_time = (
-                VolunteerStatistics.objects.filter(user=user).aggregate(
-                    total=Sum("volunteer_hours")
-                )["total"]
+                VolunteerStatistics.objects.filter(
+                    user=user,
+                    month__isnull=False,  # Only monthly records, exclude year-level summaries
+                ).aggregate(total=Sum("volunteer_hours"))["total"]
                 or 0
             )
 
@@ -579,18 +579,71 @@ def get_badge_for_hours(total_hours):
     """
     Returns the correct Badge instance for the given total_hours.
     Ensures highest eligible badge is selected if multiple match.
+    Returns None only if total_hours is negative.
+
+    Note: If a badge exists with min_hours=0 (e.g., Bronze: 0-10),
+    users with 0 hours WILL receive that badge.
     """
-    return (
+    # Only reject negative values (invalid data)
+    if total_hours is None or total_hours < 0:
+        logger.debug(
+            f"get_badge_for_hours({total_hours}): Invalid/negative hours, returning None"
+        )
+        return None
+
+    # Allow 0 hours - if a badge has min_hours=0, it will be assigned
+    eligible_badges = (
         Badge.objects.filter(min_hours__lte=total_hours)
         .filter(Q(max_hours__isnull=True) | Q(max_hours__gte=total_hours))
         .order_by("min_hours")
-        .last()
     )
+
+    logger.debug(
+        f"get_badge_for_hours({total_hours}): Found {eligible_badges.count()} eligible badges"
+    )
+    for badge in eligible_badges:
+        logger.debug(f"  - {badge.name}: min={badge.min_hours}, max={badge.max_hours}")
+
+    result = eligible_badges.last()
+    if result:
+        logger.debug(f"get_badge_for_hours({total_hours}): Selected '{result.name}'")
+    else:
+        logger.debug(f"get_badge_for_hours({total_hours}): No badge selected")
+
+    return result
 
 
 @shared_task
 def assign_badges_to_users():
-    logger.info("Starting badge assignment task...")
+    """
+    Annual badge assignment task with permanent history.
+
+    Business Logic:
+    - Badges are calculated based on CURRENT YEAR performance only
+    - Timeframe: January 1 to December 31 of current year
+    - Progress resets on Jan 1st, but earned badges remain in history
+
+    Criteria:
+    - Volunteers: Based on current year approved hours
+    - Teams: Based on current year completed opportunities
+    - Organizations: Based on current year completed opportunities + sponsorships
+    """
+    logger.info("Starting annual badge assignment task...")
+
+    from django.utils import timezone
+
+    now = timezone.now()
+    current_year = now.year
+
+    # Define year boundaries
+    year_start = timezone.datetime(
+        current_year, 1, 1, 0, 0, 0, tzinfo=timezone.get_current_timezone()
+    )
+    year_end = timezone.datetime(
+        current_year, 12, 31, 23, 59, 59, tzinfo=timezone.get_current_timezone()
+    )
+
+    logger.info(f"Processing badges for year {current_year} (from {year_start} to {year_end})")
 
     # -------------------------------
     # Handle individual volunteers
@@ -606,29 +659,93 @@ def assign_badges_to_users():
             logger.warning(f"Volunteer {user.id} has no volunteer_profile. Skipping.")
             continue
 
-        # Get maximum hours from profile and statistics
-        profile_hours = volunteer_profile.total_volunteer_hours or 0
-        stats_hours = (
-            user.volunteer_statistics.aggregate(total_hours=Sum("volunteer_hours")).get(
-                "total_hours"
+        # Calculate CURRENT YEAR hours only from MONTHLY records
+        # Exclude year-level records (month=NULL) to avoid double-counting
+        current_year_hours = (
+            user.volunteer_statistics.filter(
+                year=current_year, month__isnull=False  # Only monthly records
             )
+            .aggregate(total_hours=Sum("volunteer_hours"))
+            .get("total_hours")
             or 0
         )
-        total_hours = max(profile_hours, stats_hours)
 
-        # Get eligible badge
-        eligible_badge = get_badge_for_hours(total_hours)
+        # Use current year hours from statistics
+        total_current_year_hours = current_year_hours
+
+        # Debug: Log volunteer details
+        logger.info(
+            f"Processing volunteer {user.id} ({user.email}): {total_current_year_hours} hours in {current_year}"
+        )
+
+        # Get eligible badge based on current year hours
+        eligible_badge = get_badge_for_hours(total_current_year_hours)
 
         if eligible_badge:
+            # Debug: Log badge assignment
+            logger.info(f"  → Assigning '{eligible_badge.name}' badge to {user.email}")
+
+            # Update current badge on user profile
             user.badge = eligible_badge
             user.save(update_fields=["badge"])
+
+            # Create or update year-level VolunteerStatistics record (month=NULL) for permanent badge history
+            year_stats, created = VolunteerStatistics.objects.get_or_create(
+                user=user,
+                year=current_year,
+                month=None,  # Year-level record for badge history
+                defaults={
+                    "volunteer_hours": total_current_year_hours,
+                    "opportunities_participated": 0,  # Will be updated by update_all_statistics task
+                    "badge": eligible_badge,
+                },
+            )
+
+            # ALWAYS update these fields, even if record already existed
+            # (get_or_create only uses defaults when creating, not when fetching existing records)
+            year_stats.volunteer_hours = total_current_year_hours
+            year_stats.badge = eligible_badge
+            year_stats.save(update_fields=["volunteer_hours", "badge"])
+
+            # Refresh to get the actual saved state
+            year_stats.refresh_from_db()
+
+            action = "Created" if created else "Updated"
             logger.info(
-                f"Assigned badge '{eligible_badge}' to volunteer {user.id} ({total_hours} hours)."
+                f"  ✓ {action} badge history for {user.email}: "
+                f"'{eligible_badge.name}' for {current_year} ({total_current_year_hours} hours)"
             )
         else:
-            logger.info(f"No eligible badge for volunteer {user.id} ({total_hours} hours).")
+            # No badge earned - clear user's current badge AND year-level record
+            logger.info(
+                f"  → No badge assigned to {user.email} ({total_current_year_hours} hours)"
+            )
+            user.badge = None
+            user.save(update_fields=["badge"])
 
-    logger.info("Badge assignment task completed for volunteers.")
+            # Also update/create year-level record with NULL badge
+            year_stats, created = VolunteerStatistics.objects.get_or_create(
+                user=user,
+                year=current_year,
+                month=None,
+                defaults={
+                    "volunteer_hours": total_current_year_hours,
+                    "opportunities_participated": 0,
+                    "badge": None,
+                },
+            )
+
+            # ALWAYS update to ensure badge is cleared
+            year_stats.volunteer_hours = total_current_year_hours
+            year_stats.badge = None
+            year_stats.save(update_fields=["volunteer_hours", "badge"])
+
+            logger.info(
+                f"  ✗ No eligible badge for {user.email} in {current_year} "
+                f"({total_current_year_hours} hours) - badge cleared"
+            )
+
+    logger.info("Badge assignment completed for volunteers.")
 
     # -------------------------------
     # Handle volunteer teams (opportunities only)
@@ -643,93 +760,181 @@ def assign_badges_to_users():
             organizer_profile__in=OrganizationProfile.objects.filter(
                 _organizer_type=volunteer_team_type
             ),
-        ).prefetch_related("organizer_profile")
+        ).prefetch_related("organizer_profile", "organization_statistics")
         logger.info(f"Found {volunteer_teams.count()} volunteer teams to process.")
 
-        # Count opportunities created by each team
-        vol_op_counts = VolunteerOpportunity.objects.values("created_by").annotate(
-            total=Count("id")
-        )
-        ls_op_counts = (
-            LearnServeOpportunity.objects.filter(
-                _learning_type__value_en__in=["Course", "Internship"]
-            )
-            .values("created_by")
-            .annotate(total=Count("id"))
-        )
-        vol_op_dict = {item["created_by"]: item["total"] for item in vol_op_counts}
-        ls_op_dict = {item["created_by"]: item["total"] for item in ls_op_counts}
-
         for team in volunteer_teams:
-            vol_count = vol_op_dict.get(team.id, 0)
-            ls_count = ls_op_dict.get(team.id, 0)
+            # Calculate from MONTHLY OrganizationStatistics records (exclude year-level)
+            monthly_stats = team.organization_statistics.filter(
+                year=current_year, month__isnull=False  # Only monthly records
+            ).aggregate(
+                total_vol=Sum("vol_opportunity_organized"),
+                total_learn=Sum("learn_opportunity_organized"),
+            )
+
+            vol_count = monthly_stats.get("total_vol") or 0
+            ls_count = monthly_stats.get("total_learn") or 0
             total_opportunities = vol_count + ls_count
 
             badge = get_badge_for_hours(total_opportunities)
             if badge:
                 team.badge = badge
                 team.save(update_fields=["badge"])
+
+                # Create or update year-level OrganizationStatistics record for permanent badge history
+                year_stats, created = OrganizationStatistics.objects.get_or_create(
+                    user=team,
+                    year=current_year,
+                    month=None,  # Year-level record for badge history
+                    defaults={
+                        "organization_hours": 0,
+                        "vol_opportunity_organized": vol_count,
+                        "learn_opportunity_organized": ls_count,
+                        "sponsored": 0,
+                        "badge": badge,
+                    },
+                )
+
+                # Update if already exists
+                if not created:
+                    year_stats.vol_opportunity_organized = vol_count
+                    year_stats.learn_opportunity_organized = ls_count
+                    year_stats.badge = badge
+                    year_stats.save(
+                        update_fields=[
+                            "vol_opportunity_organized",
+                            "learn_opportunity_organized",
+                            "badge",
+                        ]
+                    )
+
+                action = "Created" if created else "Updated"
                 logger.info(
-                    f"Assigned badge '{badge}' to volunteer team {team.id} ({total_opportunities} opportunities)."
+                    f"{action} badge history for volunteer team {team.id}: "
+                    f"'{badge.name}' for {current_year} ({total_opportunities} opportunities)"
                 )
             else:
+                # No badge earned - clear team's current badge
+                team.badge = None
+                team.save(update_fields=["badge"])
+
                 logger.info(
-                    f"No eligible badge for volunteer team {team.id} ({total_opportunities} opportunities)."
+                    f"No eligible badge for volunteer team {team.id} in {current_year} "
+                    f"({total_opportunities} opportunities) - badge cleared"
                 )
 
     # -------------------------------
     # Handle organizations (opportunities + sponsors)
     # -------------------------------
     organizations = CustomUser.objects.filter(user_type="organization").prefetch_related(
-        "organizer_profile"
+        "organizer_profile", "organization_statistics"
     )
     logger.info(f"Found {organizations.count()} organizations to process.")
 
-    # Count created opportunities
-    vol_op_counts = VolunteerOpportunity.objects.values("created_by").annotate(
-        total=Count("id")
-    )
-    ls_op_counts = (
-        LearnServeOpportunity.objects.filter(
-            _learning_type__value_en__in=["Course", "Internship"]
-        )
-        .values("created_by")
-        .annotate(total=Count("id"))
-    )
-    vol_op_dict = {item["created_by"]: item["total"] for item in vol_op_counts}
-    ls_op_dict = {item["created_by"]: item["total"] for item in ls_op_counts}
-
-    # Count sponsored volunteers per organization from OpportunitySponsorImage
-    sponsor_counts = (
-        OpportunitySponsorImage.objects.filter(organization__user__user_type="organization")
-        .values("organization__user_id")
-        .annotate(total_sponsored=Count("id"))
-    )
-    sponsor_dict = {
-        item["organization__user_id"]: item["total_sponsored"] for item in sponsor_counts
-    }
-
     # Assign badges
     for org in organizations:
-        vol_count = vol_op_dict.get(org.id, 0)
-        ls_count = ls_op_dict.get(org.id, 0)
-        sponsored_count = sponsor_dict.get(org.id, 0)
+        # Calculate from MONTHLY OrganizationStatistics records (exclude year-level)
+        monthly_stats = org.organization_statistics.filter(
+            year=current_year, month__isnull=False  # Only monthly records
+        ).aggregate(
+            total_vol=Sum("vol_opportunity_organized"),
+            total_learn=Sum("learn_opportunity_organized"),
+            total_sponsored=Sum("sponsored"),
+        )
+
+        vol_count = monthly_stats.get("total_vol") or 0
+        ls_count = monthly_stats.get("total_learn") or 0
+        sponsored_count = monthly_stats.get("total_sponsored") or 0
 
         total_opportunities = vol_count + ls_count
         total_impact = total_opportunities + sponsored_count
 
+        # Debug: Log organization details
+        logger.info(
+            f"Processing organization {org.id} ({org.email}): "
+            f"{total_opportunities} opps + {sponsored_count} sponsored = {total_impact} impact in {current_year}"
+        )
+
         badge = get_badge_for_hours(total_impact)
         if badge:
+            # Debug: Log badge assignment
+            logger.info(f"  → Assigning '{badge.name}' badge to {org.email}")
+
             org.badge = badge
             org.save(update_fields=["badge"])
+
+            # Create or update year-level OrganizationStatistics record for permanent badge history
+            year_stats, created = OrganizationStatistics.objects.get_or_create(
+                user=org,
+                year=current_year,
+                month=None,  # Year-level record for badge history
+                defaults={
+                    "organization_hours": 0,
+                    "vol_opportunity_organized": vol_count,
+                    "learn_opportunity_organized": ls_count,
+                    "sponsored": sponsored_count,
+                    "badge": badge,
+                },
+            )
+
+            # ALWAYS update these fields, even if record already existed
+            year_stats.vol_opportunity_organized = vol_count
+            year_stats.learn_opportunity_organized = ls_count
+            year_stats.sponsored = sponsored_count
+            year_stats.badge = badge
+            year_stats.save(
+                update_fields=[
+                    "vol_opportunity_organized",
+                    "learn_opportunity_organized",
+                    "sponsored",
+                    "badge",
+                ]
+            )
+
+            action = "Created" if created else "Updated"
             logger.info(
-                f"Assigned badge '{badge}' to organization {org.id} "
+                f"  ✓ {action} badge history for {org.email}: '{badge.name}' for {current_year} "
                 f"(Opportunities: {total_opportunities}, Sponsored: {sponsored_count}, Total impact: {total_impact})"
             )
         else:
-            logger.info(
-                f"No eligible badge for organization {org.id} "
-                f"(Opportunities: {total_opportunities}, Sponsored: {sponsored_count}, Total impact: {total_impact})"
+            # No badge earned - clear organization's current badge AND year-level record
+            logger.info(f"  → No badge assigned to {org.email} ({total_impact} impact)")
+            org.badge = None
+            org.save(update_fields=["badge"])
+
+            # Also update/create year-level record with NULL badge
+            year_stats, created = OrganizationStatistics.objects.get_or_create(
+                user=org,
+                year=current_year,
+                month=None,
+                defaults={
+                    "organization_hours": 0,
+                    "vol_opportunity_organized": vol_count,
+                    "learn_opportunity_organized": ls_count,
+                    "sponsored": sponsored_count,
+                    "badge": None,
+                },
             )
 
-    logger.info("Badge assignment task completed.")
+            # ALWAYS update to ensure badge is cleared
+            year_stats.vol_opportunity_organized = vol_count
+            year_stats.learn_opportunity_organized = ls_count
+            year_stats.sponsored = sponsored_count
+            year_stats.badge = None
+            year_stats.save(
+                update_fields=[
+                    "vol_opportunity_organized",
+                    "learn_opportunity_organized",
+                    "sponsored",
+                    "badge",
+                ]
+            )
+
+            logger.info(
+                f"  ✗ No eligible badge for organization {org.id} in {current_year} "
+                f"(Opportunities: {total_opportunities}, Sponsored: {sponsored_count}, "
+                f"Total impact: {total_impact}) - badge cleared"
+            )
+
+    logger.info(f"Annual badge assignment completed for year {current_year}.")
+    return f"Annual badge assignment completed for year {current_year}."

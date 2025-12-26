@@ -175,6 +175,15 @@ class VolunteerProfile(BaseModel):
 
 
 class VolunteerStatistics(BaseModel):
+    """
+    Stores volunteer statistics by year and optionally by month.
+
+    For annual badge tracking:
+    - Year-level records (month=NULL) store the badge earned for that year
+    - The badge field serves as permanent history - once earned, it remains
+    - Month-level records track monthly progress
+    """
+
     user = models.ForeignKey(
         CustomUser, on_delete=models.CASCADE, related_name="volunteer_statistics"
     )
@@ -222,7 +231,8 @@ class VolunteerStatistics(BaseModel):
         )
 
     def save(self, *args, **kwargs):
-        self.badge = self.calculate_badge()
+        # Badge assignment is now handled by the assign_badges_to_users Celery task
+        # Do NOT auto-calculate badge here as it would overwrite manually-set badges
         super().save(*args, **kwargs)
 
     def __str__(self):

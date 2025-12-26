@@ -1545,24 +1545,52 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
         return None
 
     def get_total_volunteer_hours(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_volunteer_hours:
-            return round(obj.volunteer_profile.total_volunteer_hours, 2)
-        return None
+        """
+        Sum volunteer hours from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_hours=Sum("volunteer_hours"))["total_hours"]
+            return round(total, 2) if total else 0
+        return 0
 
     def get_total_opportunities(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_opportunities:
-            return round(obj.volunteer_profile.total_opportunities, 2)
-        return None
+        """
+        Sum opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_opps=Sum("opportunities_participated"))["total_opps"]
+            return round(total, 2) if total else 0
+        return 0
 
     def get_total_certificates(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_certificates:
-            return round(obj.volunteer_profile.total_certificates, 2)
-        return None
+        """
+        Sum certificates from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_certs=Sum("certificates_earned"))["total_certs"]
+            return round(total, 2) if total else 0
+        return 0
 
     def get_opportunities_organized(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.opportunities_organized:
-            return round(obj.volunteer_profile.opportunities_organized, 2)
-        return None
+        """
+        Sum organized opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_organized=Sum("opportunities_organized"))["total_organized"]
+            return round(total, 2) if total else 0
+        return 0
 
 
 class OrganizationPublicSerializer(serializers.ModelSerializer):
@@ -1682,38 +1710,56 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
         return None
 
     def get_organization_hours(self, obj):
+        """
+        Sum organization hours from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_hours=Sum("organization_hours")
-            )["total_hours"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_hours=Sum("organization_hours"))["total_hours"]
             # round to 2 after decimal
             return round(total, 2) if total else 0  # Return the sum or 0 if none exist
         except AttributeError:
             return 0  # Fallback if no statistics exist
 
     def get_vol_opportunity_organized(self, obj):
+        """
+        Sum volunteer opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_opps=Sum("vol_opportunity_organized")
-            )["total_opps"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_opps=Sum("vol_opportunity_organized"))["total_opps"]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
     def get_learn_opportunity_organized(self, obj):
+        """
+        Sum learn opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_learn_opps=Sum("learn_opportunity_organized")
-            )["total_learn_opps"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_learn_opps=Sum("learn_opportunity_organized"))[
+                "total_learn_opps"
+            ]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
     def get_sponsored(self, obj):
+        """
+        Sum sponsored count from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))[
-                "total_sponsored"
-            ]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_sponsored=Sum("sponsored"))["total_sponsored"]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0
