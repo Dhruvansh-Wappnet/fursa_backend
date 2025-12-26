@@ -40,9 +40,17 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import admin
+from django.contrib.admin import SimpleListFilter
+from django.db.models import DecimalField
+from django.db.models import OuterRef
+from django.db.models import Subquery
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import VolunteerProfile
+from apps.volunteerprofile.models import VolunteerStatistics
 
 # from .models import Badge
 
@@ -78,6 +86,37 @@ class VolunteerProfileAdminForm(forms.ModelForm):
 #     ordering = ("-priority", "-min_hours")
 
 
+class YearFilter(SimpleListFilter):
+    """Custom year filter for viewing annual statistics"""
+
+    title = "Statistics Year"
+    parameter_name = "stats_year"
+
+    def lookups(self, request, model_admin):
+        # Get available years from statistics
+        years = (
+            VolunteerStatistics.objects.filter(month__isnull=False)
+            .values_list("year", flat=True)
+            .distinct()
+            .order_by("-year")
+        )
+
+        # Add "All" option at the beginning
+        choices = [("all", "All Years")]
+        choices.extend([(year, str(year)) for year in years])
+
+        return (
+            choices
+            if years
+            else [("all", "All Years"), (timezone.now().year, str(timezone.now().year))]
+        )
+
+    def queryset(self, request, queryset):
+        # This filter doesn't actually filter the queryset
+        # It's just used to store the selected year for display purposes
+        return queryset
+
+
 @admin.register(VolunteerProfile)
 class VolunteerProfileAdmin(admin.ModelAdmin):
     """
@@ -94,11 +133,19 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "is_public",
         "is_verified",
         "qr_code_preview",
-        "current_rank",
-        "current_year_hours",
-        "total_volunteer_hours",
+        # "current_rank",
+        "annual_hours",  # New: Shows hours for selected year
+        "annual_badge",  # New: Shows badge for selected year
+        # "total_volunteer_hours",
     )
-    list_filter = ("_gender", "is_public", "is_verified", "organization", "current_badge")
+    list_filter = (
+        YearFilter,  # New: Year filter
+        "_gender",
+        "is_public",
+        "is_verified",
+        "organization",
+        "current_badge",
+    )
     search_fields = (
         "user__email",
         "user__username",
@@ -132,10 +179,148 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         ("QR Code", {"fields": ("qr_code", "qr_code_preview")}),  # qr_code is editable
     )
 
+    def get_queryset(self, request):
+        """Override to add sorting by annual hours"""
+        qs = super().get_queryset(request)
+
+        # Get selected year from filter (default to 'all')
+        selected_year = request.GET.get("stats_year", "all")
+
+        if selected_year == "all":
+            # Sort by total hours across ALL years
+            total_hours_subquery = (
+                VolunteerStatistics.objects.filter(
+                    user=OuterRef("user"),
+                    month__isnull=False,  # Only monthly records, all years
+                )
+                .values("user")
+                .annotate(
+                    total=Coalesce(Sum("volunteer_hours"), 0, output_field=DecimalField())
+                )
+                .values("total")[:1]
+            )
+
+            # Annotate queryset with total hours for sorting
+            qs = qs.annotate(
+                annual_hours_sort=Coalesce(
+                    Subquery(total_hours_subquery, output_field=DecimalField()),
+                    0,
+                    output_field=DecimalField(),
+                )
+            )
+
+            # Order by total hours (descending)
+            qs = qs.order_by("-annual_hours_sort")
+        else:
+            try:
+                selected_year = int(selected_year)
+            except (ValueError, TypeError):
+                # If invalid, show all without sorting
+                return qs
+
+            # Annotate with annual hours for the selected year
+            annual_hours_subquery = (
+                VolunteerStatistics.objects.filter(
+                    user=OuterRef("user"),
+                    year=selected_year,
+                    month__isnull=False,  # Only monthly records
+                )
+                .values("user")
+                .annotate(
+                    total=Coalesce(Sum("volunteer_hours"), 0, output_field=DecimalField())
+                )
+                .values("total")[:1]
+            )
+
+            # Annotate queryset with annual hours for sorting
+            qs = qs.annotate(
+                annual_hours_sort=Coalesce(
+                    Subquery(annual_hours_subquery, output_field=DecimalField()),
+                    0,
+                    output_field=DecimalField(),
+                )
+            )
+
+            # Order by annual hours (descending)
+            qs = qs.order_by("-annual_hours_sort")
+
+        return qs
+
     def user_civil_id(self, obj):
         return obj.user.civil_id if obj.user else "-"
 
     user_civil_id.short_description = "Civil ID"
+
+    def annual_hours(self, obj):
+        """Display volunteer hours for the selected year or total for all years"""
+        request = getattr(self, "_request", None)
+        if not request:
+            return "-"
+
+        # Get selected year from filter
+        selected_year = request.GET.get("stats_year", "all")
+
+        # Sum hours from monthly statistics with Coalesce
+        from django.db.models.functions import Coalesce
+        from django.db.models import DecimalField
+
+        if selected_year == "all":
+            # Sum across ALL years (all monthly records)
+            total_hours = VolunteerStatistics.objects.filter(
+                user=obj.user, month__isnull=False  # Only monthly records, exclude year-level
+            ).aggregate(
+                total=Coalesce(Sum("volunteer_hours"), 0, output_field=DecimalField())
+            )[
+                "total"
+            ]
+
+            return f"{round(float(total_hours), 2)} hrs (All Years)"
+        else:
+            try:
+                selected_year = int(selected_year)
+            except (ValueError, TypeError):
+                return "-"
+
+            # Sum hours for specific year
+            total_hours = VolunteerStatistics.objects.filter(
+                user=obj.user, year=selected_year, month__isnull=False  # Only monthly records
+            ).aggregate(
+                total=Coalesce(Sum("volunteer_hours"), 0, output_field=DecimalField())
+            )[
+                "total"
+            ]
+
+            return f"{round(float(total_hours), 2)} hrs ({selected_year})"
+
+    annual_hours.short_description = "Volunteer Hours"
+    annual_hours.admin_order_field = "annual_hours_sort"  # Use annotated field for sorting
+
+    def annual_badge(self, obj):
+        """Display badge earned for the selected year"""
+        request = getattr(self, "_request", None)
+        if not request:
+            return "-"
+
+        # Get selected year from filter
+        selected_year = request.GET.get("stats_year", "all")
+        if selected_year == "all":
+            return "-"
+
+        try:
+            selected_year = int(selected_year)
+        except (ValueError, TypeError):
+            return "-"
+
+        # Get badge from year-level record
+        year_record = VolunteerStatistics.objects.filter(
+            user=obj.user, year=selected_year, month__isnull=True  # Year-level record
+        ).first()
+
+        if year_record and year_record.badge:
+            return f"{year_record.badge.name} ({selected_year})"
+        return f"No Badge ({selected_year})"
+
+    annual_badge.short_description = "Badge"
 
     def qr_code_preview(self, obj):
         """Display QR code image preview in the admin panel."""
@@ -144,6 +329,11 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         return "No QR Code"
 
     qr_code_preview.short_description = "QR Code Preview"
+
+    def changelist_view(self, request, extra_context=None):
+        """Override to store request for use in custom display methods"""
+        self._request = request
+        return super().changelist_view(request, extra_context)
 
     def save_model(self, request, obj, form, change):
         """

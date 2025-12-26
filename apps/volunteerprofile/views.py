@@ -14,6 +14,7 @@ from django.db.models.functions import Coalesce
 from django.db.models.functions import Concat
 from django.http import HttpResponse
 from django.http import JsonResponse
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -556,9 +557,11 @@ class VolunteerStatisticsListView(generics.ListAPIView):
         # Generate list of the next 7 years (current year and future 6 years)
         years = list(range(current_year, current_year + 7))
 
-        # Get year-wise total volunteer hours
+        # Get year-wise total volunteer hours from MONTHLY records only
+        # Exclude year-level records (month=NULL) to avoid double-counting
         yearly_totals = (
-            VolunteerStatistics.objects.values("year")
+            VolunteerStatistics.objects.filter(month__isnull=False)  # Only monthly records
+            .values("year")
             .annotate(total_hours=Sum("volunteer_hours"))
             .order_by("year")
         )
@@ -571,8 +574,10 @@ class VolunteerStatisticsListView(generics.ListAPIView):
             {"year": year, "total_hours": yearly_totals_dict.get(year, 0)} for year in years
         ]
 
-        # Grand total hours across all recorded statistics (ignore per-year breakdown)
-        grand_agg = VolunteerStatistics.objects.aggregate(
+        # Grand total hours across all monthly records (exclude year-level records)
+        grand_agg = VolunteerStatistics.objects.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(
             total_hours=Coalesce(Sum("volunteer_hours"), Value(0), output_field=FloatField())
         )
         grand_total = int(grand_agg.get("total_hours") or 0)
@@ -635,14 +640,37 @@ class TopVolunteersView(generics.ListAPIView):
 
     def get_badge_info(self, user):
         """
-        Returns badge info for a given user.
+        Returns badge info for a given user from their statistics table.
+        For volunteers: checks VolunteerStatistics
+        For organizations: checks OrganizationStatistics
         """
+
+        current_year = timezone.now().year
+
+        # Check if user is volunteer or organization
+        if user.user_type == "volunteer":
+            # Get from VolunteerStatistics year-level record
+            year_stats = user.volunteer_statistics.filter(
+                year=current_year, month__isnull=True  # Year-level record contains the badge
+            ).first()
+
+            if year_stats and year_stats.badge:
+                return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        elif user.user_type == "organization":
+            # Get from OrganizationStatistics year-level record
+            year_stats = user.organization_statistics.filter(
+                year=current_year, month__isnull=True  # Year-level record contains the badge
+            ).first()
+
+            if year_stats and year_stats.badge:
+                return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        # Fallback to user.badge if no year-level record exists yet
         badge = getattr(user, "badge", None)
         if badge:
-            return {
-                "id": badge.id,
-                "name": badge.name,
-            }
+            return {"id": badge.id, "name": badge.name}
+
         return None
 
     def get(self, request, *args, **kwargs):
@@ -654,10 +682,14 @@ class TopVolunteersView(generics.ListAPIView):
         # Build Q filter for volunteer statistics according to unit/duration
         period_q = build_stats_q_for_period(unit, duration)
 
-        # Aggregate per user across matching statistic rows
+        # Aggregate per user across matching statistic rows (MONTHLY records only)
+        # Exclude year-level records (month=NULL) to avoid double-counting
         volunteer_agg = (
             VolunteerStatistics.objects.filter(
-                period_q, user__user_type="volunteer", is_deleted=False
+                period_q,
+                user__user_type="volunteer",
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
             )
             .values("user")
             .annotate(
@@ -708,24 +740,51 @@ class TopVolunteersView(generics.ListAPIView):
             team_profiles = OrganizationProfile.objects.filter(
                 _organizer_type=team_type, organization_status="approved"
             ).select_related("user")
-        team_stats = OrganizationStatistics.objects.filter(
-            period_q, user__in=[t.user for t in team_profiles], is_deleted=False
+
+        # Aggregate statistics per user (not per record!)
+        team_stats_aggregated = (
+            OrganizationStatistics.objects.filter(
+                period_q,
+                user__in=[t.user for t in team_profiles],
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
+            )
+            .values("user")
+            .annotate(  # Group by user!
+                total_vol=Coalesce(Sum("vol_opportunity_organized"), Value(0)),
+                total_learn=Coalesce(Sum("learn_opportunity_organized"), Value(0)),
+                earliest=Min("created_at"),
+            )
         )
-        team_data = [
-            {
-                "organization_id": t.user.id,
-                "organization_name": t.company_name or t.user.get_full_name() or t.user.email,
-                "executed_opportunities": int(
-                    (s.vol_opportunity_organized or 0) + (s.learn_opportunity_organized or 0)
-                ),
-                "user": t.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(t.user),
-                "created_at": s.created_at,
+
+        # Create dictionary for quick lookup
+        team_stats_dict = {
+            stat["user"]: {
+                "total_vol": stat["total_vol"],
+                "total_learn": stat["total_learn"],
+                "earliest": stat["earliest"],
             }
-            for t in team_profiles
-            for s in team_stats
-            if s.user_id == t.user.id
-        ]
+            for stat in team_stats_aggregated
+        }
+
+        team_data = []
+        for t in team_profiles:
+            stats = team_stats_dict.get(t.user.id)
+            if stats:
+                total_opps = int(stats["total_vol"] + stats["total_learn"])
+                team_data.append(
+                    {
+                        "organization_id": t.user.id,
+                        "organization_name": t.company_name
+                        or t.user.get_full_name()
+                        or t.user.email,
+                        "executed_opportunities": total_opps,
+                        "user": t.user,
+                        "badge_info": self.get_badge_info(t.user),
+                        "created_at": stats["earliest"],
+                    }
+                )
+
         team_data = sorted(
             team_data, key=lambda x: (-x["executed_opportunities"], x["created_at"])
         )[:10]
@@ -745,26 +804,55 @@ class TopVolunteersView(generics.ListAPIView):
             ).select_related("user")
 
             print(f"Found {org_profiles.count()} organization profiles.")
-        org_stats = OrganizationStatistics.objects.filter(
-            period_q, user__in=[o.user for o in org_profiles], is_deleted=False
+
+        # Aggregate statistics per user (not per record!)
+        org_stats_aggregated = (
+            OrganizationStatistics.objects.filter(
+                period_q,
+                user__in=[o.user for o in org_profiles],
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
+            )
+            .values("user")
+            .annotate(  # Group by user!
+                total_vol=Coalesce(Sum("vol_opportunity_organized"), Value(0)),
+                total_learn=Coalesce(Sum("learn_opportunity_organized"), Value(0)),
+                total_sponsored=Coalesce(Sum("sponsored"), Value(0)),
+                earliest=Min("created_at"),
+            )
         )
-        org_data = [
-            {
-                "organization_id": o.user.id,
-                "organization_name": o.company_name or o.user.get_full_name() or o.user.email,
-                "sponsored_count": int(
-                    (s.sponsored or 0)
-                    + (s.vol_opportunity_organized or 0)
-                    + (s.learn_opportunity_organized or 0)
-                ),
-                "user": o.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(o.user),
-                "created_at": s.created_at,
+
+        # Create dictionary for quick lookup
+        org_stats_dict = {
+            stat["user"]: {
+                "total_vol": stat["total_vol"],
+                "total_learn": stat["total_learn"],
+                "total_sponsored": stat["total_sponsored"],
+                "earliest": stat["earliest"],
             }
-            for o in org_profiles
-            for s in org_stats
-            if s.user_id == o.user.id
-        ]
+            for stat in org_stats_aggregated
+        }
+
+        org_data = []
+        for o in org_profiles:
+            stats = org_stats_dict.get(o.user.id)
+            if stats:
+                total_impact = int(
+                    stats["total_vol"] + stats["total_learn"] + stats["total_sponsored"]
+                )
+                org_data.append(
+                    {
+                        "organization_id": o.user.id,
+                        "organization_name": o.company_name
+                        or o.user.get_full_name()
+                        or o.user.email,
+                        "sponsored_count": total_impact,
+                        "user": o.user,
+                        "badge_info": self.get_badge_info(o.user),
+                        "created_at": stats["earliest"],
+                    }
+                )
+
         org_data = sorted(org_data, key=lambda x: (-x["sponsored_count"], x["created_at"]))[
             :10
         ]

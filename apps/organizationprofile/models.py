@@ -85,6 +85,15 @@ class OrganizationDocument(BaseModel):
 
 
 class OrganizationStatistics(BaseModel):
+    """
+    Stores organization statistics by year and optionally by month.
+
+    For annual badge tracking:
+    - Year-level records (month=NULL) store the badge earned for that year
+    - The badge field serves as permanent history - once earned, it remains
+    - Month-level records track monthly progress
+    """
+
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="organization_statistics"
     )
@@ -100,6 +109,14 @@ class OrganizationStatistics(BaseModel):
     vol_opportunity_organized = models.IntegerField(default=0)
     learn_opportunity_organized = models.IntegerField(default=0)
     sponsored = models.IntegerField(default=0)
+    badge = models.ForeignKey(
+        "volunteerprofile.Badge",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organization_stats",
+        help_text="Badge earned for this year (stored in year-level records only)",
+    )
 
     class Meta:
         unique_together = ("user", "year", "month")

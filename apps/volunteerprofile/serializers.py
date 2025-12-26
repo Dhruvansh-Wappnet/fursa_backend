@@ -10,6 +10,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.template.loader import get_template
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.authentication.models import Interest
@@ -175,8 +176,6 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             dob = user_data["dob"]
             if isinstance(dob, str):
                 # Convert string to date object
-                from datetime import datetime
-
                 dob = datetime.strptime(dob, "%Y-%m-%d").date()
             user_data["birth_year"] = dob.year if dob else None
 
@@ -218,12 +217,25 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
 
     def get_badge_info(self, obj):
         """
-        Return badge info as a dictionary with id and name.
-        If no badge assigned, return None.
+        Return current year's badge info from VolunteerStatistics.
+        Fetches from the year-level record (month=NULL) for the current year.
         """
+
+        current_year = timezone.now().year
+
+        # Get current year's badge from VolunteerStatistics year-level record
+        year_stats = obj.user.volunteer_statistics.filter(
+            year=current_year, month__isnull=True  # Year-level record contains the badge
+        ).first()
+
+        if year_stats and year_stats.badge:
+            return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        # Fallback to user.badge if no year-level record exists yet
         badge = obj.user.badge
         if badge:
             return {"id": badge.id, "name": badge.name}
+
         return None
 
     def get_statistics(self, obj):
@@ -231,7 +243,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "current_year": {
                 "hours": obj.current_year_hours,
                 "rank": obj.current_rank,
-                # "badge": obj.current_badge,
+                # \"badge\": obj.current_badge,
             },
             "all_time": {
                 "total_hours": round(obj.total_volunteer_hours, 2),
