@@ -84,6 +84,7 @@ from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.base.utils import format_datetime_for_locale
 from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.event.models import EventRegistration
@@ -1595,10 +1596,55 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             registration_time = timezone.now()
 
             # Send email to the registered user using Celery
+            # Format opportunity times for proper Arabic AM/PM display
+            start_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
+            start_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
             context = {
                 "user": request.user,
                 "opportunity": opportunity,
                 "link": opportunity.link,
+                "start_time_ar": start_time_ar,
+                "end_time_ar": end_time_ar,
+                "start_time_en": start_time_en,
+                "end_time_en": end_time_en,
             }
             send_dynamic_email(
                 template_name="volunteer_registration_confirmation",
@@ -1618,11 +1664,18 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notification for the opportunity creator
             # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_OPPORTUNITY
+            registration_time_en = format_datetime_for_locale(
+                registration_time, locale="en", format_type="full"
+            )
+            registration_time_ar = format_datetime_for_locale(
+                registration_time, locale="ar", format_type="full"
+            )
+
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time_en}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -1630,7 +1683,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             context = {
                 "opportunity": opportunity,
                 "volunteer": request.user,
-                "registration_time": registration_time,
+                "registration_time_en": registration_time_en,
+                "registration_time_ar": registration_time_ar,
             }
             send_dynamic_email(
                 template_name="volunteer_registration_creator_notification",
@@ -1936,11 +1990,20 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                             stats.save()
 
                     # Send email notification to the volunteer
+                    registered_at = timezone.now()
+                    registered_at_en = format_datetime_for_locale(
+                        registered_at, locale="en", format_type="full"
+                    )
+                    registered_at_ar = format_datetime_for_locale(
+                        registered_at, locale="ar", format_type="full"
+                    )
+
                     context = {
                         "user": volunteer_user,
                         "opportunity": opportunity,
                         "link": opportunity.link,
-                        "registered_at": timezone.now(),
+                        "registered_at_en": registered_at_en,
+                        "registered_at_ar": registered_at_ar,
                     }
                     send_dynamic_email(
                         template_name="volunteer_bulk_registration_notification",
@@ -2111,6 +2174,13 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             unregistered_users = []
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Process each user ID
             for user_id in user_ids:
                 try:
@@ -2153,7 +2223,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         context = {
                             "opportunity": opportunity,
                             "user": volunteer_user,
-                            "unregistered_at": unregistered_at,
+                            "unregistered_at_en": unregistered_at_en,
+                            "unregistered_at_ar": unregistered_at_ar,
                         }
                         send_dynamic_email(
                             template_name="volunteer_bulk_unregistration_notification",
@@ -3457,10 +3528,55 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             opportunity = serializer.validated_data["opportunity"]
 
             # Send email to the registered user using Celery
+            # Format opportunity times for proper Arabic AM/PM display
+            start_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
+            start_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
             context = {
                 "user": request.user,
                 "opportunity": opportunity,
                 "link": opportunity.link,
+                "start_time_ar": start_time_ar,
+                "end_time_ar": end_time_ar,
+                "start_time_en": start_time_en,
+                "end_time_en": end_time_en,
             }
             send_dynamic_email(
                 template_name="learn_serve_registration_confirmation",
@@ -3479,10 +3595,18 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Send email notification to the opportunity creator
+            registration_time_en = format_datetime_for_locale(
+                registration_time, locale="en", format_type="full"
+            )
+            registration_time_ar = format_datetime_for_locale(
+                registration_time, locale="ar", format_type="full"
+            )
+
             context = {
                 "opportunity": opportunity,
                 "attendee": request.user,
-                "registration_time": registration_time,
+                "registration_time_en": registration_time_en,
+                "registration_time_ar": registration_time_ar,
             }
             send_dynamic_email(
                 template_name="learn_serve_registration_creator_notification",
@@ -3495,8 +3619,8 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد لفرصة '{opportunity.title_ar}'",
-                message_en=f"{request.user.get_full_name()} has registered for your Learn & Share opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your Learn & Share opportunity on {registration_time_en}.",
+                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -4602,6 +4726,13 @@ class UnregisterVolunteerOpportunityView(APIView):
             user = request.user
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Delete any assignments associated with this registration
             VolunteerOpportunityAssignment.objects.filter(registration=registration).delete()
 
@@ -4627,7 +4758,8 @@ class UnregisterVolunteerOpportunityView(APIView):
             context = {
                 "opportunity": opportunity,
                 "user": user,
-                "unregistered_at": unregistered_at,
+                "unregistered_at_en": unregistered_at_en,
+                "unregistered_at_ar": unregistered_at_ar,
             }
             send_dynamic_email(
                 template_name="volunteer_unregistration_creator_notification",
@@ -4640,8 +4772,8 @@ class UnregisterVolunteerOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at_en}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -4650,8 +4782,8 @@ class UnregisterVolunteerOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
-                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at_en}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at_ar}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
@@ -4699,6 +4831,13 @@ class UnregisterLearnServeOpportunityView(APIView):
             user = request.user
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Delete any assignments associated with this registration
             LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
@@ -4709,7 +4848,8 @@ class UnregisterLearnServeOpportunityView(APIView):
             context = {
                 "opportunity": opportunity,
                 "user": user,
-                "unregistered_at": unregistered_at,
+                "unregistered_at_en": unregistered_at_en,
+                "unregistered_at_ar": unregistered_at_ar,
             }
             send_dynamic_email(
                 template_name="learn_serve_unregistration_notification",
@@ -4722,8 +4862,8 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at_en}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -4732,8 +4872,8 @@ class UnregisterLearnServeOpportunityView(APIView):
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
-                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at_en}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at_ar}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 

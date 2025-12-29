@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import List
-from typing import Tuple
+from datetime import datetime
 
 from dateutil.relativedelta import relativedelta
 from django.db.models import Q
@@ -61,3 +60,66 @@ def build_stats_q_for_period(unit: str, duration: int, end_date: date | None = N
     # default to year
     years = compute_years(duration, end_date=end_date)
     return Q(year__in=years)
+
+
+def format_datetime_for_locale(
+    dt: datetime, locale: str = "en", format_type: str = "full"
+) -> str:
+    """
+    Format datetime with proper locale-specific AM/PM translation.
+
+    Args:
+        dt: datetime object to format
+        locale: 'en' or 'ar' for English or Arabic
+        format_type: 'full' for full date and time, 'time_only' for time only
+
+    Returns:
+        Formatted datetime string with proper AM/PM translation
+        Arabic uses: ص (AM) and م (PM)
+        English uses: AM and PM
+    """
+    if locale == "ar":
+        # Arabic format using ص (AM) and م (PM)
+        if format_type == "time_only":
+            # Format: HH:MM ص/م
+            hour = dt.hour
+            minute = dt.minute
+            if hour == 0:
+                hour_12 = 12
+                period = "ص"
+            elif hour < 12:
+                hour_12 = hour
+                period = "ص"
+            elif hour == 12:
+                hour_12 = 12
+                period = "م"
+            else:
+                hour_12 = hour - 12
+                period = "م"
+            return f"{hour_12:02d}:{minute:02d} {period}"
+        else:
+            # Format: DD/MM/YYYY الساعة HH:MM ص/م
+            date_part = dt.strftime("%d/%m/%Y")
+            hour = dt.hour
+            minute = dt.minute
+            if hour == 0:
+                hour_12 = 12
+                period = "ص"
+            elif hour < 12:
+                hour_12 = hour
+                period = "ص"
+            elif hour == 12:
+                hour_12 = 12
+                period = "م"
+            else:
+                hour_12 = hour - 12
+                period = "م"
+            return f"{date_part} الساعة {hour_12:02d}:{minute:02d} {period}"
+    else:
+        # English format
+        if format_type == "time_only":
+            # Format: HH:MM AM/PM
+            return dt.strftime("%I:%M %p")
+        else:
+            # Format: Month DD, YYYY at HH:MM AM/PM
+            return dt.strftime("%B %d, %Y at %I:%M %p")

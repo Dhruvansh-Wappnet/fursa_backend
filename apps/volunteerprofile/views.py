@@ -253,6 +253,19 @@ class AvailableVolunteersListView(generics.ListAPIView):
                 }
             )
 
+        # Validate that opportunity_id is a valid integer
+        try:
+            opportunity_id = int(opportunity_id)
+        except (ValueError, TypeError):
+            raise ValidationError(
+                {
+                    "error": {
+                        "en": "opportunity_id must be a valid integer",
+                        "ar": "يجب أن يكون معرف الفرصة رقمًا صحيحًا",
+                    }
+                }
+            )
+
         try:
             # Get base queryset of verified volunteer profiles
             queryset = VolunteerProfile.objects.filter(
