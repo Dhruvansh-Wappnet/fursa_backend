@@ -48,6 +48,7 @@ from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.base.utils import format_datetime_for_locale
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
 from apps.opportunity.constants import INTEREST_MAPPING
@@ -698,10 +699,18 @@ class EventViewSet(viewsets.ModelViewSet):
                 else event.created_by.email
             )
 
+            registration_time_en = format_datetime_for_locale(
+                registration_time, locale="en", format_type="full"
+            )
+            registration_time_ar = format_datetime_for_locale(
+                registration_time, locale="ar", format_type="full"
+            )
+
             context = {
                 "event": event,
                 "user": request.user,
-                "registration_time": registration_time,
+                "registration_time_en": registration_time_en,
+                "registration_time_ar": registration_time_ar,
             }
 
             send_dynamic_email(
@@ -722,8 +731,8 @@ class EventViewSet(viewsets.ModelViewSet):
             create_notification_for_users(
                 title_en=f"New registration for your '{event.title_en}' event",
                 title_ar=f"تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
-                message_en=f"{request.user.get_full_name()} has registered for your event on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your event on {registration_time_en}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في الحدث الخاص بك في {registration_time_ar}.",
                 user_ids=[creator_user_id],
             )
 
@@ -2098,11 +2107,19 @@ class UnregisterEventView(APIView):
             user = registration.user
             unregistration_time = timezone.now()
 
+            unregistration_time_en = format_datetime_for_locale(
+                unregistration_time, locale="en", format_type="full"
+            )
+            unregistration_time_ar = format_datetime_for_locale(
+                unregistration_time, locale="ar", format_type="full"
+            )
+
             # Send email notification to event creator
             context = {
                 "event": event,
                 "user": user,
-                "unregistration_time": unregistration_time,
+                "unregistration_time_en": unregistration_time_en,
+                "unregistration_time_ar": unregistration_time_ar,
             }
             send_dynamic_email(
                 template_name="event_unregistration_notification",
@@ -2115,8 +2132,8 @@ class UnregisterEventView(APIView):
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{event.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{event.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for the event on {unregistration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل في الحدث في {unregistration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for the event on {unregistration_time_en}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء التسجيل في الحدث في {unregistration_time_ar}.",
                 user_ids=[event.created_by.user.id],
             )
 
@@ -2125,8 +2142,8 @@ class UnregisterEventView(APIView):
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{event.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{event.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the event on {unregistration_time.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
-                message_ar=f"لقد ألغيت تسجيلك بنجاح في الحدث في {unregistration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                message_en=f"You have successfully cancelled your registration for the event on {unregistration_time_en}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في الحدث في {unregistration_time_ar}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
