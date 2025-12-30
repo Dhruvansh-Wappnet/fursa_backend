@@ -27,7 +27,8 @@ from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
-from apps.base.utils import build_stats_q_for_period
+from apps.base.utils import build_stats_q_from_date_range
+from apps.base.utils import calculate_fixed_cycle_dates
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import ScanPermission
@@ -687,13 +688,38 @@ class TopVolunteersView(generics.ListAPIView):
         return None
 
     def get(self, request, *args, **kwargs):
-        # Read admin-configured period (unit + duration)
+        # Read admin-configured period settings
         cfg = Config.objects.first()
-        unit = cfg.unit if cfg else "month"
-        duration = cfg.duration if cfg else 1
 
-        # Build Q filter for volunteer statistics according to unit/duration
-        period_q = build_stats_q_for_period(unit, duration)
+        # Get cycle configuration with defaults
+        cycle_type = cfg.cycle_type if cfg else "monthly"
+        cycle_scope = cfg.cycle_scope if cfg else "current"
+        cycle_year = cfg.cycle_year if cfg else None
+        cycle_index = cfg.cycle_index if cfg else None
+
+        # Calculate deterministic date range for the fixed calendar cycle
+        start_date, end_date = calculate_fixed_cycle_dates(
+            cycle_type=cycle_type,
+            cycle_scope=cycle_scope,
+            cycle_year=cycle_year,
+            cycle_index=cycle_index,
+        )
+
+        # Build Q filter from the date range
+        period_q = build_stats_q_from_date_range(start_date, end_date)
+
+        # Prepare cycle information for response
+        cycle_info = {
+            "cycle_type": cycle_type,
+            "cycle_scope": cycle_scope,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+
+        # Add cycle_year and cycle_index to response if they were used
+        if cycle_scope == "custom":
+            cycle_info["cycle_year"] = start_date.year
+            cycle_info["cycle_index"] = cycle_index
 
         # Aggregate per user across matching statistic rows (MONTHLY records only)
         # Exclude year-level records (month=NULL) to avoid double-counting
@@ -896,8 +922,7 @@ class TopVolunteersView(generics.ListAPIView):
                 ).data
                 if paginated_orgs is not None
                 else [],
-                "unit": unit,
-                "duration": duration,
+                **cycle_info,  # Include cycle_type or unit/duration dynamically
             }
             return self.get_paginated_response(response_data)
         else:
@@ -909,8 +934,7 @@ class TopVolunteersView(generics.ListAPIView):
                 "top_companies_and_government": TopCompanyGovernmentSerializer(
                     org_data, many=True
                 ).data,
-                "unit": unit,
-                "duration": duration,
+                **cycle_info,  # Include cycle_type or unit/duration dynamically
             }
             return CustomResponse(
                 data=response_data,
