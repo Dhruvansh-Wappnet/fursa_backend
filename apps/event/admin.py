@@ -51,6 +51,18 @@ class EventAdmin(admin.ModelAdmin):
     ]
     search_fields = ["title_en", "title_ar", "description_en", "description_ar"]
     inlines = [EventImageInline, EventSponsorImageInline]
+
+    # Exclude fields that are not needed for events
+    exclude = [
+        "attendance_type",
+        "due_date",
+        "registration_required",
+        "participants_needed",
+        "paid_registration",
+        "registration_fee",
+        "license_image",
+    ]
+
     readonly_fields = [
         "approval_status",
         "rejected_reason",

@@ -90,9 +90,55 @@ except admin.sites.NotRegistered:
     pass
 
 
+class ConfigAdminForm(forms.ModelForm):
+    """Custom form for Config admin."""
+
+    class Meta:
+        model = Config
+        fields = "__all__"
+
+
 @admin.register(Config)
 class ConfigAdmin(admin.ModelAdmin):
+    form = ConfigAdminForm
     exclude = ("deleted_at", "is_deleted")
+
+    fieldsets = (
+        (
+            "Achievement Cycle Configuration",
+            {
+                "fields": (
+                    "cycle_type",
+                    "cycle_scope",
+                    "cycle_year",
+                    "cycle_index",
+                ),
+                "description": (
+                    "Configure fixed calendar cycles for achievement rankings. "
+                    "The system automatically determines the current cycle based on today's date. "
+                    "Use 'custom' scope to specify a particular cycle."
+                ),
+            },
+        ),
+        (
+            "Volunteer Ban Settings",
+            {
+                "fields": (
+                    "number_of_opportunities",
+                    "time_duration",
+                    "time_unit",
+                ),
+                "description": "Configure automatic ban/unban settings for volunteers.",
+            },
+        ),
+        (
+            "Attendance Settings",
+            {
+                "fields": ("manual_attendance_threshold",),
+                "description": "Configure attendance-related thresholds.",
+            },
+        ),
+    )
 
     def has_add_permission(self, request):
         # Prevent adding more than one Config instance
@@ -112,6 +158,11 @@ class ConfigAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Disallow deletion from admin
         return False
+
+    # Attach JavaScript properly
+    class Media:
+        css = {"all": ("admin/css/config_cycle_toggle.css",)}
+        js = ("admin/js/config_cycle_toggle.js",)
 
 
 class BadgeAdmin(admin.ModelAdmin):

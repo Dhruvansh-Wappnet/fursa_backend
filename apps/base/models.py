@@ -119,23 +119,69 @@ class Config(BaseModel):
         ("years", "Years"),
     ]
 
-    # New choices for statistics listing period unit
+    # New choices for statistics listing period unit (DEPRECATED - use cycle_type instead)
     UNIT_CHOICES = [("month", "Month"), ("year", "Year")]
 
-    # Configurable unit for TopVolunteersView and similar listings
+    # Fixed calendar cycle type choices
+    CYCLE_TYPE_CHOICES = [
+        ("monthly", "Monthly (1st to last day of month)"),
+        ("quarterly", "Quarterly (Q1-Q4)"),
+        ("semi_annual", "Semi-Annual (Jan-Jun / Jul-Dec)"),
+        ("annual", "Annual (Jan 1 - Dec 31)"),
+    ]
+
+    # Cycle scope choices
+    CYCLE_SCOPE_CHOICES = [
+        ("current", "Current Cycle"),
+        ("previous", "Previous Cycle"),
+        ("custom", "Custom Cycle"),
+    ]
+
+    # Achievement Cycle Configuration
+    cycle_type = models.CharField(
+        max_length=20,
+        choices=CYCLE_TYPE_CHOICES,
+        default="monthly",
+        verbose_name="Cycle Type",
+        help_text="Type of fixed calendar cycle for achievement rankings.",
+    )
+
+    cycle_scope = models.CharField(
+        max_length=10,
+        choices=CYCLE_SCOPE_CHOICES,
+        default="current",
+        verbose_name="Cycle Scope",
+        help_text="Whether to show current, previous, or a custom cycle.",
+    )
+
+    cycle_year = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Cycle Year",
+        help_text="Year for custom cycle (only used when scope is 'custom'). Defaults to current year.",
+    )
+
+    cycle_index = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Cycle Index",
+        help_text="Cycle index: Monthly (1-12), Quarterly (1-4), Semi-Annual (1-2), Annual (1). Defaults to current cycle.",
+    )
+
+    # DEPRECATED: Configurable unit for TopVolunteersView (kept for backward compatibility)
     unit = models.CharField(
         max_length=10,
         choices=UNIT_CHOICES,
         default="month",
-        verbose_name="Achievement's section unit",
-        help_text="Unit of time for top-listings (month or year).",
+        verbose_name="Achievement's section unit (Deprecated)",
+        help_text="[DEPRECATED] Use cycle_type instead. Unit of time for top-listings (month or year).",
     )
 
-    # Configurable duration to look back from today (in units)
+    # DEPRECATED: Configurable duration to look back from today (kept for backward compatibility)
     duration = models.PositiveIntegerField(
         default=1,
-        verbose_name="Achievement's section duration",
-        help_text="Number of units to look back for top-listings (e.g., 3 months, 1 year).",
+        verbose_name="Achievement's section duration (Deprecated)",
+        help_text="[DEPRECATED] Use cycle_type instead. Number of units to look back for top-listings.",
     )
 
     number_of_opportunities = models.PositiveIntegerField(
