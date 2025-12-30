@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import mimetypes
+
+import requests
+from django.conf import settings
+from django.core.cache import cache
 from django.db import connection
+from django.http import HttpResponse
 from django.http import JsonResponse
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -119,6 +125,85 @@ def health_check(request):
         health_status["status"] = "unhealthy"
         health_status["error"] = str(e)
         return JsonResponse(health_status, status=503)
+
+
+@api_view(["GET", "OPTIONS"])
+@permission_classes([AllowAny])
+def proxy_image(request):
+    """
+    Proxy an image from S3 (or any URL) and return it with CORS headers.
+
+    Query params:
+      - url: full image URL (signed or public)
+      - key: S3 object key (will be joined with `AWS_S3_ENDPOINT_URL`)
+
+    Returns a streaming response with appropriate Content-Type and CORS headers.
+    """
+
+    # Handle preflight
+    if request.method == "OPTIONS":
+        resp = HttpResponse(status=204)
+        resp["Access-Control-Allow-Origin"] = "*"
+        resp["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        resp["Access-Control-Allow-Headers"] = "*"
+        return resp
+
+    url = request.GET.get("url")
+    key = request.GET.get("key") or request.GET.get("path")
+
+    if not url and not key:
+        return JsonResponse({"error": "Provide `url` or `key` query parameter."}, status=400)
+
+    if not url and key:
+        endpoint = getattr(settings, "AWS_S3_ENDPOINT_URL", "") or getattr(
+            settings, "MEDIA_URL", ""
+        )
+        endpoint = endpoint.rstrip("/")
+        url = f"{endpoint}/{key.lstrip('/')}"
+
+    cache_key = f"proxy_image:{url}"
+    cached = cache.get(cache_key)
+    if cached:
+        content, content_type = cached
+        resp = HttpResponse(content, content_type=content_type)
+        resp["Access-Control-Allow-Origin"] = "*"
+        resp["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        resp["Access-Control-Allow-Headers"] = "*"
+        return resp
+
+    try:
+        r = requests.get(url, stream=True, timeout=15)
+    except requests.RequestException as e:
+        return JsonResponse({"error": "Failed to fetch image", "detail": str(e)}, status=502)
+
+    if r.status_code != 200:
+        return JsonResponse(
+            {"error": "Upstream returned non-200", "status_code": r.status_code}, status=502
+        )
+
+    content_type = r.headers.get("Content-Type")
+    if not content_type:
+        content_type, _ = mimetypes.guess_type(url)
+        content_type = content_type or "application/octet-stream"
+
+    # Read content into memory for caching. For very large files consider streaming without caching.
+    try:
+        content = r.content
+    except Exception:
+        return JsonResponse({"error": "Failed to read image content"}, status=502)
+
+    # Cache the result for a short period
+    try:
+        cache.set(cache_key, (content, content_type), timeout=300)
+    except Exception:
+        # ignore cache errors
+        pass
+
+    resp = HttpResponse(content, content_type=content_type)
+    resp["Access-Control-Allow-Origin"] = "*"
+    resp["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    resp["Access-Control-Allow-Headers"] = "*"
+    return resp
 
 
 class CheckLicenseRequirementView(APIView):
