@@ -113,7 +113,18 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset.filter(approval_status="approved", is_deleted=False)
+        # Base filter: not deleted
+        queryset = self.queryset.filter(is_deleted=False)
+
+        # Approval status logic:
+        # - Approved items are visible to everyone
+        # - Pending/Rejected items are ONLY visible to their creator
+        if self.request.user.is_authenticated:
+            queryset = queryset.filter(
+                Q(approval_status="approved") | Q(created_by=self.request.user)
+            )
+        else:
+            queryset = queryset.filter(approval_status="approved")
 
         # Apply filters
         start_date = self.request.query_params.get("start_date")
@@ -428,6 +439,14 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return CustomResponse(
                 data=None,
+                message_en="Opportunity Not Found",
+                message_ar="الفرصة غير موجودة",
+                status_code=status.HTTP_404_NOT_FOUND,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
                 message_en="An unexpected error occurred.",
                 message_ar="حدث خطأ غير متوقع.",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -477,24 +496,50 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             )
             serializer.is_valid(raise_exception=True)
 
-            # Track which fields are being updated
+            # Check for meaningful updates (exclude image-only updates)
             updated_fields = []
-            for field in request.data:
-                if field in [
-                    "title_en",
-                    "title_ar",
-                    "description_en",
-                    "description_ar",
-                    "start_date",
-                    "end_date",
-                    "location_en",
-                    "location_ar",
-                ]:
-                    updated_fields.append(field)
+            ignored_fields = [
+                "license_image",
+                "opportunity_images",
+                "opportunity_sponsor_images",
+            ]
+
+            for field_name, new_value in serializer.validated_data.items():
+                # Skip ignored fields
+                if field_name in ignored_fields:
+                    continue
+
+                # Get model field name using serializer source
+                field = serializer.fields.get(field_name)
+                source = field.source if field and field.source else field_name
+
+                # Skip if source is nested or not on instance
+                if "." in source or not hasattr(instance, source):
+                    continue
+
+                old_value = getattr(instance, source)
+
+                # Handle ManyToMany/Manager
+                if hasattr(old_value, "all"):
+                    # Compare sets of IDs
+                    old_ids = set(old_value.values_list("id", flat=True))
+                    new_ids = set()
+                    if isinstance(new_value, list):
+                        for item in new_value:
+                            if hasattr(item, "id"):
+                                new_ids.add(item.id)
+                            else:
+                                new_ids.add(item)
+
+                    if old_ids != new_ids:
+                        updated_fields.append(field_name)
+                # Standard comparison
+                elif new_value != old_value:
+                    updated_fields.append(field_name)
 
             self.perform_update(serializer)
 
-            # Send notifications and emails to registered users if any fields were updated
+            # Send notifications ONLY if meaningful fields actually changed
             if updated_fields:
                 # Get all registered users for this opportunity
                 registered_users = LearnServeOpportunityRegistration.objects.filter(
@@ -959,6 +1004,13 @@ class GetOpportunityDetails(APIView):
         try:
             opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
 
+            # Check visibility:
+            # - Approved: Visible to everyone
+            # - Pending/Rejected: Only visible to creator
+            if opportunity.approval_status != "approved":
+                if not request.user.is_authenticated or opportunity.created_by != request.user:
+                    raise VolunteerOpportunity.DoesNotExist
+
             serializer = VolunteerOpportunitySerializer(
                 opportunity, context={"request": request}
             )
@@ -1031,21 +1083,6 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         latitude = self.request.data.get("latitude")
         longitude = self.request.data.get("longitude")
 
-        # Track which fields are being updated
-        updated_fields = []
-        for field in request.data:
-            if field in [
-                "title_en",
-                "title_ar",
-                "description_en",
-                "description_ar",
-                "start_date",
-                "end_date",
-                "location_en",
-                "location_ar",
-            ]:
-                updated_fields.append(field)
-
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
@@ -1059,6 +1096,43 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
+
+        # Check for meaningful updates (exclude image-only updates)
+        updated_fields = []
+        ignored_fields = ["license_image", "opportunity_images", "opportunity_sponsor_images"]
+
+        for field_name, new_value in serializer.validated_data.items():
+            # Skip ignored fields
+            if field_name in ignored_fields:
+                continue
+
+            # Get model field name using serializer source
+            field = serializer.fields.get(field_name)
+            source = field.source if field and field.source else field_name
+
+            # Skip if source is nested or not on instance
+            if "." in source or not hasattr(instance, source):
+                continue
+
+            old_value = getattr(instance, source)
+
+            # Handle ManyToMany/Manager
+            if hasattr(old_value, "all"):
+                # Compare sets of IDs
+                old_ids = set(old_value.values_list("id", flat=True))
+                new_ids = set()
+                if isinstance(new_value, list):
+                    for item in new_value:
+                        if hasattr(item, "id"):
+                            new_ids.add(item.id)
+                        else:
+                            new_ids.add(item)
+
+                if old_ids != new_ids:
+                    updated_fields.append(field_name)
+            # Standard comparison
+            elif new_value != old_value:
+                updated_fields.append(field_name)
         try:
             if latitude and longitude:
                 location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
@@ -1066,7 +1140,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
             else:
                 serializer.save()
 
-            # Send notifications and emails to registered users if any fields were updated
+            # Send notifications ONLY if meaningful fields actually changed
             if updated_fields:
                 # Get all registered users for this opportunity
                 registered_users = VolunteerOpportunityRegistration.objects.filter(
@@ -2837,6 +2911,15 @@ class ListAllOpportunities(APIView):
         events = Event.objects.filter(is_deleted=False).exclude(
             approval_status=OrganizationStatusChoices.REJECTED
         )
+
+        if user_id:
+            volunteer_opportunities = volunteer_opportunities.exclude(
+                approval_status=OrganizationStatusChoices.PENDING
+            )
+            learn_serve_opportunities = learn_serve_opportunities.exclude(
+                approval_status=OrganizationStatusChoices.PENDING
+            )
+            events = events.exclude(approval_status=OrganizationStatusChoices.PENDING)
 
         # Apply filter_type parameter for different filter options
         if filter_type:

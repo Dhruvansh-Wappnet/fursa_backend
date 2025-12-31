@@ -211,18 +211,8 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-
 /* User icon */
 .nav-item:nth-of-type(12) .fa-circle:before {
-    content: "\f509";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-.nav-item:nth-of-type(13) .fa-circle:before {
     content: "\f0c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -231,10 +221,21 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
+.nav-item:nth-of-type(13) .fa-circle:before {
+    content: "\f509";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+
 
 /* badge icon */
 .nav-item:nth-of-type(15) .fa-circle:before {
-    content: "\f559";
+    content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
@@ -244,7 +245,7 @@ a.nav-link.active p {
 
 /* Volunteer icon */
 .nav-item:nth-of-type(16) .fa-circle:before {
-    content: "\f4c0";
+    content: "\f559";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
