@@ -507,17 +507,26 @@ JAZZMIN_SETTINGS = {
     "custom_js": None,
     # Sidebar ordering - client requirements
     "order_with_respect_to": [
-        "base",  # 1. Base
-        "opportunity",  # 2. Opportunities
-        "event",  # 3. Event
-        "authentication",  # 4. User
-        "volunteerprofile",  # 5. Volunteer profile
-        "organizationprofile",  # 6. Organization profile
-        "sponsors",  # 7. Sponsor
-        "fursa_friend",  # 8. Forsa friends
-        "community",  # 9. Community
-        "email_template",  # 10. Email template
-        "faq",  # 11. FAQs
+        "base",
+        "opportunity",
+        "event",
+        # Ensure app labels are present so apps themselves keep intended position
+        "authentication",
+        # Explicit model ordering for the authentication app (models appear under the app)
+        "authentication.CustomUser",
+        "authentication.UserTypeApproval",
+        # Ensure volunteerprofile app label is present
+        "volunteerprofile",
+        # Explicit model ordering for the volunteerprofile app
+        "volunteerprofile.VolunteerProfile",
+        "volunteerprofile.Badge",
+        # Keep remaining apps in their prior order
+        "organizationprofile",
+        "sponsors",
+        "fursa_friend",
+        "community",
+        "email_template",
+        "faq",
     ],
 }
 

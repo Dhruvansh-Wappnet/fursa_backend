@@ -22,6 +22,14 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    cursor: pointer;
+    position: relative;
+    user-select: none;
+    transition: background-color 0.2s ease;
+}
+
+.category-header:hover {
+    background: #332d86;
 }
 
 .category-header i {
@@ -36,8 +44,44 @@
     color: #ffffff !important;
 }
 
+.category-toggle {
+    background: transparent;
+    border: none;
+    color: #ffffff;
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 5px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s ease;
+    margin-left: auto;
+}
+
+.category-toggle:hover {
+    transform: scale(1.1);
+}
+
+.category-toggle i {
+    transition: transform 0.3s ease;
+}
+
+.category-header.expanded .category-toggle i::before {
+    content: "\f068";
+    /* Font Awesome minus icon */
+}
+
 .category-templates {
     padding: 0;
+    max-height: 2000px;
+    overflow: hidden;
+    transition: max-height 0.4s ease-in-out, opacity 0.3s ease;
+    opacity: 1;
+}
+
+.category-templates.collapsed {
+    max-height: 0;
+    opacity: 0;
 }
 
 .category-table {
