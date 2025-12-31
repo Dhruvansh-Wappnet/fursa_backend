@@ -406,23 +406,45 @@ class Command(BaseCommand):
                 """,
             },
             # Opportunity Templates
+            # Volunteer Opportunity Approval
             {
-                "name": "opportunity_approval_email",
+                "name": "volunteer_opportunity_approval_email",
                 "language": "en",
-                "subject": "Opportunity Approved",
+                "subject": "Volunteer Opportunity Approved",
                 "content": """
                     <p>Dear {{ user.first_name }},</p>
-                    <p>We are pleased to inform you that your opportunity "<b>{{ opportunity_title }}</b>" has been approved.</p>
+                    <p>We are pleased to inform you that your volunteer opportunity "<b>{{ opportunity_title }}</b>" has been approved.</p>
                     <p>Thank you for your contribution!</p>
                 """,
             },
             {
-                "name": "opportunity_approval_email",
+                "name": "volunteer_opportunity_approval_email",
                 "language": "ar",
-                "subject": "تمت الموافقة على الفرصة",
+                "subject": "تمت الموافقة على فرصة التطوع",
                 "content": """
                     <p>عزيزي {{ user.first_name }},</p>
-                    <p>يسعدنا إعلامك بأنه تم الموافقة على فرصتك "<b>{{ opportunity_title }}</b>".</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على فرصة التطوع الخاصة بك "<b>{{ opportunity_title }}</b>".</p>
+                    <p>شكراً لك على مساهمتك!</p>
+                """,
+            },
+            # Learn & Share Opportunity Approval
+            {
+                "name": "learn_share_opportunity_approval_email",
+                "language": "en",
+                "subject": "Learn & Share Opportunity Approved",
+                "content": """
+                    <p>Dear {{ user.first_name }},</p>
+                    <p>We are pleased to inform you that your Learn & Share opportunity "<b>{{ opportunity_title }}</b>" has been approved.</p>
+                    <p>Thank you for your contribution!</p>
+                """,
+            },
+            {
+                "name": "learn_share_opportunity_approval_email",
+                "language": "ar",
+                "subject": "تمت الموافقة على فرصة التعلم والمشاركة",
+                "content": """
+                    <p>عزيزي {{ user.first_name }},</p>
+                    <p>يسعدنا إعلامك بأنه تم الموافقة على فرصة التعلم والمشاركة الخاصة بك "<b>{{ opportunity_title }}</b>".</p>
                     <p>شكراً لك على مساهمتك!</p>
                 """,
             },

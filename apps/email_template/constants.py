@@ -26,7 +26,8 @@ TEMPLATE_CHOICES = [
     ("organization_profile_approval", "Organization Profile Approval"),
     ("organization_profile_rejection", "Organization Profile Rejection"),
     # opportunity related templates
-    ("opportunity_approval_email", "Opportunity Approval Email"),
+    ("volunteer_opportunity_approval_email", "Volunteer Opportunity Approval Email"),
+    ("learn_share_opportunity_approval_email", "Learn & Share Opportunity Approval Email"),
     ("opportunity_rejection_email", "Opportunity Rejection Email"),
     ("opportunity_update_notification", "Opportunity Update Notification"),
     ("learn_serve_update_notification", "Learn & Share Update Notification"),

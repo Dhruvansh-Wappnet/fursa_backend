@@ -51,36 +51,65 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         """Return the category of the email template based on its name."""
         name = template_name.lower()
 
-        if "contact_us" in name:
-            return ("Contact Us", "fas fa-envelope", 1)
-        elif name in ["account_activation_email", "forgot_password"]:
-            return ("Authentication", "fas fa-key", 2)
-        elif any(word in name for word in ["forbidden_words", "contact_post_creator"]):
-            return ("Community", "fas fa-users", 3)
-        elif "sponsor" in name:
-            return ("Sponsor", "fas fa-hand-holding-usd", 4)
-        elif "organization_profile" in name:
-            return ("Organization Profile", "fas fa-building", 5)
-        elif "volunteer" in name and "learn" not in name:
-            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
-        elif "role_update" in name:
-            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
-        elif "learn_serve" in name or "learnserve" in name:
-            return ("Learn & Share", "fas fa-graduation-cap", 7)
-        elif "event" in name:
-            return ("Event", "fas fa-calendar-alt", 8)
-        elif "ban" in name or "unban" in name:
-            return ("Ban/Unban", "fas fa-ban", 9)
-        elif "scan_permission" in name:
-            return ("Scan Permission", "fas fa-qrcode", 10)
-        elif any(word in name for word in ["reminder", "day_of", "completion"]):
-            return ("Reminders & Notifications", "fas fa-bell", 11)
-        elif "admin_notification" in name:
+        # Admin Notifications (Priority: Check this first to catch all admin-bound emails)
+        if (
+            "admin_notification" in name
+            or "deletion_request_admin" in name
+            or "new_sponsor_admin" in name
+            or "forbidden_words_admin" in name
+            or "forbidden_words_reply_admin" in name
+            or "contact_us" in name
+            or "admin_user_ban" in name
+        ):
             return ("Admin Notifications", "fas fa-cog", 12)
-        elif "fursa_friend" in name or "forsa_friend" in name:
+
+        # Authentication
+        if name in ["account_activation_email", "forgot_password"]:
+            return ("Authentication", "fas fa-key", 2)
+
+        # Community
+        if any(word in name for word in ["forbidden_words", "contact_post_creator"]):
+            return ("Community", "fas fa-users", 3)
+
+        # Sponsor
+        if "sponsor" in name:
+            return ("Sponsor", "fas fa-hand-holding-usd", 4)
+
+        # Organization Profile
+        if "organization_profile" in name:
+            return ("Organization Profile", "fas fa-building", 5)
+
+        # Opportunity (Volunteer)
+        if "volunteer" in name and "learn" not in name:
+            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
+        if "role_update" in name:
+            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
+
+        # Learn & Share
+        if "learn_serve" in name or "learnserve" in name:
+            return ("Learn & Share", "fas fa-graduation-cap", 7)
+
+        # Event
+        if "event" in name:
+            return ("Event", "fas fa-calendar-alt", 8)
+
+        # Ban/Unban
+        if "ban" in name or "unban" in name:
+            return ("Ban/Unban", "fas fa-ban", 9)
+
+        # Scan Permission
+        if "scan_permission" in name:
+            return ("Scan Permission", "fas fa-qrcode", 10)
+
+        # Reminders & Notifications
+        if any(word in name for word in ["reminder", "day_of", "completion"]):
+            return ("Reminders & Notifications", "fas fa-bell", 11)
+
+        # Forsa Friend
+        if "fursa_friend" in name or "forsa_friend" in name:
             return ("Forsa Friend", "fas fa-user-friends", 13)
-        else:
-            return ("Other", "fas fa-file", 99)
+
+        return ("Other", "fas fa-file", 99)
 
     def changelist_view(self, request, extra_context=None):
         """Override to add grouped templates to context."""
@@ -110,6 +139,10 @@ class EmailTemplateAdmin(admin.ModelAdmin):
                             "templates": [],
                         }
                     grouped_templates["Other"]["templates"].append(obj)
+
+            # Sort templates within each category: Name ASC, Language ASC (ar before en)
+            for category_data in grouped_templates.values():
+                category_data["templates"].sort(key=lambda x: (x.name, x.language))
 
             # Keep ALL categories (including empty ones) to maintain consistent order
             response.context_data["grouped_templates"] = grouped_templates
@@ -149,7 +182,7 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         return False
 
     class Media:
-        js = ("admin/js/email_template_preview.js",)
+        js = ("admin/js/email_template_preview.js", "admin/js/email_template_toggle.js")
         css = {"all": ("admin/css/email_template_grouped.css",)}
 
 

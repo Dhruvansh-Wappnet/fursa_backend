@@ -97,7 +97,15 @@ class EventViewSet(viewsets.ModelViewSet):
 
         # Only filter by approval status for list and retrieve actions for non-staff users
         if self.action in ["list", "retrieve"] and not self.request.user.is_staff:
-            queryset = queryset.filter(approval_status=OrganizationStatusChoices.APPROVED)
+            if self.request.user.is_authenticated:
+                # Authenticated users see approved events OR their own events
+                queryset = queryset.filter(
+                    Q(approval_status=OrganizationStatusChoices.APPROVED)
+                    | Q(created_by__user=self.request.user)
+                )
+            else:
+                # Anonymous users only see approved events
+                queryset = queryset.filter(approval_status=OrganizationStatusChoices.APPROVED)
 
         # Extract query parameters
         event_type = self.request.query_params.get("event")
@@ -645,6 +653,14 @@ class EventViewSet(viewsets.ModelViewSet):
                 message_ar="حدث خطأ في التحقق.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=e.detail,
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
+                message_en="Event Not Found",
+                message_ar="الحدث غير موجود",
+                status_code=status.HTTP_404_NOT_FOUND,
+                errors={"error": {"en": str(e), "ar": str(e)}},
             )
         except Exception as e:
             return CustomResponse(

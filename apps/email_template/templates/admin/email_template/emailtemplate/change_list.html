@@ -7,11 +7,14 @@
     {% for category, data in grouped_templates.items %}
     {% if data.templates %}
     <div class="template-category-section">
-        <h2 class="category-header">
+        <h2 class="category-header" data-category="{{ category }}">
             <!-- <i class="{{ data.icon }}"></i> -->
             <span>{{ category }}</span>
+            <button type="button" class="category-toggle" aria-label="Toggle category">
+                <i class="fas fa-plus"></i>
+            </button>
         </h2>
-        <div class="category-templates">
+        <div class="category-templates collapsed">
             <table class="category-table">
                 <thead>
                     <tr>

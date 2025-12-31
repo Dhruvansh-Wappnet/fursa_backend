@@ -143,7 +143,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="volunteer_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
@@ -671,7 +671,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="learn_share_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
