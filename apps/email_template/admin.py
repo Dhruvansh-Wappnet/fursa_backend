@@ -21,8 +21,8 @@ CATEGORY_ORDER = [
     ("Community", "fas fa-users", 3),
     ("Sponsor", "fas fa-hand-holding-usd", 4),
     ("Organization Profile", "fas fa-building", 5),
-    ("Opportunity (Volunteer)", "fas fa-hands-helping", 6),
-    ("Learn & Share", "fas fa-graduation-cap", 7),
+    ("Volunteer Opportunity", "fas fa-hands-helping", 6),
+    ("Learn & Share Opportunity", "fas fa-graduation-cap", 7),
     ("Event", "fas fa-calendar-alt", 8),
     ("Ban/Unban", "fas fa-ban", 9),
     ("Scan Permission", "fas fa-qrcode", 10),
@@ -79,15 +79,15 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         if "organization_profile" in name:
             return ("Organization Profile", "fas fa-building", 5)
 
-        # Opportunity (Volunteer)
+        # Volunteer Opportunity
         if "volunteer" in name and "learn" not in name:
-            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
+            return ("Volunteer Opportunity", "fas fa-hands-helping", 6)
         if "role_update" in name:
-            return ("Opportunity (Volunteer)", "fas fa-hands-helping", 6)
+            return ("Volunteer Opportunity", "fas fa-hands-helping", 6)
 
         # Learn & Share
-        if "learn_serve" in name or "learnserve" in name:
-            return ("Learn & Share", "fas fa-graduation-cap", 7)
+        if "learn_serve" in name or "learnserve" in name or "learn_share" in name:
+            return ("Learn & Share Opportunity", "fas fa-graduation-cap", 7)
 
         # Event
         if "event" in name:
