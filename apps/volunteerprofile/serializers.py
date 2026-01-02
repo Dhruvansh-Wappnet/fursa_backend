@@ -250,10 +250,10 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         ).aggregate(
             total_hours=Sum("volunteer_hours"),
             total_opportunities=Sum("opportunities_participated"),
-            total_certificates=Sum("certificates_earned"),
+            # total_certificates=Sum("certificates_earned"),
             opportunities_organized=Sum("opportunities_organized"),
         )
-
+        total_certificates = obj.total_certificates
         return {
             "current_year": {
                 "hours": obj.current_year_hours,
@@ -265,9 +265,9 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
                 "total_opportunities": round(stats["total_opportunities"], 2)
                 if stats["total_opportunities"]
                 else 0,
-                "total_certificates": round(stats["total_certificates"], 2)
-                if stats["total_certificates"]
-                else 0,
+                "total_certificates": total_certificates,
+                # if stats["total_certificates"]
+                # else 0,
                 "opportunities_organized": round(stats["opportunities_organized"], 2)
                 if stats["opportunities_organized"]
                 else 0,

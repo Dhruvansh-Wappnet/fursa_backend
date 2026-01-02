@@ -167,15 +167,17 @@ class CustomUserAdmin(UserAdmin):
         ),
     )
 
+    readonly_fields = ["password"]
+
     def get_readonly_fields(self, request, obj=None):
         """
-        Make `email` read-only after creation to prevent accidental changes.
+        Make `email` and `password` read-only after creation to prevent accidental changes.
         """
         if obj:  # Editing an existing object
             # Prevent admin from changing user_type after creation (affects flow)
             # and show a custom readonly display (`user_type_display`) so label can be 'Entity'
-            return ("email", "user_type_display")
-        return ()
+            return ("email", "user_type_display", "password")
+        return ("password",)  # Password is always readonly
 
     def ban_unban_button(self, obj):
         """
