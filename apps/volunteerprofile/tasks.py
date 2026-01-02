@@ -115,6 +115,7 @@ def update_all_statistics():
 
             # Monthly breakdowns (year, month) -> values
             monthly_participation_hours_volunteer = {}
+            # Track opportunities by END_DATE to count each opportunity once in completion year/month
             monthly_participation_opps_volunteer = {}
 
             # --- VolunteerOpportunity attendance processing ---
@@ -126,64 +127,93 @@ def update_all_statistics():
                 registration__opportunity__is_deleted=False,
             ).select_related("registration__opportunity")
 
+            # First pass: group attendances by opportunity to detect multi-year participation
+            opp_attendance_map = {}  # opp_id -> list of (attended_date, total_hours, opp)
             for att in volunteer_attendances:
                 opp = att.registration.opportunity
                 if not opp:
                     continue
+                if opp.id not in opp_attendance_map:
+                    opp_attendance_map[opp.id] = []
+                opp_attendance_map[opp.id].append(
+                    (att.attended_date, att.total_hours or 0, opp)
+                )
 
-                total_hours = att.total_hours or 0
+            # Second pass: process each opportunity and decide attribution logic
+            for opp_id, attendances in opp_attendance_map.items():
+                opp = attendances[0][2]  # Get opportunity from first attendance
 
-                # If attendance has a specific attended_date, attribute to that day
-                if att.attended_date:
-                    y = att.attended_date.year
-                    m = att.attended_date.month
-                    monthly_participation_hours_volunteer[(y, m)] = (
-                        monthly_participation_hours_volunteer.get((y, m), 0) + total_hours
-                    )
-                    monthly_participation_opps_volunteer.setdefault((y, m), set()).add(opp.id)
-                    continue
+                # Collect all attended dates and check if they span multiple months
+                attended_year_months = set()
+                for attended_date, _, _ in attendances:
+                    if attended_date:
+                        attended_year_months.add((attended_date.year, attended_date.month))
 
-                # Fallback: if opportunity spans multiple days and attendance has total_hours,
-                # distribute evenly across days between start_date and end_date
-                if getattr(opp, "start_date", None) and getattr(opp, "end_date", None):
-                    days = (opp.end_date - opp.start_date).days + 1
-                    if days <= 0:
-                        days = 1
-                    if total_hours and total_hours > 0:
-                        per_day = total_hours / days
-                    else:
-                        # Estimate per-day using opportunity start/end times or default 8
-                        if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
-                            per_day = (
-                                datetime.combine(date.min, opp.end_time)
-                                - datetime.combine(date.min, opp.start_time)
-                            ).total_seconds() / 3600
-                        else:
-                            per_day = 8
+                # Check if user attended across multiple months (same year or different years)
+                spans_multiple_months = len(attended_year_months) > 1
 
-                    for d in range(days):
-                        day = opp.start_date + timedelta(days=d)
-                        y = day.year
-                        m = day.month
+                # Process hours for each attendance
+                for attended_date, total_hours, _ in attendances:
+                    if attended_date:
+                        y = attended_date.year
+                        m = attended_date.month
                         monthly_participation_hours_volunteer[(y, m)] = (
-                            monthly_participation_hours_volunteer.get((y, m), 0) + per_day
+                            monthly_participation_hours_volunteer.get((y, m), 0) + total_hours
                         )
-                        monthly_participation_opps_volunteer.setdefault((y, m), set()).add(
-                            opp.id
-                        )
-                    continue
+                    elif getattr(opp, "start_date", None) and getattr(opp, "end_date", None):
+                        # Fallback: split hours across opportunity window
+                        days = (opp.end_date - opp.start_date).days + 1
+                        if days <= 0:
+                            days = 1
+                        if total_hours and total_hours > 0:
+                            per_day = total_hours / days
+                        else:
+                            if getattr(opp, "start_time", None) and getattr(
+                                opp, "end_time", None
+                            ):
+                                per_day = (
+                                    datetime.combine(date.min, opp.end_time)
+                                    - datetime.combine(date.min, opp.start_time)
+                                ).total_seconds() / 3600
+                            else:
+                                per_day = 8
+                        for d in range(days):
+                            day = opp.start_date + timedelta(days=d)
+                            y = day.year
+                            m = day.month
+                            monthly_participation_hours_volunteer[(y, m)] = (
+                                monthly_participation_hours_volunteer.get((y, m), 0) + per_day
+                            )
 
-                # Final fallback: attribute to opportunity start_date month if present
-                if getattr(opp, "start_date", None):
-                    y = opp.start_date.year
-                    m = opp.start_date.month
-                    monthly_participation_hours_volunteer[(y, m)] = (
-                        monthly_participation_hours_volunteer.get((y, m), 0) + total_hours
+                # OPPORTUNITY COUNT: decide attribution based on attendance pattern
+                if spans_multiple_months and getattr(opp, "end_date", None):
+                    # Multi-month attendance: count at end_date only
+                    ey = opp.end_date.year
+                    em = opp.end_date.month
+                    monthly_participation_opps_volunteer.setdefault((ey, em), set()).add(
+                        opp_id
                     )
-                    monthly_participation_opps_volunteer.setdefault((y, m), set()).add(opp.id)
+                else:
+                    # Single-month or single-day attendance: count at each attended month
+                    for attended_date, _, _ in attendances:
+                        if attended_date:
+                            y = attended_date.year
+                            m = attended_date.month
+                            monthly_participation_opps_volunteer.setdefault((y, m), set()).add(
+                                opp_id
+                            )
+                        elif getattr(opp, "end_date", None):
+                            # Fallback to end_date if no attended_date
+                            ey = opp.end_date.year
+                            em = opp.end_date.month
+                            monthly_participation_opps_volunteer.setdefault(
+                                (ey, em), set()
+                            ).add(opp_id)
+                            break  # Only add once
 
             # --- LearnServe participation (split across days) ---
             monthly_participation_hours_learnserve = {}
+            # Track LearnServe opportunities by END_DATE
             monthly_participation_opps_learnserve = {}
 
             learn_regs = LearnServeOpportunityRegistration.objects.filter(
@@ -221,7 +251,7 @@ def update_all_statistics():
                 else:
                     hours_per_day = 8
 
-                # Distribute per-day hours for each attended registration
+                # HOURS: Distribute per-day hours for each attended registration
                 for d in range(days_diff):
                     day = opp.start_date + timedelta(days=d)
                     y = day.year
@@ -229,7 +259,11 @@ def update_all_statistics():
                     monthly_participation_hours_learnserve[(y, m)] = (
                         monthly_participation_hours_learnserve.get((y, m), 0) + hours_per_day
                     )
-                    monthly_participation_opps_learnserve.setdefault((y, m), set()).add(opp.id)
+
+                # OPPORTUNITY COUNT: attribute by end_date only (once per opportunity)
+                ey = opp.end_date.year
+                em = opp.end_date.month
+                monthly_participation_opps_learnserve.setdefault((ey, em), set()).add(opp.id)
 
             # ============ UPDATE VOLUNTEER STATISTICS (MONTHLY) ============
             all_month_keys = set(monthly_participation_hours_volunteer.keys()) | set(
@@ -268,6 +302,41 @@ def update_all_statistics():
                 if fields_to_update_m:
                     stats_m.save(update_fields=fields_to_update_m)
                     updated_volunteer_statistics += 1
+
+            # Clear any existing monthly VolunteerStatistics rows that are no longer
+            # represented in the computed monthly participation data (deleted attendances)
+            try:
+                existing_keys = set(
+                    VolunteerStatistics.objects.filter(
+                        user=user, month__isnull=False
+                    ).values_list("year", "month")
+                )
+                stale_keys = existing_keys - all_month_keys
+                for ey, em in stale_keys:
+                    try:
+                        stale = VolunteerStatistics.objects.get(user=user, year=ey, month=em)
+                        changed = False
+                        if stale.volunteer_hours != 0:
+                            stale.volunteer_hours = 0
+                            changed = True
+                        if stale.opportunities_participated != 0:
+                            stale.opportunities_participated = 0
+                            changed = True
+                        if changed:
+                            stale.save(
+                                update_fields=[
+                                    f
+                                    for f in ["volunteer_hours", "opportunities_participated"]
+                                    if getattr(stale, f) is not None
+                                ]
+                            )
+                            updated_volunteer_statistics += 1
+                    except VolunteerStatistics.DoesNotExist:
+                        continue
+            except Exception as e:
+                logger.error(
+                    f"Error clearing stale monthly VolunteerStatistics for user {user.id}: {e}"
+                )
 
             # ============ UPDATE VOLUNTEER PROFILE ============
 
@@ -345,7 +414,7 @@ def update_all_statistics():
                 years_to_ensure = monthly_years | existing_years
 
                 for y in years_to_ensure:
-                    # Aggregate from monthly rows (month IS NOT NULL)
+                    # Aggregate from monthly rows (month IS NOT NULL) - sum both hours AND opportunities
                     agg = VolunteerStatistics.objects.filter(
                         user=user, year=y, month__isnull=False
                     ).aggregate(
@@ -541,6 +610,43 @@ def update_all_statistics():
                 if fields:
                     stats.save(update_fields=fields)
                     updated_org_statistics += 1
+
+            # Clear any existing monthly OrganizationStatistics rows that are no longer
+            # represented in the computed organization data (deleted opps/attendances/sponsors)
+            try:
+                existing_org_keys = set(
+                    OrganizationStatistics.objects.filter(
+                        user=user, month__isnull=False
+                    ).values_list("year", "month")
+                )
+                stale_org_keys = existing_org_keys - month_keys
+                for ey, em in stale_org_keys:
+                    try:
+                        stale = OrganizationStatistics.objects.get(
+                            user=user, year=ey, month=em
+                        )
+                        fields = []
+                        if stale.vol_opportunity_organized != 0:
+                            stale.vol_opportunity_organized = 0
+                            fields.append("vol_opportunity_organized")
+                        if stale.learn_opportunity_organized != 0:
+                            stale.learn_opportunity_organized = 0
+                            fields.append("learn_opportunity_organized")
+                        if stale.organization_hours != 0:
+                            stale.organization_hours = 0
+                            fields.append("organization_hours")
+                        if stale.sponsored != 0:
+                            stale.sponsored = 0
+                            fields.append("sponsored")
+                        if fields:
+                            stale.save(update_fields=fields)
+                            updated_org_statistics += 1
+                    except OrganizationStatistics.DoesNotExist:
+                        continue
+            except Exception as e:
+                logger.error(
+                    f"Error clearing stale monthly OrganizationStatistics for user {user.id}: {e}"
+                )
 
             # Ensure year-level OrganizationStatistics exist and aggregate monthly data
             try:
