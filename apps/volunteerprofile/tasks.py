@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from datetime import date
 from datetime import datetime
+from datetime import timedelta
 from io import BytesIO
 
 from celery import shared_task
@@ -20,7 +21,6 @@ from apps.base.models import MasterChoice
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import OpportunitySponsorImage
-from apps.opportunity.models import OpportunityStatusChoices
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityAttendance
 from apps.organizationprofile.models import OrganizationProfile
@@ -102,7 +102,6 @@ def update_all_statistics():
 
     now = timezone.now()
     current_year = now.year
-    today = now.date()
     updated_volunteer_profiles = 0
     updated_volunteer_statistics = 0
     updated_org_statistics = 0
@@ -114,7 +113,11 @@ def update_all_statistics():
 
             # ============ PARTICIPATION STATISTICS ============
 
-            # --- VolunteerOpportunity participation ---
+            # Monthly breakdowns (year, month) -> values
+            monthly_participation_hours_volunteer = {}
+            monthly_participation_opps_volunteer = {}
+
+            # --- VolunteerOpportunity attendance processing ---
             volunteer_attendances = VolunteerOpportunityAttendance.objects.filter(
                 registration__user=user,
                 is_attended=True,
@@ -123,48 +126,63 @@ def update_all_statistics():
                 registration__opportunity__is_deleted=False,
             ).select_related("registration__opportunity")
 
-            yearly_participation_hours_volunteer = {}
-            yearly_participation_opps_volunteer = {}
-            # Monthly breakdowns (year, month) -> values
-            monthly_participation_hours_volunteer = {}
-            monthly_participation_opps_volunteer = {}
-
             for att in volunteer_attendances:
                 opp = att.registration.opportunity
                 if not opp:
                     continue
-                # Derive year and month from attendance.attended_date when present,
-                # otherwise fall back to opportunity.start_date or current_year
-                att_date = att.attended_date or getattr(opp, "start_date", None)
-                if att_date:
-                    year = att_date.year
-                    month = att_date.month
-                else:
-                    year = current_year
-                    month = None
 
-                # Use total_hours from attendance record
                 total_hours = att.total_hours or 0
 
-                # Yearly aggregation
-                yearly_participation_hours_volunteer[year] = (
-                    yearly_participation_hours_volunteer.get(year, 0) + total_hours
-                )
-                yearly_participation_opps_volunteer.setdefault(year, set()).add(opp.id)
-
-                # Monthly aggregation (only when month is known)
-                if month:
-                    monthly_participation_hours_volunteer[(year, month)] = (
-                        monthly_participation_hours_volunteer.get((year, month), 0)
-                        + total_hours
+                # If attendance has a specific attended_date, attribute to that day
+                if att.attended_date:
+                    y = att.attended_date.year
+                    m = att.attended_date.month
+                    monthly_participation_hours_volunteer[(y, m)] = (
+                        monthly_participation_hours_volunteer.get((y, m), 0) + total_hours
                     )
-                    monthly_participation_opps_volunteer.setdefault((year, month), set()).add(
-                        opp.id
-                    )
+                    monthly_participation_opps_volunteer.setdefault((y, m), set()).add(opp.id)
+                    continue
 
-            # --- LearnServe participation ---
-            yearly_participation_hours_learnserve = {}
-            yearly_participation_opps_learnserve = {}
+                # Fallback: if opportunity spans multiple days and attendance has total_hours,
+                # distribute evenly across days between start_date and end_date
+                if getattr(opp, "start_date", None) and getattr(opp, "end_date", None):
+                    days = (opp.end_date - opp.start_date).days + 1
+                    if days <= 0:
+                        days = 1
+                    if total_hours and total_hours > 0:
+                        per_day = total_hours / days
+                    else:
+                        # Estimate per-day using opportunity start/end times or default 8
+                        if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
+                            per_day = (
+                                datetime.combine(date.min, opp.end_time)
+                                - datetime.combine(date.min, opp.start_time)
+                            ).total_seconds() / 3600
+                        else:
+                            per_day = 8
+
+                    for d in range(days):
+                        day = opp.start_date + timedelta(days=d)
+                        y = day.year
+                        m = day.month
+                        monthly_participation_hours_volunteer[(y, m)] = (
+                            monthly_participation_hours_volunteer.get((y, m), 0) + per_day
+                        )
+                        monthly_participation_opps_volunteer.setdefault((y, m), set()).add(
+                            opp.id
+                        )
+                    continue
+
+                # Final fallback: attribute to opportunity start_date month if present
+                if getattr(opp, "start_date", None):
+                    y = opp.start_date.year
+                    m = opp.start_date.month
+                    monthly_participation_hours_volunteer[(y, m)] = (
+                        monthly_participation_hours_volunteer.get((y, m), 0) + total_hours
+                    )
+                    monthly_participation_opps_volunteer.setdefault((y, m), set()).add(opp.id)
+
+            # --- LearnServe participation (split across days) ---
             monthly_participation_hours_learnserve = {}
             monthly_participation_opps_learnserve = {}
 
@@ -179,90 +197,45 @@ def update_all_statistics():
                 if not opp or not opp.start_date or not opp.end_date:
                     continue
 
-                year = opp.start_date.year
-                month = opp.start_date.month
+                # Only Course and Internship contribute to LearnServe hours
+                if not (
+                    opp._learning_type
+                    and opp._learning_type.value_en in ["Course", "Internship"]
+                ):
+                    continue
+                if not reg.is_attended:
+                    continue
 
-                # LearnServe count statistics only for Course and Internship
-                if opp._learning_type and opp._learning_type.value_en in [
-                    "Course",
-                    "Internship",
-                ]:
-                    if not reg.is_attended:
-                        continue
+                days_diff = (opp.end_date - opp.start_date).days + 1
+                if days_diff <= 0:
+                    days_diff = 1
 
-                    days_diff = (opp.end_date - opp.start_date).days + 1
-                    hours_per_day = 0
-
-                    # Check if start_time and end_time are provided
-                    if opp.start_time and opp.end_time:
-                        try:
-                            hours_per_day = (
-                                datetime.combine(date.min, opp.end_time)
-                                - datetime.combine(date.min, opp.start_time)
-                            ).total_seconds() / 3600
-                            logger.debug(
-                                f"LearnServe Opp {opp.id} ({opp.title_en}): "
-                                f"start_time={opp.start_time}, end_time={opp.end_time}, "
-                                f"hours_per_day={hours_per_day}"
-                            )
-                        except Exception as e:
-                            logger.error(
-                                f"Error calculating hours for LearnServe Opp {opp.id}: {e}"
-                            )
-                            hours_per_day = 8
-                    else:
-                        # Default to 8 hours per day if times are not specified
+                if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
+                    try:
+                        hours_per_day = (
+                            datetime.combine(date.min, opp.end_time)
+                            - datetime.combine(date.min, opp.start_time)
+                        ).total_seconds() / 3600
+                    except Exception:
                         hours_per_day = 8
-                        logger.debug(
-                            f"LearnServe Opp {opp.id} ({opp.title_en}): "
-                            f"No start/end time, using default {hours_per_day} hours/day"
-                        )
+                else:
+                    hours_per_day = 8
 
-                    # Since LearnServe doesn't have day-wise attendance model yet,
-                    # we assume is_attended=True means they attended all days.
-
-                    total_hours = days_diff * hours_per_day
-
-                    # Monthly aggregation
-                    monthly_participation_hours_learnserve[(year, month)] = (
-                        monthly_participation_hours_learnserve.get((year, month), 0)
-                        + total_hours
+                # Distribute per-day hours for each attended registration
+                for d in range(days_diff):
+                    day = opp.start_date + timedelta(days=d)
+                    y = day.year
+                    m = day.month
+                    monthly_participation_hours_learnserve[(y, m)] = (
+                        monthly_participation_hours_learnserve.get((y, m), 0) + hours_per_day
                     )
-                    monthly_participation_opps_learnserve.setdefault((year, month), set()).add(
-                        opp.id
-                    )
+                    monthly_participation_opps_learnserve.setdefault((y, m), set()).add(opp.id)
 
-                    logger.debug(
-                        f"LearnServe Opp {opp.id}: days={days_diff}, "
-                        f"hours_per_day={hours_per_day}, total_hours={total_hours}"
-                    )
-
-                    yearly_participation_hours_learnserve[year] = (
-                        yearly_participation_hours_learnserve.get(year, 0) + total_hours
-                    )
-                    yearly_participation_opps_learnserve.setdefault(year, set()).add(opp.id)
-
-            # ============ COMBINE PARTICIPATION + ORGANIZED HOURS ============
-
-            # Get all years where volunteer has activity or existing statistics
-            existing_years = set(
-                VolunteerStatistics.objects.filter(user=user).values_list("year", flat=True)
-            )
-
-            all_years = (  # noqa
-                set(yearly_participation_hours_volunteer.keys())
-                | set(yearly_participation_hours_learnserve.keys())
-                | set(yearly_participation_opps_volunteer.keys())
-                | set(yearly_participation_opps_learnserve.keys())
-                | existing_years
-            )
-
-            # Also collect all month keys
+            # ============ UPDATE VOLUNTEER STATISTICS (MONTHLY) ============
             all_month_keys = set(monthly_participation_hours_volunteer.keys()) | set(
                 monthly_participation_hours_learnserve.keys()
             )
 
-            # ============ UPDATE VOLUNTEER STATISTICS (MONTHLY) ============
             for y, m in all_month_keys:
                 participation_hours_vol_m = monthly_participation_hours_volunteer.get(
                     (y, m), 0
@@ -296,32 +269,24 @@ def update_all_statistics():
                     stats_m.save(update_fields=fields_to_update_m)
                     updated_volunteer_statistics += 1
 
-            # NOTE: Do NOT create separate year-level statistics rows (month=NULL).
-            # All statistics are stored as month-scoped rows. Yearly aggregates
-            # should be computed by summing month rows when needed (views/queries).
-            # Therefore we intentionally skip creating/updating year-scoped rows here.
-
             # ============ UPDATE VOLUNTEER PROFILE ============
 
-            # Calculate totals from VolunteerStatistics
+            # Calculate totals from VolunteerStatistics (monthly records only)
             total_volunteer_hours_all_time = (
-                VolunteerStatistics.objects.filter(
-                    user=user,
-                    month__isnull=False,  # Only monthly records, exclude year-level summaries
-                ).aggregate(total=Sum("volunteer_hours"))["total"]
+                VolunteerStatistics.objects.filter(user=user, month__isnull=False).aggregate(
+                    total=Sum("volunteer_hours")
+                )["total"]
                 or 0
             )
 
-            # Current year hours (participation only)
-            current_year_participation_vol = yearly_participation_hours_volunteer.get(
-                current_year, 0
-            )
-            current_year_participation_learn = yearly_participation_hours_learnserve.get(
-                current_year, 0
-            )
-            current_year_hours_total = (
-                current_year_participation_vol + current_year_participation_learn
-            )
+            # Current year hours: sum monthly dict entries for current_year
+            current_year_hours_total = 0
+            for (y, m), hrs in list(monthly_participation_hours_volunteer.items()):
+                if y == current_year:
+                    current_year_hours_total += hrs
+            for (y, m), hrs in list(monthly_participation_hours_learnserve.items()):
+                if y == current_year:
+                    current_year_hours_total += hrs
 
             # Update VolunteerProfile
             profile_fields_to_update = []
@@ -346,18 +311,6 @@ def update_all_statistics():
                 .count()
             )
 
-            # strict_learn_count = (
-            #     LearnServeOpportunity.objects.filter(
-            #         learn_serve_registrations__user=user,
-            #         learn_serve_registrations__is_attended=True,
-            #         learn_serve_registrations__is_deleted=False,
-            #         is_deleted=False,
-            #         _learning_type__value_en__in=["Course", "Internship"],
-            #     )
-            #     .distinct()
-            #     .count()
-            # )
-
             strict_total_opportunities = strict_vol_count
 
             if volunteer.total_opportunities != strict_total_opportunities:
@@ -374,6 +327,64 @@ def update_all_statistics():
 
         except Exception as e:
             logger.error(f"Error syncing VolunteerProfile {volunteer.id}: {str(e)}")
+        else:
+            # After successful volunteer processing, ensure year-level summaries exist
+            try:
+                # Years present in monthly data for this user
+                monthly_years = {
+                    y for (y, m) in list(monthly_participation_hours_volunteer.keys())
+                } | {y for (y, m) in list(monthly_participation_hours_learnserve.keys())}
+
+                # Also include any existing yearly rows so we don't miss them
+                existing_years = set(
+                    VolunteerStatistics.objects.filter(user=user).values_list(
+                        "year", flat=True
+                    )
+                )
+
+                years_to_ensure = monthly_years | existing_years
+
+                for y in years_to_ensure:
+                    # Aggregate from monthly rows (month IS NOT NULL)
+                    agg = VolunteerStatistics.objects.filter(
+                        user=user, year=y, month__isnull=False
+                    ).aggregate(
+                        total_hours=Sum("volunteer_hours"),
+                        total_opps=Sum("opportunities_participated"),
+                    )
+                    total_hours = agg.get("total_hours") or 0
+                    total_opps = agg.get("total_opps") or 0
+
+                    year_stats, created = VolunteerStatistics.objects.get_or_create(
+                        user=user,
+                        year=y,
+                        month=None,
+                        defaults={
+                            "volunteer_hours": total_hours,
+                            "opportunities_participated": total_opps,
+                        },
+                    )
+
+                    # Always ensure the totals are up-to-date (do not overwrite badge)
+                    changed = False
+                    if year_stats.volunteer_hours != total_hours:
+                        year_stats.volunteer_hours = total_hours
+                        changed = True
+                    if year_stats.opportunities_participated != total_opps:
+                        year_stats.opportunities_participated = total_opps
+                        changed = True
+                    if changed:
+                        year_stats.save(
+                            update_fields=[
+                                f
+                                for f in ["volunteer_hours", "opportunities_participated"]
+                                if getattr(year_stats, f) is not None
+                            ]
+                        )
+            except Exception as e:
+                logger.error(
+                    f"Error creating year-level VolunteerStatistics for user {user.id}: {e}"
+                )
 
     # ============ UPDATE ORGANIZATION STATISTICS ============
 
@@ -381,133 +392,223 @@ def update_all_statistics():
         try:
             user = org_profile.user
 
-            # Get organized opportunities for counting (only after end date)
-            vol_count = (
-                VolunteerOpportunity.objects.filter(
-                    created_by=user,
-                    end_date__lt=today,
-                    is_deleted=False,
-                )
-                .distinct()
-                .count()
-            )
+            # Aggregate counts/hours by (year, month) using opportunity end_date
+            vol_counts = {}
+            learn_counts = {}
+            org_hours = {}
+            sponsored_counts = {}
 
-            learn_count = (
-                LearnServeOpportunity.objects.filter(
-                    created_by=user,
-                    _learning_type__value_en__in=["Course", "Internship"],
-                    end_date__lt=today,
-                    is_deleted=False,
-                )
-                .distinct()
-                .count()
-            )
-
-            # Get organized opportunities for hours calculation (must have attendance)
+            # Volunteer opportunities: group by end_date's year/month (only COMPLETED)
             vol_opps = VolunteerOpportunity.objects.filter(
                 created_by=user,
-                registrations__attendances__is_attended=True,
+                end_date__isnull=False,
+                opportunity_status="completed",
                 is_deleted=False,
             ).distinct()
 
+            for opp in vol_opps:
+                if not opp.end_date:
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
+                vol_counts[(y, m)] = vol_counts.get((y, m), 0) + 1
+
+            # Sum attendances for ALL volunteer opportunities (not just completed)
+            all_vol_opps = VolunteerOpportunity.objects.filter(
+                created_by=user,
+                end_date__isnull=False,
+                is_deleted=False,
+            ).distinct()
+
+            for opp in all_vol_opps:
+                if not opp.end_date:
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
+
+                # Sum attendances for this opportunity
+                total_hours_for_opp = (
+                    VolunteerOpportunityAttendance.objects.filter(
+                        registration__opportunity=opp,
+                        is_attended=True,
+                        is_deleted=False,
+                        registration__is_deleted=False,
+                    ).aggregate(total=Sum("total_hours"))["total"]
+                    or 0
+                )
+                org_hours[(y, m)] = org_hours.get((y, m), 0) + total_hours_for_opp
+
+            # LearnServe opportunities: group by end_date's year/month (only COMPLETED)
             learn_opps = LearnServeOpportunity.objects.filter(
                 created_by=user,
                 _learning_type__value_en__in=["Course", "Internship"],
-                learn_serve_registrations__is_attended=True,
+                end_date__isnull=False,
+                opportunity_status="completed",
                 is_deleted=False,
             ).distinct()
 
-            # Calculate organization hours
-            total_org_hours = 0
-            all_org_opps = list(vol_opps) + list(learn_opps)
-
-            for opp in all_org_opps:
-                if not opp.start_date or not opp.end_date:
+            for opp in learn_opps:
+                if not opp.end_date or not opp.start_date:
                     continue
+                y = opp.end_date.year
+                m = opp.end_date.month
+                learn_counts[(y, m)] = learn_counts.get((y, m), 0) + 1
 
-                # Calculate Total Entity Hours based on type
-                if isinstance(opp, VolunteerOpportunity):
-                    # Sum hours for all attended dates for all volunteers
-                    total_hours_for_opp = (
-                        VolunteerOpportunityAttendance.objects.filter(
-                            registration__opportunity=opp,
-                            is_attended=True,
-                            is_deleted=False,
-                            registration__is_deleted=False,
-                        ).aggregate(total=Sum("total_hours"))["total"]
-                        or 0
-                    )
-                    total_org_hours += total_hours_for_opp
+            # Calculate hours for ALL LearnServe opportunities (not just completed)
+            all_learn_opps = LearnServeOpportunity.objects.filter(
+                created_by=user,
+                _learning_type__value_en__in=["Course", "Internship"],
+                end_date__isnull=False,
+                is_deleted=False,
+            ).distinct()
 
-                elif isinstance(opp, LearnServeOpportunity):
-                    # Course / Internship: Duration * Attended Registrations
-                    # Since LearnServe doesn't have day-wise attendance model yet,
-                    # we assume is_attended=True means they attended all days.
-                    attended_volunteers = opp.learn_serve_registrations.filter(
-                        is_attended=True,
-                        is_deleted=False,
-                    ).count()
+            for opp in all_learn_opps:
+                if not opp.end_date or not opp.start_date:
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
 
-                    days_diff = (opp.end_date - opp.start_date).days + 1
-                    hours_per_day = 0
-                    if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
-                        hours_per_day = (
-                            datetime.combine(date.min, opp.end_time)
-                            - datetime.combine(date.min, opp.start_time)
-                        ).total_seconds() / 3600
-                    else:
-                        hours_per_day = 24
-
-                    opp_duration = days_diff * hours_per_day
-                    total_org_hours += opp_duration * attended_volunteers
-
-            # Update OrganizationStatistics as month-scoped records only
-            current_month = today.month
-            org_stats, _ = OrganizationStatistics.objects.get_or_create(
-                user=user, year=current_year, month=current_month
-            )
-            org_fields_to_update = []
-
-            if org_stats.vol_opportunity_organized != vol_count:
-                org_stats.vol_opportunity_organized = vol_count
-                org_fields_to_update.append("vol_opportunity_organized")
-
-            if org_stats.learn_opportunity_organized != learn_count:
-                org_stats.learn_opportunity_organized = learn_count
-                org_fields_to_update.append("learn_opportunity_organized")
-
-            if org_stats.organization_hours != total_org_hours:
-                org_stats.organization_hours = total_org_hours
-                org_fields_to_update.append("organization_hours")
-
-            # Calculate sponsor count (only for completed opportunities)
-            sponsored_count = (
-                OpportunitySponsorImage.objects.filter(
-                    organization__user=user,
+                attended_volunteers = opp.learn_serve_registrations.filter(
+                    is_attended=True,
                     is_deleted=False,
+                ).count()
+                days_diff = (opp.end_date - opp.start_date).days + 1
+                if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
+                    hours_per_day = (
+                        datetime.combine(date.min, opp.end_time)
+                        - datetime.combine(date.min, opp.start_time)
+                    ).total_seconds() / 3600
+                else:
+                    hours_per_day = 8
+
+                opp_duration = days_diff * hours_per_day
+                org_hours[(y, m)] = org_hours.get((y, m), 0) + (
+                    opp_duration * attended_volunteers
                 )
-                .filter(
-                    Q(
-                        volunteer_opportunity__isnull=False,
-                        volunteer_opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
-                        volunteer_opportunity__is_deleted=False,
-                    )
-                    | Q(
-                        learn_serve_opportunity__isnull=False,
-                        learn_serve_opportunity__opportunity_status=OpportunityStatusChoices.COMPLETED,
-                        learn_serve_opportunity__is_deleted=False,
-                    )
+
+            # Sponsored images grouped by the related opportunity end date (only COMPLETED)
+            sponsor_imgs = OpportunitySponsorImage.objects.filter(
+                organization__user=user,
+                is_deleted=False,
+            )
+            for img in sponsor_imgs:
+                opp = getattr(img, "volunteer_opportunity", None) or getattr(
+                    img, "learn_serve_opportunity", None
                 )
-                .count()
+                if not opp or opp.is_deleted:
+                    continue
+                # Only count if opportunity is completed
+                if (
+                    not getattr(opp, "end_date", None)
+                    or getattr(opp, "opportunity_status", None) != "completed"
+                ):
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
+                sponsored_counts[(y, m)] = sponsored_counts.get((y, m), 0) + 1
+
+            # Create/update OrganizationStatistics for each month-year where we have data
+            month_keys = (
+                set(vol_counts.keys())
+                | set(learn_counts.keys())
+                | set(org_hours.keys())
+                | set(sponsored_counts.keys())
             )
 
-            if org_stats.sponsored != sponsored_count:
-                org_stats.sponsored = sponsored_count
-                org_fields_to_update.append("sponsored")
+            for y, m in month_keys:
+                stats, _ = OrganizationStatistics.objects.get_or_create(
+                    user=user, year=y, month=m
+                )
+                fields = []
+                vol_val = vol_counts.get((y, m), 0)
+                learn_val = learn_counts.get((y, m), 0)
+                hours_val = org_hours.get((y, m), 0)
+                sponsored_val = sponsored_counts.get((y, m), 0)
 
-            if org_fields_to_update:
-                org_stats.save(update_fields=org_fields_to_update)
-                updated_org_statistics += 1
+                if stats.vol_opportunity_organized != vol_val:
+                    stats.vol_opportunity_organized = vol_val
+                    fields.append("vol_opportunity_organized")
+                if stats.learn_opportunity_organized != learn_val:
+                    stats.learn_opportunity_organized = learn_val
+                    fields.append("learn_opportunity_organized")
+                if stats.organization_hours != hours_val:
+                    stats.organization_hours = hours_val
+                    fields.append("organization_hours")
+                if stats.sponsored != sponsored_val:
+                    stats.sponsored = sponsored_val
+                    fields.append("sponsored")
+
+                if fields:
+                    stats.save(update_fields=fields)
+                    updated_org_statistics += 1
+
+            # Ensure year-level OrganizationStatistics exist and aggregate monthly data
+            try:
+                monthly_years_org = {y for (y, m) in month_keys}
+                existing_org_years = set(
+                    OrganizationStatistics.objects.filter(user=user).values_list(
+                        "year", flat=True
+                    )
+                )
+                years_to_ensure_org = monthly_years_org | existing_org_years
+
+                for y in years_to_ensure_org:
+                    agg = OrganizationStatistics.objects.filter(
+                        user=user, year=y, month__isnull=False
+                    ).aggregate(
+                        total_hours=Sum("organization_hours"),
+                        total_vol=Sum("vol_opportunity_organized"),
+                        total_learn=Sum("learn_opportunity_organized"),
+                        total_sponsored=Sum("sponsored"),
+                    )
+                    total_hours = agg.get("total_hours") or 0
+                    total_vol = agg.get("total_vol") or 0
+                    total_learn = agg.get("total_learn") or 0
+                    total_sponsored = agg.get("total_sponsored") or 0
+
+                    year_stats, created = OrganizationStatistics.objects.get_or_create(
+                        user=user,
+                        year=y,
+                        month=None,
+                        defaults={
+                            "organization_hours": total_hours,
+                            "vol_opportunity_organized": total_vol,
+                            "learn_opportunity_organized": total_learn,
+                            "sponsored": total_sponsored,
+                        },
+                    )
+
+                    changed = False
+                    if year_stats.organization_hours != total_hours:
+                        year_stats.organization_hours = total_hours
+                        changed = True
+                    if year_stats.vol_opportunity_organized != total_vol:
+                        year_stats.vol_opportunity_organized = total_vol
+                        changed = True
+                    if year_stats.learn_opportunity_organized != total_learn:
+                        year_stats.learn_opportunity_organized = total_learn
+                        changed = True
+                    if year_stats.sponsored != total_sponsored:
+                        year_stats.sponsored = total_sponsored
+                        changed = True
+
+                    if changed:
+                        year_stats.save(
+                            update_fields=[
+                                f
+                                for f in [
+                                    "organization_hours",
+                                    "vol_opportunity_organized",
+                                    "learn_opportunity_organized",
+                                    "sponsored",
+                                ]
+                                if getattr(year_stats, f) is not None
+                            ]
+                        )
+            except Exception as e:
+                logger.error(
+                    f"Error creating year-level OrganizationStatistics for user {user.id}: {e}"
+                )
 
         except Exception as e:
             logger.error(f"Error syncing Organization stats for User {user.id}: {str(e)}")
@@ -635,120 +736,73 @@ def assign_badges_to_users():
     now = timezone.now()
     current_year = now.year
 
-    # Define year boundaries
-    year_start = timezone.datetime(
-        current_year, 1, 1, 0, 0, 0, tzinfo=timezone.get_current_timezone()
-    )
-    year_end = timezone.datetime(
-        current_year, 12, 31, 23, 59, 59, tzinfo=timezone.get_current_timezone()
-    )
+    # Determine years to process: union of years present in VolunteerStatistics and OrganizationStatistics
+    volunteer_years = set(VolunteerStatistics.objects.values_list("year", flat=True))
+    org_years = set(OrganizationStatistics.objects.values_list("year", flat=True))
+    years_to_process = sorted(volunteer_years | org_years)
 
-    logger.info(f"Processing badges for year {current_year} (from {year_start} to {year_end})")
+    if not years_to_process:
+        years_to_process = [current_year]
+
+    logger.info(f"Processing badges for years: {years_to_process}")
 
     # -------------------------------
-    # Handle individual volunteers
+    # Handle individual volunteers for each year
     # -------------------------------
     volunteers = CustomUser.objects.filter(user_type="volunteer").prefetch_related(
         "volunteer_profile", "volunteer_statistics"
     )
     logger.info(f"Found {volunteers.count()} volunteers to process.")
 
-    for user in volunteers:
-        volunteer_profile = getattr(user, "volunteer_profile", None)
-        if not volunteer_profile:
-            logger.warning(f"Volunteer {user.id} has no volunteer_profile. Skipping.")
-            continue
+    for year in years_to_process:
+        logger.info(f"Processing volunteer badges for year {year}")
+        for user in volunteers:
+            volunteer_profile = getattr(user, "volunteer_profile", None)
+            if not volunteer_profile:
+                logger.warning(f"Volunteer {user.id} has no volunteer_profile. Skipping.")
+                continue
 
-        # Calculate CURRENT YEAR hours only from MONTHLY records
-        # Exclude year-level records (month=NULL) to avoid double-counting
-        current_year_hours = (
-            user.volunteer_statistics.filter(
-                year=current_year, month__isnull=False  # Only monthly records
+            # Sum monthly records for this year (exclude year-level rows)
+            total_year_hours = (
+                user.volunteer_statistics.filter(year=year, month__isnull=False)
+                .aggregate(total_hours=Sum("volunteer_hours"))
+                .get("total_hours")
+                or 0
             )
-            .aggregate(total_hours=Sum("volunteer_hours"))
-            .get("total_hours")
-            or 0
-        )
 
-        # Use current year hours from statistics
-        total_current_year_hours = current_year_hours
+            eligible_badge = get_badge_for_hours(total_year_hours)
 
-        # Debug: Log volunteer details
-        logger.info(
-            f"Processing volunteer {user.id} ({user.email}): {total_current_year_hours} hours in {current_year}"
-        )
+            # For current year, also update user's current badge. For past years, only update year-level record.
+            if year == current_year:
+                if eligible_badge:
+                    user.badge = eligible_badge
+                else:
+                    user.badge = None
+                user.save(update_fields=["badge"]) if user.pk else None
 
-        # Get eligible badge based on current year hours
-        eligible_badge = get_badge_for_hours(total_current_year_hours)
-
-        if eligible_badge:
-            # Debug: Log badge assignment
-            logger.info(f"  → Assigning '{eligible_badge.name}' badge to {user.email}")
-
-            # Update current badge on user profile
-            user.badge = eligible_badge
-            user.save(update_fields=["badge"])
-
-            # Create or update year-level VolunteerStatistics record (month=NULL) for permanent badge history
+            # Create/update year-level VolunteerStatistics record (month=None)
             year_stats, created = VolunteerStatistics.objects.get_or_create(
                 user=user,
-                year=current_year,
-                month=None,  # Year-level record for badge history
+                year=year,
+                month=None,
                 defaults={
-                    "volunteer_hours": total_current_year_hours,
-                    "opportunities_participated": 0,  # Will be updated by update_all_statistics task
+                    "volunteer_hours": total_year_hours,
+                    "opportunities_participated": 0,
                     "badge": eligible_badge,
                 },
             )
 
-            # ALWAYS update these fields, even if record already existed
-            # (get_or_create only uses defaults when creating, not when fetching existing records)
-            year_stats.volunteer_hours = total_current_year_hours
+            year_stats.volunteer_hours = total_year_hours
             year_stats.badge = eligible_badge
             year_stats.save(update_fields=["volunteer_hours", "badge"])
 
-            # Refresh to get the actual saved state
-            year_stats.refresh_from_db()
-
             action = "Created" if created else "Updated"
             logger.info(
-                f"  ✓ {action} badge history for {user.email}: "
-                f"'{eligible_badge.name}' for {current_year} ({total_current_year_hours} hours)"
+                f"  {action} badge history for {user.email}: '{eligible_badge.name if eligible_badge else 'None'}' for {year} ({total_year_hours} hours)"
             )
-        else:
-            # No badge earned - clear user's current badge AND year-level record
-            logger.info(
-                f"  → No badge assigned to {user.email} ({total_current_year_hours} hours)"
-            )
-            user.badge = None
-            user.save(update_fields=["badge"])
-
-            # Also update/create year-level record with NULL badge
-            year_stats, created = VolunteerStatistics.objects.get_or_create(
-                user=user,
-                year=current_year,
-                month=None,
-                defaults={
-                    "volunteer_hours": total_current_year_hours,
-                    "opportunities_participated": 0,
-                    "badge": None,
-                },
-            )
-
-            # ALWAYS update to ensure badge is cleared
-            year_stats.volunteer_hours = total_current_year_hours
-            year_stats.badge = None
-            year_stats.save(update_fields=["volunteer_hours", "badge"])
-
-            logger.info(
-                f"  ✗ No eligible badge for {user.email} in {current_year} "
-                f"({total_current_year_hours} hours) - badge cleared"
-            )
-
-    logger.info("Badge assignment completed for volunteers.")
 
     # -------------------------------
-    # Handle volunteer teams (opportunities only)
+    # Handle volunteer teams (opportunities only) for each year
     # -------------------------------
     volunteer_team_type = MasterChoice.objects.filter(value_en="Volunteer Team").first()
     if not volunteer_team_type:
@@ -763,29 +817,32 @@ def assign_badges_to_users():
         ).prefetch_related("organizer_profile", "organization_statistics")
         logger.info(f"Found {volunteer_teams.count()} volunteer teams to process.")
 
-        for team in volunteer_teams:
-            # Calculate from MONTHLY OrganizationStatistics records (exclude year-level)
-            monthly_stats = team.organization_statistics.filter(
-                year=current_year, month__isnull=False  # Only monthly records
-            ).aggregate(
-                total_vol=Sum("vol_opportunity_organized"),
-                total_learn=Sum("learn_opportunity_organized"),
-            )
+        for year in years_to_process:
+            logger.info(f"Processing volunteer team badges for year {year}")
+            for team in volunteer_teams:
+                monthly_stats = team.organization_statistics.filter(
+                    year=year, month__isnull=False
+                ).aggregate(
+                    total_vol=Sum("vol_opportunity_organized"),
+                    total_learn=Sum("learn_opportunity_organized"),
+                )
 
-            vol_count = monthly_stats.get("total_vol") or 0
-            ls_count = monthly_stats.get("total_learn") or 0
-            total_opportunities = vol_count + ls_count
+                vol_count = monthly_stats.get("total_vol") or 0
+                ls_count = monthly_stats.get("total_learn") or 0
+                total_opportunities = vol_count + ls_count
 
-            badge = get_badge_for_hours(total_opportunities)
-            if badge:
-                team.badge = badge
-                team.save(update_fields=["badge"])
+                badge = get_badge_for_hours(total_opportunities)
 
-                # Create or update year-level OrganizationStatistics record for permanent badge history
+                # Only update team's current badge if processing current year
+                if year == current_year:
+                    team.badge = badge
+                    team.save(update_fields=["badge"]) if team.pk else None
+
+                # Create/update year-level OrganizationStatistics record for badge history
                 year_stats, created = OrganizationStatistics.objects.get_or_create(
                     user=team,
-                    year=current_year,
-                    month=None,  # Year-level record for badge history
+                    year=year,
+                    month=None,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": vol_count,
@@ -795,7 +852,6 @@ def assign_badges_to_users():
                     },
                 )
 
-                # Update if already exists
                 if not created:
                     year_stats.vol_opportunity_organized = vol_count
                     year_stats.learn_opportunity_organized = ls_count
@@ -810,64 +866,51 @@ def assign_badges_to_users():
 
                 action = "Created" if created else "Updated"
                 logger.info(
-                    f"{action} badge history for volunteer team {team.id}: "
-                    f"'{badge.name}' for {current_year} ({total_opportunities} opportunities)"
-                )
-            else:
-                # No badge earned - clear team's current badge
-                team.badge = None
-                team.save(update_fields=["badge"])
-
-                logger.info(
-                    f"No eligible badge for volunteer team {team.id} in {current_year} "
-                    f"({total_opportunities} opportunities) - badge cleared"
+                    f"{action} badge history for volunteer team {team.id}: '{badge.name if badge else 'None'}' for {year} ({total_opportunities} opportunities)"
                 )
 
     # -------------------------------
-    # Handle organizations (opportunities + sponsors)
+    # Handle organizations (opportunities + sponsors) for each year
     # -------------------------------
     organizations = CustomUser.objects.filter(user_type="organization").prefetch_related(
         "organizer_profile", "organization_statistics"
     )
     logger.info(f"Found {organizations.count()} organizations to process.")
 
-    # Assign badges
-    for org in organizations:
-        # Calculate from MONTHLY OrganizationStatistics records (exclude year-level)
-        monthly_stats = org.organization_statistics.filter(
-            year=current_year, month__isnull=False  # Only monthly records
-        ).aggregate(
-            total_vol=Sum("vol_opportunity_organized"),
-            total_learn=Sum("learn_opportunity_organized"),
-            total_sponsored=Sum("sponsored"),
-        )
+    for year in years_to_process:
+        logger.info(f"Processing organization badges for year {year}")
+        for org in organizations:
+            monthly_stats = org.organization_statistics.filter(
+                year=year, month__isnull=False
+            ).aggregate(
+                total_vol=Sum("vol_opportunity_organized"),
+                total_learn=Sum("learn_opportunity_organized"),
+                total_sponsored=Sum("sponsored"),
+            )
 
-        vol_count = monthly_stats.get("total_vol") or 0
-        ls_count = monthly_stats.get("total_learn") or 0
-        sponsored_count = monthly_stats.get("total_sponsored") or 0
+            vol_count = monthly_stats.get("total_vol") or 0
+            ls_count = monthly_stats.get("total_learn") or 0
+            sponsored_count = monthly_stats.get("total_sponsored") or 0
 
-        total_opportunities = vol_count + ls_count
-        total_impact = total_opportunities + sponsored_count
+            total_opportunities = vol_count + ls_count
+            total_impact = total_opportunities + sponsored_count
 
-        # Debug: Log organization details
-        logger.info(
-            f"Processing organization {org.id} ({org.email}): "
-            f"{total_opportunities} opps + {sponsored_count} sponsored = {total_impact} impact in {current_year}"
-        )
+            logger.info(
+                f"Processing organization {org.id} ({org.email}): {total_opportunities} opps + {sponsored_count} sponsored = {total_impact} impact in {year}"
+            )
 
-        badge = get_badge_for_hours(total_impact)
-        if badge:
-            # Debug: Log badge assignment
-            logger.info(f"  → Assigning '{badge.name}' badge to {org.email}")
+            badge = get_badge_for_hours(total_impact)
 
-            org.badge = badge
-            org.save(update_fields=["badge"])
+            # Only update current badge for current year
+            if year == current_year:
+                org.badge = badge
+                org.save(update_fields=["badge"]) if org.pk else None
 
             # Create or update year-level OrganizationStatistics record for permanent badge history
             year_stats, created = OrganizationStatistics.objects.get_or_create(
                 user=org,
-                year=current_year,
-                month=None,  # Year-level record for badge history
+                year=year,
+                month=None,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": vol_count,
@@ -877,7 +920,7 @@ def assign_badges_to_users():
                 },
             )
 
-            # ALWAYS update these fields, even if record already existed
+            # ALWAYS update these fields
             year_stats.vol_opportunity_organized = vol_count
             year_stats.learn_opportunity_organized = ls_count
             year_stats.sponsored = sponsored_count
@@ -891,50 +934,9 @@ def assign_badges_to_users():
                 ]
             )
 
-            action = "Created" if created else "Updated"
             logger.info(
-                f"  ✓ {action} badge history for {org.email}: '{badge.name}' for {current_year} "
-                f"(Opportunities: {total_opportunities}, Sponsored: {sponsored_count}, Total impact: {total_impact})"
-            )
-        else:
-            # No badge earned - clear organization's current badge AND year-level record
-            logger.info(f"  → No badge assigned to {org.email} ({total_impact} impact)")
-            org.badge = None
-            org.save(update_fields=["badge"])
-
-            # Also update/create year-level record with NULL badge
-            year_stats, created = OrganizationStatistics.objects.get_or_create(
-                user=org,
-                year=current_year,
-                month=None,
-                defaults={
-                    "organization_hours": 0,
-                    "vol_opportunity_organized": vol_count,
-                    "learn_opportunity_organized": ls_count,
-                    "sponsored": sponsored_count,
-                    "badge": None,
-                },
+                f"  ✓ {'Created' if created else 'Updated'} badge history for {org.email}: '{badge.name if badge else 'None'}' for {year} (Impact: {total_impact})"
             )
 
-            # ALWAYS update to ensure badge is cleared
-            year_stats.vol_opportunity_organized = vol_count
-            year_stats.learn_opportunity_organized = ls_count
-            year_stats.sponsored = sponsored_count
-            year_stats.badge = None
-            year_stats.save(
-                update_fields=[
-                    "vol_opportunity_organized",
-                    "learn_opportunity_organized",
-                    "sponsored",
-                    "badge",
-                ]
-            )
-
-            logger.info(
-                f"  ✗ No eligible badge for organization {org.id} in {current_year} "
-                f"(Opportunities: {total_opportunities}, Sponsored: {sponsored_count}, "
-                f"Total impact: {total_impact}) - badge cleared"
-            )
-
-    logger.info(f"Annual badge assignment completed for year {current_year}.")
-    return f"Annual badge assignment completed for year {current_year}."
+    logger.info(f"Badge assignment completed for years: {years_to_process}.")
+    return f"Badge assignment completed for years: {years_to_process}."
