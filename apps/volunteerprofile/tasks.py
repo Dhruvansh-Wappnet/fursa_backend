@@ -398,10 +398,11 @@ def update_all_statistics():
             org_hours = {}
             sponsored_counts = {}
 
-            # Volunteer opportunities: group by end_date's year/month
+            # Volunteer opportunities: group by end_date's year/month (only COMPLETED)
             vol_opps = VolunteerOpportunity.objects.filter(
                 created_by=user,
                 end_date__isnull=False,
+                opportunity_status="completed",
                 is_deleted=False,
             ).distinct()
 
@@ -411,6 +412,19 @@ def update_all_statistics():
                 y = opp.end_date.year
                 m = opp.end_date.month
                 vol_counts[(y, m)] = vol_counts.get((y, m), 0) + 1
+
+            # Sum attendances for ALL volunteer opportunities (not just completed)
+            all_vol_opps = VolunteerOpportunity.objects.filter(
+                created_by=user,
+                end_date__isnull=False,
+                is_deleted=False,
+            ).distinct()
+
+            for opp in all_vol_opps:
+                if not opp.end_date:
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
 
                 # Sum attendances for this opportunity
                 total_hours_for_opp = (
@@ -424,11 +438,12 @@ def update_all_statistics():
                 )
                 org_hours[(y, m)] = org_hours.get((y, m), 0) + total_hours_for_opp
 
-            # LearnServe opportunities: group by end_date's year/month
+            # LearnServe opportunities: group by end_date's year/month (only COMPLETED)
             learn_opps = LearnServeOpportunity.objects.filter(
                 created_by=user,
                 _learning_type__value_en__in=["Course", "Internship"],
                 end_date__isnull=False,
+                opportunity_status="completed",
                 is_deleted=False,
             ).distinct()
 
@@ -438,6 +453,20 @@ def update_all_statistics():
                 y = opp.end_date.year
                 m = opp.end_date.month
                 learn_counts[(y, m)] = learn_counts.get((y, m), 0) + 1
+
+            # Calculate hours for ALL LearnServe opportunities (not just completed)
+            all_learn_opps = LearnServeOpportunity.objects.filter(
+                created_by=user,
+                _learning_type__value_en__in=["Course", "Internship"],
+                end_date__isnull=False,
+                is_deleted=False,
+            ).distinct()
+
+            for opp in all_learn_opps:
+                if not opp.end_date or not opp.start_date:
+                    continue
+                y = opp.end_date.year
+                m = opp.end_date.month
 
                 attended_volunteers = opp.learn_serve_registrations.filter(
                     is_attended=True,
@@ -457,7 +486,7 @@ def update_all_statistics():
                     opp_duration * attended_volunteers
                 )
 
-            # Sponsored images grouped by the related opportunity end date
+            # Sponsored images grouped by the related opportunity end date (only COMPLETED)
             sponsor_imgs = OpportunitySponsorImage.objects.filter(
                 organization__user=user,
                 is_deleted=False,
@@ -468,7 +497,11 @@ def update_all_statistics():
                 )
                 if not opp or opp.is_deleted:
                     continue
-                if not getattr(opp, "end_date", None):
+                # Only count if opportunity is completed
+                if (
+                    not getattr(opp, "end_date", None)
+                    or getattr(opp, "opportunity_status", None) != "completed"
+                ):
                     continue
                 y = opp.end_date.year
                 m = opp.end_date.month
