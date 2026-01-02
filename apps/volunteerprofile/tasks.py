@@ -212,81 +212,85 @@ def update_all_statistics():
                             break  # Only add once
 
             # --- LearnServe participation (split across days) ---
+            # NOTE: Client requested to exclude Learn & Share from volunteer statistics
+            # Learn & Share participants get certificates but NO volunteer hours/opportunities count
+            # Keeping code commented for potential future requirements
             monthly_participation_hours_learnserve = {}
-            # Track LearnServe opportunities by END_DATE
             monthly_participation_opps_learnserve = {}
 
-            learn_regs = LearnServeOpportunityRegistration.objects.filter(
-                user=user,
-                is_deleted=False,
-                opportunity__is_deleted=False,
-            ).select_related("opportunity")
+            # learn_regs = LearnServeOpportunityRegistration.objects.filter(
+            #     user=user,
+            #     is_deleted=False,
+            #     opportunity__is_deleted=False,
+            # ).select_related("opportunity")
 
-            for reg in learn_regs:
-                opp = reg.opportunity
-                if not opp or not opp.start_date or not opp.end_date:
-                    continue
+            # for reg in learn_regs:
+            #     opp = reg.opportunity
+            #     if not opp or not opp.start_date or not opp.end_date:
+            #         continue
 
-                # Only Course and Internship contribute to LearnServe hours
-                if not (
-                    opp._learning_type
-                    and opp._learning_type.value_en in ["Course", "Internship"]
-                ):
-                    continue
-                if not reg.is_attended:
-                    continue
+            #     # Only Course and Internship contribute to LearnServe hours
+            #     if not (
+            #         opp._learning_type
+            #         and opp._learning_type.value_en in ["Course", "Internship"]
+            #     ):
+            #         continue
+            #     if not reg.is_attended:
+            #         continue
 
-                days_diff = (opp.end_date - opp.start_date).days + 1
-                if days_diff <= 0:
-                    days_diff = 1
+            #     days_diff = (opp.end_date - opp.start_date).days + 1
+            #     if days_diff <= 0:
+            #         days_diff = 1
 
-                if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
-                    try:
-                        hours_per_day = (
-                            datetime.combine(date.min, opp.end_time)
-                            - datetime.combine(date.min, opp.start_time)
-                        ).total_seconds() / 3600
-                    except Exception:
-                        hours_per_day = 8
-                else:
-                    hours_per_day = 8
+            #     if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
+            #         try:
+            #             hours_per_day = (
+            #                 datetime.combine(date.min, opp.end_time)
+            #                 - datetime.combine(date.min, opp.start_time)
+            #             ).total_seconds() / 3600
+            #         except Exception:
+            #             hours_per_day = 8
+            #     else:
+            #         hours_per_day = 8
 
-                # HOURS: Distribute per-day hours for each attended registration
-                for d in range(days_diff):
-                    day = opp.start_date + timedelta(days=d)
-                    y = day.year
-                    m = day.month
-                    monthly_participation_hours_learnserve[(y, m)] = (
-                        monthly_participation_hours_learnserve.get((y, m), 0) + hours_per_day
-                    )
+            #     # HOURS: Distribute per-day hours for each attended registration
+            #     for d in range(days_diff):
+            #         day = opp.start_date + timedelta(days=d)
+            #         y = day.year
+            #         m = day.month
+            #         monthly_participation_hours_learnserve[(y, m)] = (
+            #             monthly_participation_hours_learnserve.get((y, m), 0) + hours_per_day
+            #         )
 
-                # OPPORTUNITY COUNT: attribute by end_date only (once per opportunity)
-                ey = opp.end_date.year
-                em = opp.end_date.month
-                monthly_participation_opps_learnserve.setdefault((ey, em), set()).add(opp.id)
+            #     # OPPORTUNITY COUNT: attribute by end_date only (once per opportunity)
+            #     ey = opp.end_date.year
+            #     em = opp.end_date.month
+            #     monthly_participation_opps_learnserve.setdefault((ey, em), set()).add(opp.id)
 
             # ============ UPDATE VOLUNTEER STATISTICS (MONTHLY) ============
-            all_month_keys = set(monthly_participation_hours_volunteer.keys()) | set(
-                monthly_participation_hours_learnserve.keys()
-            )
+            # NOTE: Only volunteer opportunities count, Learn & Share excluded per client request
+            all_month_keys = set(monthly_participation_hours_volunteer.keys())
+            # Removed: | set(monthly_participation_hours_learnserve.keys())
 
             for y, m in all_month_keys:
                 participation_hours_vol_m = monthly_participation_hours_volunteer.get(
                     (y, m), 0
                 )
-                participation_hours_learn_m = monthly_participation_hours_learnserve.get(
-                    (y, m), 0
-                )
-                total_hours_month = participation_hours_vol_m + participation_hours_learn_m
+                # Learn & Share hours excluded
+                # participation_hours_learn_m = monthly_participation_hours_learnserve.get(
+                #     (y, m), 0
+                # )
+                total_hours_month = participation_hours_vol_m  # + participation_hours_learn_m
 
                 participation_opps_vol_m = len(
                     monthly_participation_opps_volunteer.get((y, m), set())
                 )
-                participation_opps_learn_m = len(
-                    monthly_participation_opps_learnserve.get((y, m), set())
-                )
+                # Learn & Share opportunities excluded
+                # participation_opps_learn_m = len(
+                #     monthly_participation_opps_learnserve.get((y, m), set())
+                # )
                 total_participation_opps_month = (
-                    participation_opps_vol_m + participation_opps_learn_m
+                    participation_opps_vol_m  # + participation_opps_learn_m
                 )
 
                 stats_m, _ = VolunteerStatistics.objects.get_or_create(
@@ -349,13 +353,15 @@ def update_all_statistics():
             )
 
             # Current year hours: sum monthly dict entries for current_year
+            # NOTE: Only volunteer hours count, Learn & Share excluded
             current_year_hours_total = 0
             for (y, m), hrs in list(monthly_participation_hours_volunteer.items()):
                 if y == current_year:
                     current_year_hours_total += hrs
-            for (y, m), hrs in list(monthly_participation_hours_learnserve.items()):
-                if y == current_year:
-                    current_year_hours_total += hrs
+            # Learn & Share excluded per client request
+            # for (y, m), hrs in list(monthly_participation_hours_learnserve.items()):
+            #     if y == current_year:
+            #         current_year_hours_total += hrs
 
             # Update VolunteerProfile
             profile_fields_to_update = []
@@ -400,9 +406,11 @@ def update_all_statistics():
             # After successful volunteer processing, ensure year-level summaries exist
             try:
                 # Years present in monthly data for this user
+                # NOTE: Only volunteer opportunities, Learn & Share excluded
                 monthly_years = {
                     y for (y, m) in list(monthly_participation_hours_volunteer.keys())
-                } | {y for (y, m) in list(monthly_participation_hours_learnserve.keys())}
+                }
+                # Removed: | {y for (y, m) in list(monthly_participation_hours_learnserve.keys())}
 
                 # Also include any existing yearly rows so we don't miss them
                 existing_years = set(
