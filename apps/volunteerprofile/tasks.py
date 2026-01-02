@@ -143,14 +143,14 @@ def update_all_statistics():
             for opp_id, attendances in opp_attendance_map.items():
                 opp = attendances[0][2]  # Get opportunity from first attendance
 
-                # Collect all attended dates and check if they span multiple years
-                attended_years = set()
+                # Collect all attended dates and check if they span multiple months
+                attended_year_months = set()
                 for attended_date, _, _ in attendances:
                     if attended_date:
-                        attended_years.add(attended_date.year)
+                        attended_year_months.add((attended_date.year, attended_date.month))
 
-                # Check if user attended across multiple years
-                spans_multiple_years = len(attended_years) > 1
+                # Check if user attended across multiple months (same year or different years)
+                spans_multiple_months = len(attended_year_months) > 1
 
                 # Process hours for each attendance
                 for attended_date, total_hours, _ in attendances:
@@ -186,15 +186,15 @@ def update_all_statistics():
                             )
 
                 # OPPORTUNITY COUNT: decide attribution based on attendance pattern
-                if spans_multiple_years and getattr(opp, "end_date", None):
-                    # Multi-year attendance: count at end_date
+                if spans_multiple_months and getattr(opp, "end_date", None):
+                    # Multi-month attendance: count at end_date only
                     ey = opp.end_date.year
                     em = opp.end_date.month
                     monthly_participation_opps_volunteer.setdefault((ey, em), set()).add(
                         opp_id
                     )
                 else:
-                    # Single-year or single-day attendance: count at each attended month
+                    # Single-month or single-day attendance: count at each attended month
                     for attended_date, _, _ in attendances:
                         if attended_date:
                             y = attended_date.year
