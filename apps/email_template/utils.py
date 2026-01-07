@@ -20,7 +20,10 @@ def render_email_template_string(template_string: str, context: dict) -> str:
 
 
 def render_email_template_with_base(
-    content_string: str, context: dict, base_template: str = "authentication/base.html"
+    content_string: str,
+    context: dict,
+    base_template: str = "authentication/base.html",
+    language: str = "en",
 ) -> str:
     """
     Renders the dynamic email content inside a base layout template.
@@ -29,5 +32,7 @@ def render_email_template_with_base(
     context_with_wrapper = {
         **context,
         "email_body": mark_safe(rendered_body),
+        "language": language,
+        "is_rtl": language == "ar",
     }
     return render_to_string(base_template, context_with_wrapper)

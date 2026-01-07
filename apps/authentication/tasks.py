@@ -185,7 +185,14 @@ def send_dynamic_email(template_name, user, context, language=None):
 
         # Final HTML (wrapped in base layout)
         html_content = str(
-            render_to_string("authentication/base.html", {"email_body": raw_html_body})
+            render_to_string(
+                "authentication/base.html",
+                {
+                    "email_body": raw_html_body,
+                    "language": email_template.language,
+                    "is_rtl": email_template.language == "ar",
+                },
+            )
         )
         plain_content = strip_tags(html_content)
 

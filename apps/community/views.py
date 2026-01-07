@@ -563,7 +563,9 @@ class PostViewSet(viewsets.ModelViewSet):
                     raise EmailTemplate.DoesNotExist()
 
                 subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
+                html_message = render_email_template_with_base(
+                    template.content, context, language=recipient_language
+                )
                 plain_message = strip_tags(html_message)
 
             except EmailTemplate.DoesNotExist:

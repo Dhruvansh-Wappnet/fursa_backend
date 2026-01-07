@@ -172,7 +172,15 @@ class EmailTemplateAdmin(admin.ModelAdmin):
     @method_decorator(csrf_exempt)
     def live_preview_view(self, request):
         content = request.POST.get("content", "")
-        html = render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
+        language = request.POST.get("language")
+        html = render_to_string(
+            "authentication/base.html",
+            {
+                "email_body": mark_safe(content),
+                "language": language,
+                "is_rtl": language == "ar",
+            },
+        )
         return HttpResponse(html)
 
     def has_add_permission(self, request):

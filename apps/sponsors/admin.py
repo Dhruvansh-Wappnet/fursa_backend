@@ -76,7 +76,9 @@ class SponsorAdmin(admin.ModelAdmin):
 
             context = {"sponsor": sponsor}
             subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
+            html_message = render_email_template_with_base(
+                template.content, context, language=preferred_language
+            )
             plain_message = strip_tags(html_message)
 
         except EmailTemplate.DoesNotExist:
@@ -116,7 +118,9 @@ class SponsorAdmin(admin.ModelAdmin):
                 )
                 context = {"sponsor": sponsor, "rejection_reason": rejection_reason}
                 subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
+                html_message = render_email_template_with_base(
+                    template.content, context, language=preferred_language
+                )
                 plain_message = strip_tags(html_message)
 
             except EmailTemplate.DoesNotExist:

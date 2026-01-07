@@ -1,23 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="{% if language %}{{ language }}{% else %}en{% endif %}" dir="{% if is_rtl %}rtl{% else %}ltr{% endif %}">
 
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-    <title>{{title}}</title>
-    <style media="all" type="text/css">
+    <title>{{ title }}</title>
+
+    {% if is_rtl %}
+    <style type="text/css">
         /* -------------------------------------
-        GLOBAL RESETS
+        GLOBAL RESETS - RTL
         ------------------------------------- */
+
         body {
-            font-family: Helvetica, sans-serif;
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            direction: rtl;
             -webkit-font-smoothing: antialiased;
             font-size: 16px;
             line-height: 1.3;
             -ms-text-size-adjust: 100%;
             -webkit-text-size-adjust: 100%;
             background-color: #FFFFFF;
-            /* White background */
             margin: 0;
             padding: 0;
             text-align: center;
@@ -28,6 +31,136 @@
             mso-table-lspace: 0pt;
             mso-table-rspace: 0pt;
             width: 100%;
+            direction: rtl;
+        }
+
+        table td {
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            text-align: right;
+            font-size: 16px;
+            vertical-align: top;
+        }
+
+        /* -------------------------------------
+        BODY & CONTAINER
+        ------------------------------------- */
+
+        .body {
+            background-color: #FFFFFF;
+            width: 100%;
+        }
+
+        .container {
+            margin: 0 auto !important;
+            max-width: 600px;
+            padding-top: 24px;
+            width: 600px;
+        }
+
+        .content {
+            box-sizing: border-box;
+            display: block;
+            margin: 0 auto;
+            max-width: 100%;
+            padding: 0;
+            direction: rtl;
+            text-align: right;
+        }
+
+        /* -------------------------------------
+        HEADER, FOOTER, MAIN
+        ------------------------------------- */
+
+        .main {
+            background: #ffffff;
+            border: 1px solid #eaebed;
+            border-radius: 16px;
+            width: 100%;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            background-color: #29246D;
+            border-radius: 16px 16px 0 0;
+            padding: 20px 0;
+            text-align: center !important;
+            direction: ltr !important;
+        }
+
+        .header p {
+            color: #FFFFFF;
+            margin: 0;
+            font-size: 16px;
+            text-align: center !important;
+        }
+
+        .wrapper {
+            box-sizing: border-box;
+            padding: 24px;
+            text-align: right;
+        }
+
+        .footer {
+            background-color: #29246D;
+            padding: 20px 0;
+            text-align: center !important;
+            color: #FFFFFF;
+            border-radius: 0 0 16px 16px;
+            font-size: 16px;
+            direction: ltr !important;
+        }
+
+        .footer p,
+        .footer span {
+            color: #FFFFFF;
+            margin: 0;
+            text-align: center !important;
+        }
+
+        /* -------------------------------------
+        TYPOGRAPHY
+        ------------------------------------- */
+
+        p {
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            text-align: right;
+            font-size: 16px;
+            font-weight: normal;
+            margin-bottom: 16px;
+            color: #333333;
+        }
+
+        a {
+            color: #0867ec;
+            text-decoration: underline;
+        }
+    </style>
+    {% else %}
+    <style type="text/css">
+        /* -------------------------------------
+        GLOBAL RESETS - LTR
+        ------------------------------------- */
+
+        body {
+            font-family: Helvetica, sans-serif;
+            direction: ltr;
+            -webkit-font-smoothing: antialiased;
+            font-size: 16px;
+            line-height: 1.3;
+            -ms-text-size-adjust: 100%;
+            -webkit-text-size-adjust: 100%;
+            background-color: #FFFFFF;
+            margin: 0;
+            padding: 0;
+            text-align: center;
+        }
+
+        table {
+            border-collapse: separate;
+            mso-table-lspace: 0pt;
+            mso-table-rspace: 0pt;
+            width: 100%;
+            direction: ltr;
         }
 
         table td {
@@ -39,6 +172,7 @@
         /* -------------------------------------
         BODY & CONTAINER
         ------------------------------------- */
+
         .body {
             background-color: #FFFFFF;
             width: 100%;
@@ -47,7 +181,6 @@
         .container {
             margin: 0 auto !important;
             max-width: 600px;
-            padding: 0;
             padding-top: 24px;
             width: 600px;
         }
@@ -57,13 +190,14 @@
             display: block;
             margin: 0 auto;
             max-width: 400px;
-            /* Adjusted to match card width */
             padding: 0;
+            direction: ltr;
         }
 
         /* -------------------------------------
         HEADER, FOOTER, MAIN
         ------------------------------------- */
+
         .main {
             background: #ffffff;
             border: 1px solid #eaebed;
@@ -74,27 +208,16 @@
 
         .header {
             background-color: #29246D;
-            /* Purple header */
-            /* padding: 20px 20px; */
             border-radius: 16px 16px 0 0;
-            /* Matches top of main container */
-            display: flex;
-            justify-content: center;
-            align-items: center;
             padding: 20px 0;
             text-align: center;
-            /* Ensures text is centered */
         }
 
         .header p {
             color: #FFFFFF;
             margin: 0;
-            width: 100%;
-            /* Ensures the text spans the full width */
-            text-align: center;
             font-size: 16px;
-
-            /* Centers the text horizontally */
+            text-align: center;
         }
 
         .wrapper {
@@ -105,31 +228,28 @@
 
         .footer {
             background-color: #29246D;
-            /* Purple footer */
             padding: 20px 0;
             text-align: center;
             color: #FFFFFF;
-            /* White text for contrast */
             border-radius: 0 0 16px 16px;
-            /* Matches bottom of main container */
             font-size: 16px;
         }
 
         .footer p,
         .footer span {
             color: #FFFFFF;
-            /* White text for contrast */
             margin: 0;
+            text-align: center;
         }
 
         /* -------------------------------------
         TYPOGRAPHY
         ------------------------------------- */
+
         p {
             font-family: Helvetica, sans-serif;
             font-size: 16px;
             font-weight: normal;
-            margin: 0;
             margin-bottom: 16px;
             color: #333333;
         }
@@ -138,10 +258,14 @@
             color: #0867ec;
             text-decoration: underline;
         }
+    </style>
+    {% endif %}
 
+    <style type="text/css">
         /* -------------------------------------
-        CUSTOM STYLES FOR OTP
+        OTP STYLES
         ------------------------------------- */
+
         .content .icon {
             margin: 10px 0;
         }
@@ -164,7 +288,6 @@
             font-size: 32px;
             font-weight: bold;
             color: #29246D;
-            /* Updated to new theme color */
             letter-spacing: 2px;
             margin: 10px 0;
         }
@@ -172,13 +295,13 @@
         .content .note {
             font-size: 12px;
             color: #e53e3e;
-            /* Red color for validity note */
             margin: 5px 0;
         }
 
         /* -------------------------------------
-        RESPONSIVE AND MOBILE FRIENDLY STYLES
+        RESPONSIVE
         ------------------------------------- */
+
         @media only screen and (max-width: 640px) {
 
             .main p,
@@ -192,29 +315,21 @@
             }
 
             .content {
-                padding: 0 !important;
                 max-width: 100% !important;
             }
 
             .container {
-                padding: 0 !important;
-                padding-top: 8px !important;
                 width: 100% !important;
+                padding-top: 8px !important;
             }
 
             .main {
-                border-left-width: 0 !important;
-                border-radius: 0 !important;
-                border-right-width: 0 !important;
-            }
-
-            .header {
                 border-radius: 0 !important;
             }
 
+            .header,
             .footer {
                 border-radius: 0 !important;
-                padding: 10px 0 !important;
             }
 
             .content .otp {
@@ -223,39 +338,30 @@
         }
 
         /* -------------------------------------
-        PRESERVE THESE STYLES IN THE HEAD
+        EMAIL CLIENT FIXES
         ------------------------------------- */
-        @media all {
-            .ExternalClass {
-                width: 100%;
-            }
 
-            .ExternalClass,
-            .ExternalClass p,
-            .ExternalClass span,
-            .ExternalClass font,
-            .ExternalClass td,
-            .ExternalClass div {
-                line-height: 100%;
-            }
+        .ExternalClass {
+            width: 100%;
+        }
 
-            .apple-link a {
-                color: inherit !important;
-                font-family: inherit !important;
-                font-size: inherit !important;
-                font-weight: inherit !important;
-                line-height: inherit !important;
-                text-decoration: none !important;
-            }
+        .ExternalClass,
+        .ExternalClass p,
+        .ExternalClass span,
+        .ExternalClass font,
+        .ExternalClass td,
+        .ExternalClass div {
+            line-height: 100%;
+        }
 
-            #MessageViewBody a {
-                color: inherit;
-                text-decoration: none;
-                font-size: inherit;
-                font-family: inherit;
-                font-weight: inherit;
-                line-height: inherit;
-            }
+        .apple-link a {
+            color: inherit !important;
+            text-decoration: none !important;
+        }
+
+        #MessageViewBody a {
+            color: inherit;
+            text-decoration: none;
         }
     </style>
 </head>
@@ -281,7 +387,7 @@
                             <td class="wrapper">
                                 <div class="content">
                                     {% block content %}
-                                        {{ email_body|safe }}
+                                    {{ email_body|safe }}
                                     <!-- Default content can be overridden by extending templates -->
                                     {% endblock content %}
                                 </div>

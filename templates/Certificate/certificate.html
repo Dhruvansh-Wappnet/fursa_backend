@@ -36,14 +36,14 @@
         html,
         body {
             height: 100%;
-            font-family: "Open Sans", sans-serif;
+            font-family: sans-serif;
             display: flex;
             align-items: center;
             justify-content: center;
         }
 
         .certificate-container {
-            background-image: url('https://storage.googleapis.com/forsa/public/A.png');
+            background-image: url('https://storage.googleapis.com/forsa/public/certificate_background.png');
             background-size: cover;
             background-position: center;
             width: 1000px;
@@ -78,40 +78,53 @@
 
         .presented {
             color: #FC9555;
-            font-size: 20px;
+            font-size: 40px;
             margin-bottom: 5px;
-            padding-top: 25px;
+            padding-top: 15px;
         }
 
         .name {
             color: #d6f14a;
-            font-size: 50px;
-            margin: 0;
-            border-bottom: 3px solid #FC9555;
-            display: inline-block;
-            padding-bottom: 5px;
+            font-size: 40px;
             margin-top: 50px;
+            position: relative;
+            display: inline-block;
+            padding-bottom: 12px; /* space between text & line */
+        }
+
+        .name::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            bottom: 0;
+            transform: translateX(-50%);
+            width: 80%;           /* 👈 dynamic: based on text length */
+            height: 2px;
+            background-color: #FC9555;
+            border-radius: 2px;
         }
 
         .description {
-            margin-top: 40px;
-            font-size: 18px;
-            line-height: 1.6;
-            font-weight: bold;
+            margin-top: 15px;
+            font-size: 24px;
+            line-height: 2;
+
         }
 
         .instructor-section img {
-            width: 160px;
-            padding-left: 10px;
+            width: 180px;
+            /* padding-left: 5px; */
+            padding-right: 15px;
+            margin-left: 95px;
             padding-top: 10px;
         }
 
         .instructor-section {
-            margin-top: 80px;
+            margin-top: 30px;
             text-align: right;
-            padding-right: 40px;
+            /* padding-right: 40px; */
             display: flex;
-            justify-content: space-around;
+            /* justify-content: space-around; */
             align-items: center;
         }
 
@@ -119,17 +132,22 @@
             margin: 0;
             font-weight: bold;
             font-size: 25px;
-            padding-top: 10px;
+            padding-top: 5px;
+            white-space: nowrap;
+            max-width: 350px;
+            overflow: hidden;
         }
 
         .instructor-section span {
             color: #70B4C2;
-            font-size: 25px;
-            font-weight: bold;
+            font-size: 30px;
+
         }
 
         .text-center {
             text-align: center;
+            margin-left: 300px;
+            padding-top: 30px;
         }
     </style>
 </head>
@@ -139,8 +157,8 @@
         <div class="certificate-content">
             <h2 class="radley-regular">Certificate Of</h2>
             <h1 class="radley-regular">ATTENDANT</h1>
-            <p class="presented">This certificate is presented to:</p>
-            <h3 class="name">{{ name }}</h3>
+            <p class="presented">This certificate is presented to</p>
+            <p class="name">{{ name }}</p>
             <p class="description">
                 As a participant in the course<br />
                 "{{ course }}"<br />
@@ -152,7 +170,7 @@
                 </div>
                 <div class="text-center">
                     <span>Provided by</span>
-                    <p>{{ instructor }}</p>
+                    <p>Himanshu Modi</p>
                 </div>
             </div>
         </div>
