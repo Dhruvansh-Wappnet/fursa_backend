@@ -96,6 +96,10 @@ class Command(BaseCommand):
                 {"value_en": "Entertainment", "value_ar": "ترفيه"},
                 {"value_en": "Workshop", "value_ar": "ورش عمل"},
                 {"value_en": "Competitions", "value_ar": "مسابقات"},
+                {"value_en": "Program", "value_ar": "برنامج"},
+                {"value_en": "Scholarship", "value_ar": "منحة"},
+                {"value_en": "Training", "value_ar": "تدريب"},
+                {"value_en": "Show", "value_ar": "عرض"},
             ],
             "payment_status": [
                 {"value_en": "Pending", "value_ar": "قيد الانتظار"},
@@ -179,6 +183,7 @@ class Command(BaseCommand):
                 {"value_en": "Real Estate", "value_ar": "عقاري"},
                 {"value_en": "Sea & Desert", "value_ar": "بحر/ بر"},
                 {"value_en": "Academic", "value_ar": "أكاديمي"},
+                {"value_en": "Scientific", "value_ar": "علمي"},
             ],
             "user_interest": [
                 {"value_en": "Kids", "value_ar": "أطفال"},
@@ -209,7 +214,7 @@ class Command(BaseCommand):
                 {"value_en": "Free Event", "value_ar": "فعالية مجانية"},
                 {
                     "value_en": "Free Event (Registration Required)",
-                    "value_ar": "فعالية مجانية(التجيل مطلوب)",
+                    "value_ar": "فعالية مجانية(التسجيل مطلوب)",
                 },
             ],
             "emergency_contact_relationship": [
