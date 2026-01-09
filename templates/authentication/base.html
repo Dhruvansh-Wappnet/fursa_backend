@@ -61,10 +61,10 @@
             box-sizing: border-box;
             display: block;
             margin: 0 auto;
-            max-width: 100%;
+            max-width: 400px;
             padding: 0;
             direction: rtl;
-            text-align: right;
+            text-align: center;
         }
 
         /* -------------------------------------
@@ -97,7 +97,7 @@
         .wrapper {
             box-sizing: border-box;
             padding: 24px;
-            text-align: right;
+            text-align: center;
         }
 
         .footer {
@@ -123,7 +123,7 @@
 
         p {
             font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-            text-align: right;
+            text-align: center;
             font-size: 16px;
             font-weight: normal;
             margin-bottom: 16px;
@@ -299,6 +299,36 @@
         }
 
         /* -------------------------------------
+        DETAIL BOX STYLES (for sponsor details, participant details, etc.)
+        ------------------------------------- */
+
+        /* Override inline text-align styles to ensure centered layout */
+        .wrapper div,
+        .wrapper p,
+        .wrapper h1,
+        .wrapper h2,
+        .wrapper h3,
+        .wrapper h4,
+        .wrapper h5,
+        .wrapper h6,
+        .wrapper ul,
+        .wrapper ol {
+            text-align: center !important;
+        }
+
+        /* Ensure list items are also centered */
+        .wrapper li {
+            text-align: center !important;
+            list-style-position: inside;
+        }
+
+        strong {
+            display: inline;
+        }
+
+
+
+        /* -------------------------------------
         RESPONSIVE
         ------------------------------------- */
 
@@ -377,9 +407,8 @@
                         <!-- START HEADER -->
                         <tr>
                             <td class="header">
-                                <!-- <img src="https://via.placeholder.com/150x50?text=Forsa+Logo" alt="Forsa Logo"
-                                    style="max-width: 150px; height: auto; display: block; margin: 0 auto;" /> -->
-                                <p>Forsa</p>
+                                <img src="https://storage.googleapis.com/forsa/public/report_logo.png" alt=""
+                                    style="height: 69px; width: 170px; margin-top: 2px;" />
                             </td>
                         </tr>
                         <!-- START MAIN CONTENT AREA -->

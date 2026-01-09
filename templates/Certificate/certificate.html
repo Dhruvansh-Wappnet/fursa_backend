@@ -59,7 +59,7 @@
             color: white;
             width: 80%;
             padding-bottom: 50px;
-            max-width: 800px;
+            max-width: 1000px;
             padding-top: 50px;
         }
 
@@ -89,7 +89,8 @@
             margin-top: 50px;
             position: relative;
             display: inline-block;
-            padding-bottom: 12px; /* space between text & line */
+            padding-bottom: 12px;
+            /* space between text & line */
         }
 
         .name::after {
@@ -98,7 +99,8 @@
             left: 50%;
             bottom: 0;
             transform: translateX(-50%);
-            width: 80%;           /* 👈 dynamic: based on text length */
+            width: 80%;
+            /* 👈 dynamic: based on text length */
             height: 2px;
             background-color: #FC9555;
             border-radius: 2px;
@@ -112,30 +114,18 @@
         }
 
         .instructor-section img {
-            width: 180px;
-            /* padding-left: 5px; */
             padding-right: 15px;
-            margin-left: 95px;
+            margin-left: 40px;
             padding-top: 10px;
         }
 
-        .instructor-section {
-            margin-top: 30px;
-            text-align: right;
-            /* padding-right: 40px; */
-            display: flex;
-            /* justify-content: space-around; */
-            align-items: center;
-        }
 
         .instructor-section p {
             margin: 0;
             font-weight: bold;
             font-size: 25px;
             padding-top: 5px;
-            white-space: nowrap;
-            max-width: 350px;
-            overflow: hidden;
+
         }
 
         .instructor-section span {
@@ -144,10 +134,58 @@
 
         }
 
+        .certificate-container {
+            position: relative;
+            /* REQUIRED */
+        }
+
+        /* Provided by fixed bottom-right */
+        .provided-by {
+            text-align: right;
+
+        }
+
+        .provided-by span {
+            color: #70B4C2;
+            font-size: 26px;
+            display: block;
+        }
+
+        .provided-by p {
+            margin-top: 6px;
+            font-size: 30px;
+            font-weight: 600;
+
+        }
+
+        .instructor-section {
+            margin-top: 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            column-gap: 50px;
+        }
+
+        .instructor-section img {
+            width: 180px;
+        }
+
         .text-center {
             text-align: center;
-            margin-left: 300px;
-            padding-top: 30px;
+        }
+
+        .instructor-section span {
+            color: #70B4C2;
+            font-size: 30px;
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        .instructor-section p {
+            margin: 0;
+            font-weight: bold;
+            font-size: 25px;
+
         }
     </style>
 </head>
@@ -162,15 +200,14 @@
             <p class="description">
                 As a participant in the course<br />
                 "{{ course }}"<br />
-                {{ start_date }} &nbsp;-&nbsp; {{ end_date }}
+                {{ start_date }} - {{ end_date }}
             </p>
             <div class="instructor-section">
-                <div><img
-                        src="https://storage.googleapis.com/forsa/public/logo.svg" />
+                <div class="" style="width:40%"><img src="https://storage.googleapis.com/forsa/public/logo.svg" />
                 </div>
-                <div class="text-center">
+                <div class="text-center provided-by" style="width:60%">
                     <span>Provided by</span>
-                    <p>Himanshu Modi</p>
+                    <p>{{ instructor }}</p>
                 </div>
             </div>
         </div>
