@@ -367,6 +367,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     )  # For update operations
     manual_tracking = serializers.SerializerMethodField(read_only=True)
 
+    # Override link field to accept any string format (will be normalized in validate_link)
+    link = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
     class Meta:
         model = VolunteerOpportunity
         fields = [
@@ -515,6 +518,52 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return MyCalendar.objects.filter(
             user=request.user, volunteer_opportunity=obj, is_saved=True
         ).exists()
+
+    def validate_link(self, value):
+        """
+        Validate and normalize the link field.
+        Handles all valid WhatsApp link formats:
+        - wa.me/96555444285
+        - api.whatsapp.com/send?phone=96555444285
+        - whatsapp.com/send?phone=96555444285
+        - chat.whatsapp.com/XXXXX
+        - wa.link/XXXXX
+
+        If the URL doesn't start with http:// or https://, prepend https://
+        """
+        from django.core.validators import URLValidator
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        # Handle empty/null values
+        if not value or value.strip() == "":
+            return None
+
+        # Strip whitespace
+        value = value.strip()
+
+        # If already has protocol, validate and return
+        if value.startswith(("http://", "https://")):
+            validator = URLValidator()
+            try:
+                validator(value)
+                return value
+            except DjangoValidationError:
+                raise serializers.ValidationError(
+                    {"link": {"en": "Enter a valid URL.", "ar": "أدخل عنوان URL صالحًا."}}
+                )
+
+        # Prepend https:// for URLs without protocol
+        normalized_url = f"https://{value}"
+
+        # Validate the normalized URL
+        validator = URLValidator()
+        try:
+            validator(normalized_url)
+            return normalized_url
+        except DjangoValidationError:
+            raise serializers.ValidationError(
+                {"link": {"en": "Enter a valid URL.", "ar": "أدخل عنوان URL صالحًا."}}
+            )
 
     def validate_user_type(self, user):
         if user.user_type == "volunteer":

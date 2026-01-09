@@ -11,6 +11,7 @@ from celery import shared_task
 from celery.utils.log import get_task_logger
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import Count
 from django.db.models import Q
 from django.db.models import Sum
 from django.utils import timezone
@@ -19,7 +20,6 @@ from .models import VolunteerStatistics
 from apps.authentication.models import CustomUser
 from apps.base.models import MasterChoice
 from apps.opportunity.models import LearnServeOpportunity
-from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import OpportunitySponsorImage
 from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.models import VolunteerOpportunityAttendance
@@ -185,7 +185,9 @@ def update_all_statistics():
                                 monthly_participation_hours_volunteer.get((y, m), 0) + per_day
                             )
 
-                # OPPORTUNITY COUNT: decide attribution based on attendance pattern
+                # OPPORTUNITY COUNT: Count unique attended opportunities (regardless of completion status)
+                # If attended across multiple months: count at end_date only
+                # If attended in single month: count at attended month
                 if spans_multiple_months and getattr(opp, "end_date", None):
                     # Multi-month attendance: count at end_date only
                     ey = opp.end_date.year
@@ -215,8 +217,8 @@ def update_all_statistics():
             # NOTE: Client requested to exclude Learn & Share from volunteer statistics
             # Learn & Share participants get certificates but NO volunteer hours/opportunities count
             # Keeping code commented for potential future requirements
-            monthly_participation_hours_learnserve = {}
-            monthly_participation_opps_learnserve = {}
+            monthly_participation_hours_learnserve = {}  # noqa
+            monthly_participation_opps_learnserve = {}  # noqa
 
             # learn_regs = LearnServeOpportunityRegistration.objects.filter(
             #     user=user,
@@ -475,13 +477,27 @@ def update_all_statistics():
             org_hours = {}
             sponsored_counts = {}
 
-            # Volunteer opportunities: group by end_date's year/month (only COMPLETED)
-            vol_opps = VolunteerOpportunity.objects.filter(
-                created_by=user,
-                end_date__isnull=False,
-                opportunity_status="completed",
-                is_deleted=False,
-            ).distinct()
+            # Volunteer opportunities: group by end_date's year/month (only COMPLETED with at least 1 attended volunteer)
+            vol_opps = (
+                VolunteerOpportunity.objects.filter(
+                    created_by=user,
+                    end_date__isnull=False,
+                    opportunity_status="completed",
+                    is_deleted=False,
+                )
+                .annotate(
+                    attended_count=Count(
+                        "registrations__attendances",
+                        filter=Q(
+                            registrations__attendances__is_attended=True,
+                            registrations__attendances__is_deleted=False,
+                            registrations__is_deleted=False,
+                        ),
+                    )
+                )
+                .filter(attended_count__gt=0)
+                .distinct()
+            )
 
             for opp in vol_opps:
                 if not opp.end_date:
@@ -490,7 +506,7 @@ def update_all_statistics():
                 m = opp.end_date.month
                 vol_counts[(y, m)] = vol_counts.get((y, m), 0) + 1
 
-            # Sum attendances for ALL volunteer opportunities (not just completed)
+            # Sum attendances for volunteer opportunities ONLY (exclude learn-serve)
             all_vol_opps = VolunteerOpportunity.objects.filter(
                 created_by=user,
                 end_date__isnull=False,
@@ -515,14 +531,29 @@ def update_all_statistics():
                 )
                 org_hours[(y, m)] = org_hours.get((y, m), 0) + total_hours_for_opp
 
-            # LearnServe opportunities: group by end_date's year/month (only COMPLETED)
-            learn_opps = LearnServeOpportunity.objects.filter(
-                created_by=user,
-                _learning_type__value_en__in=["Course", "Internship"],
-                end_date__isnull=False,
-                opportunity_status="completed",
-                is_deleted=False,
-            ).distinct()
+            # LearnServe opportunities: group by end_date's year/month (only COMPLETED with at least 1 attended volunteer)
+            # Use annotate to count attended registrations and filter
+
+            learn_opps = (
+                LearnServeOpportunity.objects.filter(
+                    created_by=user,
+                    _learning_type__value_en__in=["Course", "Internship"],
+                    end_date__isnull=False,
+                    opportunity_status="completed",
+                    is_deleted=False,
+                )
+                .annotate(
+                    attended_count=Count(
+                        "learn_serve_registrations",
+                        filter=Q(
+                            learn_serve_registrations__is_attended=True,
+                            learn_serve_registrations__is_deleted=False,
+                        ),
+                    )
+                )
+                .filter(attended_count__gt=0)
+                .distinct()
+            )
 
             for opp in learn_opps:
                 if not opp.end_date or not opp.start_date:
@@ -531,37 +562,8 @@ def update_all_statistics():
                 m = opp.end_date.month
                 learn_counts[(y, m)] = learn_counts.get((y, m), 0) + 1
 
-            # Calculate hours for ALL LearnServe opportunities (not just completed)
-            all_learn_opps = LearnServeOpportunity.objects.filter(
-                created_by=user,
-                _learning_type__value_en__in=["Course", "Internship"],
-                end_date__isnull=False,
-                is_deleted=False,
-            ).distinct()
-
-            for opp in all_learn_opps:
-                if not opp.end_date or not opp.start_date:
-                    continue
-                y = opp.end_date.year
-                m = opp.end_date.month
-
-                attended_volunteers = opp.learn_serve_registrations.filter(
-                    is_attended=True,
-                    is_deleted=False,
-                ).count()
-                days_diff = (opp.end_date - opp.start_date).days + 1
-                if getattr(opp, "start_time", None) and getattr(opp, "end_time", None):
-                    hours_per_day = (
-                        datetime.combine(date.min, opp.end_time)
-                        - datetime.combine(date.min, opp.start_time)
-                    ).total_seconds() / 3600
-                else:
-                    hours_per_day = 8
-
-                opp_duration = days_diff * hours_per_day
-                org_hours[(y, m)] = org_hours.get((y, m), 0) + (
-                    opp_duration * attended_volunteers
-                )
+            # NOTE: organization_hours now ONLY includes volunteer opportunity hours
+            # Learn-serve opportunity hours are NO LONGER counted in organization_hours
 
             # Sponsored images grouped by the related opportunity end date (only COMPLETED)
             sponsor_imgs = OpportunitySponsorImage.objects.filter(
