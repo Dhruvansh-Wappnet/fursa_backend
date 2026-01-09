@@ -1570,14 +1570,11 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
 
     def get_total_certificates(self, obj):
         """
-        Sum certificates from monthly records only.
-        Excludes year-level records (month=NULL) to avoid double-counting.
+        Returns total certificates directly from volunteer_profile.
+        Matches logic in VolunteerProfileSerializer.
         """
         if hasattr(obj, "volunteer_profile"):
-            total = obj.volunteer_statistics.filter(
-                month__isnull=False  # Only monthly records
-            ).aggregate(total_certs=Sum("certificates_earned"))["total_certs"]
-            return round(total, 2) if total else 0
+            return obj.volunteer_profile.total_certificates
         return 0
 
     def get_opportunities_organized(self, obj):
