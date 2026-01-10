@@ -351,6 +351,13 @@ ul.nav-sidebar>li:nth-child(29) {
     color: var(--forsa-light_text) !important;
 }
 
+/* Hide Jazzmin version in footer */
+.main-footer .float-right,
+.main-footer .d-none.d-sm-inline-block {
+    display: none !important;
+}
+
+
 /* Content Area */
 .content-wrapper {
     background-color: var(--forsa-extra-light) !important;

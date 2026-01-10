@@ -25,13 +25,13 @@ from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
-from apps.authentication.tasks import render_email_template_with_base
 from apps.authentication.tasks import send_advanced_email_task
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.notification.utils import create_notification_for_users
@@ -572,7 +572,12 @@ class PostViewSet(viewsets.ModelViewSet):
                 # Fallback to static template
                 subject = f"Message regarding your post: {post.title_en or post.title_ar}"
                 html_message = render_to_string(
-                    "community/contact_post_creator_email.html", context
+                    "community/contact_post_creator_email.html",
+                    {
+                        **context,
+                        "language": recipient_language,
+                        "is_rtl": recipient_language == "ar",
+                    },
                 )
                 plain_message = strip_tags(html_message)
 

@@ -85,7 +85,12 @@ class SponsorAdmin(admin.ModelAdmin):
             # Fallback to hardcoded
             subject = "Sponsorship Approved"
             html_message = render_to_string(
-                "sponsors/sponsor_approval_email.html", {"sponsor": sponsor}
+                "sponsors/sponsor_approval_email.html",
+                {
+                    "sponsor": sponsor,
+                    "language": preferred_language,
+                    "is_rtl": preferred_language == "ar",
+                },
             )
             plain_message = f"Dear {sponsor.person_name},\n\nYour sponsorship application has been approved.\n\nThank you for your support!"
 
@@ -130,6 +135,8 @@ class SponsorAdmin(admin.ModelAdmin):
                     {
                         "sponsor": sponsor,
                         "rejection_reason": rejection_reason,
+                        "language": preferred_language,
+                        "is_rtl": preferred_language == "ar",
                     },
                 )
                 plain_message = f"Dear {sponsor.person_name},\n\nYour sponsorship application has been rejected.\n\nReason: {rejection_reason}\n\nIf you have any questions, please contact us."

@@ -108,11 +108,20 @@ def send_contact_us_mail(contact):
             # Attempt to use dynamic email template
             template = EmailTemplate.objects.get(name="contact_us_notification", language="en")
             subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
+            html_message = render_email_template_with_base(
+                template.content, context, language="en"
+            )
             plain_message = strip_tags(html_message)
         except EmailTemplate.DoesNotExist:
             # Fallback to default Django template
-            html_message = render_to_string("authentication/contact_us_form.html", context)
+            html_message = render_to_string(
+                "authentication/contact_us_form.html",
+                {
+                    **context,
+                    "language": "en",
+                    "is_rtl": False,
+                },
+            )
             plain_message = strip_tags(html_message)
 
         # Send email to admins with reply_to set to the submitter's email

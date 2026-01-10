@@ -14,7 +14,6 @@ from django.template import Template
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
-from django.utils.safestring import mark_safe
 
 from apps.authentication.models import CustomUser
 from apps.base.models import Config
@@ -359,11 +358,3 @@ def render_email_template_string(template_string, context):  # noqa
     """
     template = Template(template_string)
     return template.render(Context(context))
-
-
-def render_email_template_with_base(template_content, context):  # noqa
-    """
-    Renders the email content within a base template.
-    """
-    content = render_email_template_string(template_content, context)
-    return render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
