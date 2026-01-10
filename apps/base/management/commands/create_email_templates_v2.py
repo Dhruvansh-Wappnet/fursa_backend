@@ -114,13 +114,13 @@ class Command(BaseCommand):
                 "name": "contact_post_creator_email",
                 "language": "ar",
                 "subject": "رسالة بخصوص مشاركتك",
-                "content": """<p><strong>{{ post.user.first_name }}</strong></p><p>لقد تلقيت رسالة بخصوص مشاركتك</p><p>&nbsp;"<strong>{{ post.title_en }}</strong>"</p><p>&nbsp;من</p><p>&nbsp;{{ sender.get_full_name }}</p><p><strong>الرسالة</strong></p><p><i>{{ message }}</i></p><p>يمكنك الرد على هذا البريد الإلكتروني للاتصال بالمرسل مباشر</p>""",
+                "content": """<p><strong>{{ post.user.first_name }}</strong></p><p>لقد تلقيت رسالة بخصوص مشاركتك من {{ sender.get_full_name }}</p><p><strong>الرسالة:</strong></p><p><i>{{ message }}</i></p><p>يمكنك الرد على هذا البريد الإلكتروني للاتصال بالمرسل مباشرة</p>""",
             },
             {
                 "name": "contact_post_creator_email",
                 "language": "en",
                 "subject": "Message Regarding Your Post",
-                "content": """<p><strong>{{ post.user.first_name }}</strong></p><p>You have received a message regarding your post "<strong>{{ post.title_en }}</strong>" from {{ sender.get_full_name }}.</p><p>Message:</p><p><i>{{ message }}</i></p><p>You can reply to this email to contact the sender directly.</p>""",
+                "content": """<p><strong>{{ post.user.first_name }}</strong></p><p>You have received a message regarding your post from {{ sender.get_full_name }}</p><p><strong>Message:</strong></p><p><i>{{ message }}</i></p><p>You can reply to this email to contact the sender directly.</p>""",
             },
             {
                 "name": "event_approval_email",
