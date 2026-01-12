@@ -21,6 +21,7 @@ from django.utils import timezone
 from PIL import Image
 from selenium import webdriver  # noqa
 from selenium.webdriver.chrome.options import Options  # noqa
+from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By  # noqa
 from selenium.webdriver.support import expected_conditions as EC  # noqa
 from selenium.webdriver.support.ui import WebDriverWait  # noqa
@@ -481,8 +482,8 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     }
                     chrome_options.add_experimental_option("prefs", prefs)
 
-                    # service = Service("/usr/bin/chromedriver")
-                    driver = webdriver.Chrome(options=chrome_options)
+                    service = Service("/usr/bin/chromedriver")
+                    driver = webdriver.Chrome(service=service, options=chrome_options)
 
                     # Set viewport for high-DPI rendering via Chrome DevTools Protocol
                     driver.execute_cdp_cmd(
