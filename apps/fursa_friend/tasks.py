@@ -25,7 +25,7 @@ def notify_friends_for_volunteer_backup():
         target_date = now.date() + timedelta(days=3)
 
         upcoming_opportunities = VolunteerOpportunity.objects.filter(
-            opportunity_status=OpportunityStatusChoices.UPCOMING, start_date=target_date
+            opportunity_status=OpportunityStatusChoices.UPCOMING, due_date__date=target_date
         )
 
         if not upcoming_opportunities.exists():
