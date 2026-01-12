@@ -4,7 +4,8 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="format-detection" content="telephone=no" />
     <title>Certificate of Attendant</title>
     <style>
         /* @font-face {
@@ -35,62 +36,97 @@
 
         html,
         body {
+            width: 100%;
             height: 100%;
+            margin: 0;
+            padding: 0;
             font-family: sans-serif;
+            overflow: hidden;
+            /* Improve text rendering */
+            text-rendering: optimizeLegibility;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        body {
             display: flex;
             align-items: center;
             justify-content: center;
+            background-color: transparent;
         }
 
         .certificate-container {
-            background-image: url('https://storage.googleapis.com/forsa/public/certificate_background.png');
-            background-size: cover;
-            background-position: center;
-            width: 1000px;
-            height: 700px;
+            background-image: url('https://storage.googleapis.com/forsa/public/certificate_background_svg.svg');
+            background-size: 100% 100%;
+            background-position: center center;
+            background-repeat: no-repeat;
+            /* Print-quality dimensions: 11×8.5 inches @ 300 DPI */
+            width: 3300px;
+            height: 2550px;
+            margin: 0;
+            padding: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
+            /* Enhanced rendering for crisp SVG and text */
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            -webkit-transform: translateZ(0) scale(1.0, 1.0);
+            transform: translateZ(0);
+            will-change: transform;
+            /* Force GPU acceleration */
+            -webkit-perspective: 1000;
+            perspective: 1000;
+            position: relative;
         }
 
         .certificate-content {
             text-align: center;
             color: white;
             width: 80%;
-            padding-bottom: 50px;
-            max-width: 1000px;
-            padding-top: 50px;
+            padding-bottom: 110px;
+            max-width: 2200px;
+            padding-top: 110px;
         }
 
         .certificate-content h2 {
-            font-size: 50px;
+            font-size: 165px;
+            /* 50px * 3.3 for 300 DPI */
             font-weight: normal;
             margin: 0;
             font-family: "Radley", serif;
         }
 
         .certificate-content h1 {
-            margin: -15px 0 50px;
-            font-size: 70px;
+            margin: -33px 0 165px;
+            /* 50px * 3.3 */
+            font-size: 231px;
+            /* 70px * 3.3 */
             font-family: "Radley", serif;
         }
 
         .presented {
             color: #FC9555;
-            font-size: 40px;
-            margin-bottom: 5px;
-            padding-top: 15px;
+            font-size: 132px;
+            /* 40px * 3.3 */
+            margin-bottom: 18px;
+            /* 5px * 3.3 */
+            padding-top: 50px;
+            /* 15px * 3.3 */
         }
 
         .name {
             color: #d6f14a;
-            font-size: 40px;
-            margin-top: 50px;
+            font-size: 132px;
+            /* 40px * 3.3 */
+            margin-top: 165px;
+            /* 50px * 3.3 */
             position: relative;
             display: inline-block;
-            padding-bottom: 12px;
-            /* space between text & line */
+            padding-bottom: 40px;
+            /* 12px * 3.3 */
         }
 
         .name::after {
@@ -100,92 +136,80 @@
             bottom: 0;
             transform: translateX(-50%);
             width: 80%;
-            /* 👈 dynamic: based on text length */
-            height: 2px;
+            height: 7px;
+            /* 2px * 3.3 */
             background-color: #FC9555;
-            border-radius: 2px;
+            border-radius: 7px;
         }
 
         .description {
-            margin-top: 15px;
-            font-size: 24px;
+            margin-top: 50px;
+            /* 15px * 3.3 */
+            font-size: 79px;
+            /* 24px * 3.3 */
             line-height: 2;
+        }
 
+        .instructor-section {
+            margin-top: 132px;
+            /* 40px * 3.3 */
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            column-gap: 165px;
+            /* 50px * 3.3 */
         }
 
         .instructor-section img {
-            padding-right: 15px;
-            margin-left: 40px;
-            padding-top: 10px;
+            width: 594px;
+            /* 180px * 3.3 */
+            padding-right: 50px;
+            /* 15px * 3.3 */
+            margin-left: 132px;
+            /* 40px * 3.3 */
+            padding-top: 33px;
+            /* 10px * 3.3 */
         }
-
 
         .instructor-section p {
             margin: 0;
             font-weight: bold;
-            font-size: 25px;
-            padding-top: 5px;
-
+            font-size: 84px;
+            /* 25px * 3.3 */
+            padding-top: 18px;
+            /* 5px * 3.3 */
         }
 
         .instructor-section span {
             color: #70B4C2;
-            font-size: 30px;
-
+            font-size: 99px;
+            /* 30px * 3.3 */
+            display: block;
+            margin-bottom: 18px;
+            /* 5px * 3.3 */
         }
 
-        .certificate-container {
-            position: relative;
-            /* REQUIRED */
-        }
-
-        /* Provided by fixed bottom-right */
         .provided-by {
             text-align: right;
-
         }
 
         .provided-by span {
             color: #70B4C2;
-            font-size: 26px;
+            font-size: 86px;
+            /* 26px * 3.3 */
             display: block;
         }
 
         .provided-by p {
-            margin-top: 6px;
-            font-size: 30px;
+            margin-top: 20px;
+            /* 6px * 3.3 */
+            font-size: 99px;
+            /* 30px * 3.3 */
             font-weight: 600;
-
-        }
-
-        .instructor-section {
-            margin-top: 40px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            column-gap: 50px;
-        }
-
-        .instructor-section img {
-            width: 180px;
         }
 
         .text-center {
             text-align: center;
-        }
-
-        .instructor-section span {
-            color: #70B4C2;
-            font-size: 30px;
-            display: block;
-            margin-bottom: 5px;
-        }
-
-        .instructor-section p {
-            margin: 0;
-            font-weight: bold;
-            font-size: 25px;
-
         }
     </style>
 </head>
