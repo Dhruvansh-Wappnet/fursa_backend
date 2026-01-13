@@ -156,9 +156,9 @@ class EventAdmin(admin.ModelAdmin):
         # NOTIFICATION_KEY: EVENT_APPROVED
         create_notification_for_users(
             title_en="Event Approved",
-            title_ar="تمت الموافقة على الحدث",
+            title_ar="تمت الموافقة على الفعالية",
             message_en=f"Your event '{event.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على حدثك '{event.title_ar}'.",
+            message_ar=f"تمت الموافقة على فعاليتك '{event.title_ar}'.",
             user_ids=[event.created_by.user.id],
         )
 
@@ -194,9 +194,9 @@ class EventAdmin(admin.ModelAdmin):
                 # NOTIFICATION_KEY: EVENT_REJECTED
                 create_notification_for_users(
                     title_en="Event Rejected",
-                    title_ar="تم رفض الحدث",
+                    title_ar="تم رفض الفعالية",
                     message_en=f"Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
-                    message_ar=f"تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}",
+                    message_ar=f"تم رفض فعاليتك '{event.title_ar}'. السبب: {rejection_reason}",
                     user_ids=[event.created_by.user.id],
                 )
 

@@ -679,9 +679,9 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Learn & Share Opportunity Approved",
-            title_ar="تمت الموافقة على فرصة التعلم والخدمة",
+            title_ar='تمت الموافقة على فرصة "تعلم و شارك"',
             message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'.",
+            message_ar=f"تمت الموافقة على فرصة \"تعلم و شارك\" '{opportunity.title_ar}'.",
             user_ids=[opportunity.created_by.id],
         )
 
@@ -715,9 +715,9 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_REJECTED
             create_notification_for_users(
                 title_en="Learn & Share Opportunity Rejected",
-                title_ar="تم رفض فرصة التعلم والخدمة",
+                title_ar='تم رفض فرصة "تعلم و شارك"',
                 message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
-                message_ar=f"تم رفض فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
+                message_ar=f"تم رفض فرصة \"تعلم و شارك\" '{opportunity.title_ar}'. السبب: {rejection_reason}",
                 user_ids=[opportunity.created_by.id],
             )
 

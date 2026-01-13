@@ -5425,14 +5425,10 @@ class ScanPermissionBulkUpdateView(APIView):
                 title_en=f"Scan permission {'granted' if is_allowed else 'revoked'} for {context['entity_type']}",
                 title_ar=f"تم {context['status_ar']} إذن المسح لـ {context['entity_type']}",
                 message_en=(
-                    f"Your scan permission for {context['entity_type']} "
-                    f"'{context['entity_title']}' has been "
-                    f"{'granted' if is_allowed else 'revoked'} by the creator."
+                    f"You have been granted scan permission for '{opportunity.title_en}'. You can now scan QR codes for volunteer."
                 ),
                 message_ar=(
-                    f"تم {context['status_ar']} إذن المسح الخاص بك لـ {context['entity_type']} "
-                    f"'{opportunity.title_ar if opportunity else event.title_ar}' "
-                    f"من قبل المنشئ."
+                    f"تم منحك إذن المسح لـ '{opportunity.title_ar}'. يمكنك الآن مسح رموز QR للمتطوعين."
                 ),
                 user_ids=[affected_user.id],
             )

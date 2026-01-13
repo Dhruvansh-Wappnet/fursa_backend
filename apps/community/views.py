@@ -594,7 +594,7 @@ class PostViewSet(viewsets.ModelViewSet):
             # NOTIFICATION_KEY: NEW_MESSAGE_REGARDING_YOUR_POST
             create_notification_for_users(
                 title_en=f"New message regarding your post '{post.title_en}'",
-                title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",
+                title_ar=f"رسالة جديدة بخصوص مشاركتك  '{post.title_ar}'",
                 message_en=f'{request.user.get_full_name()} has sent you a message: "{message}"',
                 message_ar=f'أرسل لك {request.user.get_full_name()} رسالة: "{message}"',
                 user_ids=[recipient.id],

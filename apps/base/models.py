@@ -70,7 +70,7 @@ class MasterChoice(BaseModel):
     value_ar = models.CharField(max_length=100)
 
     def __str__(self):
-        return f"{self.value_en} / {self.value_ar}"
+        return f"{self.value_en}"
 
 
 def get_banner_image_path(instance, filename):
