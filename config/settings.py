@@ -487,7 +487,8 @@ JAZZMIN_SETTINGS = {
     "site_title": "Forsa Admin",
     "site_header": "Forsa Administration",
     "site_brand": "Forsa",
-    "site_logo": "admin/img/Group.svg",
+    "site_logo": "admin/img/Group.svg",  # SVG logo for sidebar
+    "login_logo": "admin/img/forsa_logo.png",  # PNG logo for login screen
     "site_logo_classes": "img-circle elevation-2",
     "site_icon": "admin/img/Group.svg",
     "welcome_sign": "Welcome to the Forsa Admin",
@@ -505,6 +506,8 @@ JAZZMIN_SETTINGS = {
     },
     "custom_css": "admin/css/forsa_custom.css",
     "custom_js": None,
+    # User Avatar - Display logged-in user's profile picture
+    "user_avatar": "profile_pic",  # Field name from CustomUser model
     # Sidebar ordering - client requirements
     "order_with_respect_to": [
         "base",

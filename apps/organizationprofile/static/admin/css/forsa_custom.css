@@ -395,3 +395,34 @@ h5,
 h6 {
     color: var(--forsa-purple) !important;
 }
+
+/* User Avatar - Make it circular */
+.navbar-nav .user-panel .image img,
+.navbar .user-panel .image img,
+.user-panel .image img,
+img.user-image,
+.navbar-nav img.user-image {
+    border-radius: 50% !important;
+    width: 33px !important;
+    height: 33px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+}
+
+/* User avatar in dropdown */
+.navbar-nav .dropdown-menu img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+}
+
+/* User panel in sidebar */
+.user-panel img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
+}
