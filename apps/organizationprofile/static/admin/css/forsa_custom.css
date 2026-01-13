@@ -50,7 +50,7 @@ body {
 }
 
 /* Logo Styling */
-.brand-image.img-circle {
+/* .brand-image.img-circle {
     width: 36px !important;
     height: 36px !important;
     margin-right: 12px;
@@ -59,7 +59,7 @@ body {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     position: relative;
     flex-shrink: 0;
-}
+} */
 
 /* Brand Text */
 .brand-text {

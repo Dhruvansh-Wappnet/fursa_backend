@@ -204,9 +204,9 @@ def send_three_day_reminder():
             # NOTIFICATION_KEY: UPCOMING_LEARN_SHARE
             Notification.objects.create(
                 title_en=f"Upcoming Learn & Share: {opp.title_en}",
-                title_ar=f"فرصة تعلم وخدمة قادمة: {opp.title_ar}",
+                title_ar=f'فرصة "تعلم و شارك" قادمة: {opp.title_ar}',
                 message_en=f"Reminder: Your Learn & Share opportunity '{opp.title_en}' starts in 3 days.",
-                message_ar=f"تذكير: فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
+                message_ar=f"تذكير: فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
             )
             send_dynamic_email(
                 template_name="learnserve_three_day_reminder",
@@ -228,9 +228,9 @@ def send_three_day_reminder():
             # NOTIFICATION_KEY: UPCOMING_EVENT
             Notification.objects.create(
                 title_en=f"Upcoming Event: {event.title_en}",
-                title_ar=f"حدث قادم: {event.title_ar}",
+                title_ar=f"فعالية قادمة: {event.title_ar}",
                 message_en=f"Reminder: Your event '{event.title_en}' starts in 3 days.",
-                message_ar=f"تذكير: الحدث الخاص بك '{event.title_ar}' يبدأ بعد 3 أيام.",
+                message_ar=f"تذكير: الفعالية الخاصة بك '{event.title_ar}' يبدأ بعد 3 أيام.",
             )
             send_dynamic_email(
                 template_name="event_three_day_reminder",
@@ -276,9 +276,9 @@ def send_day_of_notification():
             # NOTIFICATION_KEY: TODAY_LEARN_SHARE_OPPORTUNITY
             notification = Notification.objects.create(
                 title_en=f"Today: Learn & Share Opportunity - {opp.title_en}",
-                title_ar=f"اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
+                title_ar=f'اليوم: فرصة "تعلم و شارك" - {opp.title_ar}',
                 message_en=f"Your Learn & Share opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
-                message_ar=f"فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك.",
+                message_ar=f"فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك.",
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
@@ -296,9 +296,9 @@ def send_day_of_notification():
             # NOTIFICATION_KEY: TODAY_EVENT
             notification = Notification.objects.create(
                 title_en=f"Today: Event - {event.title_en}",
-                title_ar=f"اليوم: حدث - {event.title_ar}",
+                title_ar=f"اليوم: فعالية - {event.title_ar}",
                 message_en=f"Your event '{event.title_en}' starts today at {event.start_time}! We look forward to your participation.",
-                message_ar=f"الحدث الخاص بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك.",
+                message_ar=f"الفعالية الخاصة بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك.",
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
@@ -351,7 +351,7 @@ def send_completion_notification():
             # NOTIFICATION_KEY: THANK_YOU_LEARN_SHARE_OPPORTUNITY_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
-                title_ar=f"شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
+                title_ar=f'شكرًا: اكتملت فرصة "تعلم و شارك" - {opp.title_ar}',
                 message_en=f"Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
                 message_ar=f"شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!",
             )
@@ -375,7 +375,7 @@ def send_completion_notification():
             # NOTIFICATION_KEY: THANK_YOU_EVENT_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Event Completed - {event.title_en}",
-                title_ar=f"شكرًا: اكتمل الحدث - {event.title_ar}",
+                title_ar=f"شكرًا: اكتملت الفعالية - {event.title_ar}",
                 message_en=f"Thank you for participating in '{event.title_en}' which completed on {event.end_date}. We appreciate your attendance!",
                 message_ar=f"شكرًا لمشاركتك في '{event.title_ar}' الذي اكتمل في {event.end_date}. نحن نقدر حضورك!",
             )

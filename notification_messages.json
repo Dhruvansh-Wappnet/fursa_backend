@@ -78,8 +78,8 @@
       "trigger_reason": "3-day reminder for upcoming Learn & Share opportunity",
       "title_en": "Upcoming Learn & Share: {opp.title_en}",
       "message_en": "Reminder: Your Learn & Share opportunity '{opp.title_en}' starts in 3 days.",
-      "title_ar": "فرصة تعلم وخدمة قادمة: {opp.title_ar}",
-      "message_ar": "تذكير: فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام."
+      "title_ar": "فرصة \"تعلم و شارك\" قادمة: {opp.title_ar}",
+      "message_ar": "تذكير: فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام."
     },
     {
       "sr_number": 10,
@@ -87,8 +87,8 @@
       "trigger_reason": "3-day reminder for upcoming event",
       "title_en": "Upcoming Event: {event.title_en}",
       "message_en": "Reminder: Your event '{event.title_en}' starts in 3 days.",
-      "title_ar": "حدث قادم: {event.title_ar}",
-      "message_ar": "تذكير: الحدث الخاص بك '{event.title_ar}' يبدأ بعد 3 أيام."
+      "title_ar": "فعالية قادمة: {event.title_ar}",
+      "message_ar": "تذكير: الفعالية الخاصة بك '{event.title_ar}' يبدأ بعد 3 أيام."
     },
     {
       "sr_number": 11,
@@ -105,8 +105,8 @@
       "trigger_reason": "Same-day notification for Learn & Share opportunity starting today",
       "title_en": "Today: Learn & Share Opportunity - {opp.title_en}",
       "message_en": "Your Learn & Share opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
-      "title_ar": "اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
-      "message_ar": "فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك."
+      "title_ar": "اليوم: فرصة \"تعلم و شارك\" - {opp.title_ar}",
+      "message_ar": "فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك."
     },
     {
       "sr_number": 13,
@@ -114,8 +114,8 @@
       "trigger_reason": "Same-day notification for event starting today",
       "title_en": "Today: Event - {event.title_en}",
       "message_en": "Your event '{event.title_en}' starts today at {event.start_time}! We look forward to your participation.",
-      "title_ar": "اليوم: حدث - {event.title_ar}",
-      "message_ar": "الحدث الخاص بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك."
+      "title_ar": "اليوم: فعالية - {event.title_ar}",
+      "message_ar": "الفعالية الخاصة بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك."
     },
     {
       "sr_number": 14,
@@ -132,7 +132,7 @@
       "trigger_reason": "Thank you notification after Learn & Share opportunity completion",
       "title_en": "Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
       "message_en": "Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
-      "title_ar": "شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
+      "title_ar": "شكرًا: اكتملت فرصة \"تعلم و شارك\" - {opp.title_ar}",
       "message_ar": "شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!"
     },
     {
@@ -141,7 +141,7 @@
       "trigger_reason": "Thank you notification after event completion",
       "title_en": "Thank You: Event Completed - {event.title_en}",
       "message_en": "Thank you for participating in '{event.title_en}' which completed on {event.end_date}. We appreciate your attendance!",
-      "title_ar": "شكرًا: اكتمل الحدث - {event.title_ar}",
+      "title_ar": "شكرًا: اكتملت الفعالية - {event.title_ar}",
       "message_ar": "شكرًا لمشاركتك في '{event.title_ar}' الذي اكتمل في {event.end_date}. نحن نقدر حضورك!"
     },
     {
@@ -151,7 +151,7 @@
       "title_en": "You've successfully registered for '{event.title_en}' on {date}",
       "message_en": "Your registration is confirmed. The event is scheduled to begin at {event.start_time} on {event.start_date}. Please arrive 15 minutes early. We look forward to your participation!",
       "title_ar": "لقد سجلت بنجاح في '{event.title_ar}' في {date}",
-      "message_ar": "تم تأكيد تسجيلك. من المقرر أن يبدأ الحدث في الساعة {event.start_time} في {event.start_date}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!"
+      "message_ar": "تم تأكيد تسجيلك. من المقرر أن تبدأ الفعالية في الساعة {event.start_time} في {event.start_date}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!"
     },
     {
       "sr_number": 18,
@@ -159,8 +159,8 @@
       "trigger_reason": "When someone registers for an event created by the user",
       "title_en": "New registration for your '{event.title_en}' event",
       "message_en": "{user.get_full_name()} has registered for your event on {registration_time}.",
-      "title_ar": "تسجيل جديد في حدث '{event.title_ar}' الخاص بك",
-      "message_ar": "قام {user.get_full_name()} بالتسجيل في الحدث الخاص بك في {registration_time}."
+      "title_ar": "تسجيل جديد في فعالية '{event.title_ar}' الخاص بك",
+      "message_ar": "قام {user.get_full_name()} بالتسجيل في الفعالية الخاصة بك في {registration_time}."
     },
     {
       "sr_number": 19,
@@ -169,7 +169,7 @@
       "title_en": "Registration cancelled for '{event.title_en}'",
       "message_en": "{user.get_full_name()} has cancelled their registration for the event on {unregistration_time}.",
       "title_ar": "تم إلغاء التسجيل في '{event.title_ar}'",
-      "message_ar": "قام {user.get_full_name()} بإلغاء التسجيل في الحدث في {unregistration_time}."
+      "message_ar": "قام {user.get_full_name()} بإلغاء التسجيل في الفعالية ب {unregistration_time}."
     },
     {
       "sr_number": 20,
@@ -178,7 +178,7 @@
       "title_en": "You've cancelled your registration for '{event.title_en}'",
       "message_en": "You have successfully cancelled your registration for the event on {unregistration_time}. Thank you for letting us know.",
       "title_ar": "لقد ألغيت تسجيلك في '{event.title_ar}'",
-      "message_ar": "لقد ألغيت تسجيلك بنجاح في الحدث في {unregistration_time}. شكرا لإعلامنا."
+      "message_ar": "لقد ألغيت تسجيلك بنجاح في الفعالية ب {unregistration_time}. شكرا لإعلامنا."
     },
     {
       "sr_number": 21,
@@ -186,8 +186,8 @@
       "trigger_reason": "When admin approves an event",
       "title_en": "Event Approved",
       "message_en": "Your event '{event.title_en}' has been approved.",
-      "title_ar": "تمت الموافقة على الحدث",
-      "message_ar": "تمت الموافقة على حدثك '{event.title_ar}'."
+      "title_ar": "تمت الموافقة على الفعالية",
+      "message_ar": "تمت الموافقة على فعاليتك '{event.title_ar}'."
     },
     {
       "sr_number": 22,
@@ -195,8 +195,8 @@
       "trigger_reason": "When admin rejects an event",
       "title_en": "Event Rejected",
       "message_en": "Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
-      "title_ar": "تم رفض الحدث",
-      "message_ar": "تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}"
+      "title_ar": "تم رفض الفعالية",
+      "message_ar": "تم رفض فعاليتك '{event.title_ar}'. السبب: {rejection_reason}"
     },
     {
       "sr_number": 23,
@@ -222,8 +222,8 @@
       "trigger_reason": "When admin approves a Learn & Share opportunity",
       "title_en": "Learn & Share Opportunity Approved",
       "message_en": "Your Learn & Share opportunity '{opportunity.title_en}' has been approved.",
-      "title_ar": "تمت الموافقة على فرصة التعلم والخدمة",
-      "message_ar": "تمت الموافقة على فرصة التعلم والخدمة '{opportunity.title_ar}'."
+      "title_ar": "تمت الموافقة على فرصة \"تعلم و شارك\"",
+      "message_ar": "تمت الموافقة على فرصة \"تعلم و شارك\" '{opportunity.title_ar}'."
     },
     {
       "sr_number": 26,
@@ -231,8 +231,8 @@
       "trigger_reason": "When admin rejects a Learn & Share opportunity",
       "title_en": "Learn & Share Opportunity Rejected",
       "message_en": "Your Learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
-      "title_ar": "تم رفض فرصة التعلم والخدمة",
-      "message_ar": "تم رفض فرصة التعلم والخدمة '{opportunity.title_ar}'. السبب: {rejection_reason}"
+      "title_ar": "تم رفض فرصة \"تعلم و شارك\"",
+      "message_ar": "تم رفض فرصة \"تعلم و شارك\" '{opportunity.title_ar}'. السبب: {rejection_reason}"
     },
     {
       "sr_number": 27,
@@ -302,9 +302,9 @@
       "notification_key": "scan_permission_for",
       "trigger_reason": "When organizer grants scan permission to a user for an opportunity",
       "title_en": "Scan permission granted for '{opportunity.title_en}'",
-      "message_en": "You have been granted scan permission for '{opportunity.title_en}'. You can now scan QR codes for attendance.",
+      "message_en": "You have been granted scan permission for '{opportunity.title_en}'. You can now scan QR codes for volunteer.",
       "title_ar": "تم منح إذن المسح لـ '{opportunity.title_ar}'",
-      "message_ar": "تم منحك إذن المسح لـ '{opportunity.title_ar}'. يمكنك الآن مسح رموز QR للحضور."
+      "message_ar": "تم منحك إذن المسح لـ '{opportunity.title_ar}'. يمكنك الآن مسح رموز QR للمتطوعين."
     },
     {
       "sr_number": 35,
@@ -321,7 +321,7 @@
       "trigger_reason": "When someone sends a message regarding a community post",
       "title_en": "New message regarding your post '{post.title_en}'",
       "message_en": "{sender.get_full_name()} has sent you a message: \"{message}\"",
-      "title_ar": "رسالة جديدة بخصوص منشورك '{post.title_ar}'",
+      "title_ar": "رسالة جديدة بخصوص مشاركتك  '{post.title_ar}'",
       "message_ar": "أرسل لك {sender.get_full_name()} رسالة: \"{message}\""
     },
     {
@@ -330,8 +330,8 @@
       "trigger_reason": "When an event is updated by the organizer",
       "title_en": "Event Update: {event.title_en}",
       "message_en": "Your registered event '{event.title_en}' has been updated.",
-      "title_ar": "تحديث الحدث: {event.title_ar}",
-      "message_ar": "تم تحديث الحدث المسجل لديك '{event.title_ar}'."
+      "title_ar": "تحديث الفعالية: {event.title_ar}",
+      "message_ar": "تم تحديث الفعالية المسجل لديك '{event.title_ar}'."
     },
     {
       "sr_number": 38,
