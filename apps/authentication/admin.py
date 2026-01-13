@@ -198,11 +198,24 @@ class CustomUserAdmin(UserAdmin):
     ban_unban_button.allow_tags = True
 
     def user_type_label(self, obj):
+        """Display user type with special handling for Volunteer Team."""
         try:
             label = obj.get_user_type_display()
         except Exception:
             label = obj.user_type
-        return "Entity" if str(label).lower() == "organization" else label
+
+        # If user type is Organization, check if it's a Volunteer Team
+        if str(label).lower() == "organization":
+            if hasattr(obj, "organizer_profile") and obj.organizer_profile:
+                organizer_type = obj.organizer_profile._organizer_type
+                if (
+                    organizer_type
+                    and organizer_type.value_en
+                    and organizer_type.value_en.lower() == "volunteer team"
+                ):
+                    return "Volunteer Team"
+            return "Entity"
+        return label
 
     user_type_label.short_description = "User Type"
 
@@ -221,22 +234,46 @@ class CustomUserAdmin(UserAdmin):
         return form
 
     def user_type(self, obj):
-        """Readonly display for `user_type` field in change view showing 'Entity'."""
+        """Readonly display for `user_type` field in change view showing 'Entity' or 'Volunteer Team'."""
         try:
             label = obj.get_user_type_display()
         except Exception:
             label = obj.user_type
-        return "Entity" if str(label).lower() == "organization" else label
+
+        # If user type is Organization, check if it's a Volunteer Team
+        if str(label).lower() == "organization":
+            if hasattr(obj, "organizer_profile") and obj.organizer_profile:
+                organizer_type = obj.organizer_profile._organizer_type
+                if (
+                    organizer_type
+                    and organizer_type.value_en
+                    and organizer_type.value_en.lower() == "volunteer team"
+                ):
+                    return "Volunteer Team"
+            return "Entity"
+        return label
 
     user_type.short_description = "User Type"
 
     def user_type_display(self, obj):
-        """Readonly method used in change view to display 'Entity' instead of 'Organization'."""
+        """Readonly method used in change view to display 'Entity' or 'Volunteer Team' instead of 'Organization'."""
         try:
             label = obj.get_user_type_display()
         except Exception:
             label = obj.user_type
-        return "Entity" if str(label).lower() == "organization" else label
+
+        # If user type is Organization, check if it's a Volunteer Team
+        if str(label).lower() == "organization":
+            if hasattr(obj, "organizer_profile") and obj.organizer_profile:
+                organizer_type = obj.organizer_profile._organizer_type
+                if (
+                    organizer_type
+                    and organizer_type.value_en
+                    and organizer_type.value_en.lower() == "volunteer team"
+                ):
+                    return "Volunteer Team"
+            return "Entity"
+        return label
 
     user_type_display.short_description = "User Type"
 
