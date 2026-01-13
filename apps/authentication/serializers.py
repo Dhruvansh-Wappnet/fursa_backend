@@ -1435,11 +1435,46 @@ class SocialAuthSerializer(serializers.ModelSerializer):
 
 
 class CheckUserSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = serializers.EmailField(required=False, allow_blank=True)
+    nickname = serializers.CharField(required=False, allow_blank=True)
 
-    def validate_email(self, value):
-        is_new_user = not User.objects.filter(email__iexact=value).exists()
-        return {"email": value, "is_new_user": is_new_user}
+    def validate(self, attrs):
+        email = attrs.get("email")
+        nickname = attrs.get("nickname")
+
+        # At least one field must be provided
+        if not email and not nickname:
+            raise serializers.ValidationError(
+                {
+                    "error": "At least one of email or nickname must be provided.",
+                    "error_ar": "يجب توفير البريد الإلكتروني أو اسم المستخدم على الأقل.",
+                }
+            )
+
+        result = {}
+
+        # Check email if provided
+        if email:
+            is_new_user = not User.objects.filter(email__iexact=email).exists()
+            result["email"] = {"is_new_user": is_new_user}
+
+        # Check nickname if provided (case-insensitive across both profile types)
+        if nickname:
+            # Check in VolunteerProfile
+            volunteer_exists = VolunteerProfile.objects.filter(
+                nickname__iexact=nickname
+            ).exists()
+
+            # Check in OrganizationProfile
+            organization_exists = OrganizationProfile.objects.filter(
+                nickname__iexact=nickname
+            ).exists()
+
+            # Nickname is available only if it doesn't exist in either profile
+            is_new_user = not (volunteer_exists or organization_exists)
+            result["nickname"] = {"is_new_user": is_new_user}
+
+        return result
 
 
 class InterestSerializer(serializers.ModelSerializer):
