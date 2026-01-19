@@ -42,7 +42,7 @@ class Sponsor(BaseModel):
         null=True,
         limit_choices_to={"choice_type__name": "sponsor_type"},
     )
-    org_name = models.CharField(max_length=255)
+    org_name = models.CharField(max_length=255, verbose_name="Entity Name")
     _org_type = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,
@@ -50,6 +50,7 @@ class Sponsor(BaseModel):
         blank=True,
         null=True,
         limit_choices_to={"choice_type__name": "org_type"},
+        verbose_name="Entity Type",
     )
     person_name = models.CharField(max_length=255)
     email = models.EmailField()

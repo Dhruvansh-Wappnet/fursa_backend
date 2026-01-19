@@ -143,11 +143,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="volunteer_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
 
+        # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Volunteer Opportunity Approved",
             title_ar="تمت الموافقة على فرصة التطوع",
@@ -184,6 +185,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     context=context,
                 )
 
+                # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_REJECTED
                 create_notification_for_users(
                     title_en="Volunteer Opportunity Rejected",
                     title_ar="تم رفض فرصة التطوع",
@@ -212,23 +214,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -375,23 +377,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 1
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,
@@ -537,6 +539,10 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
 
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
+
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
@@ -665,16 +671,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="learn_share_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
 
+        # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Learn & Share Opportunity Approved",
-            title_ar="تمت الموافقة على فرصة التعلم والخدمة",
+            title_ar='تمت الموافقة على فرصة "تعلم و شارك"',
             message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'.",
+            message_ar=f"تمت الموافقة على فرصة \"تعلم و شارك\" '{opportunity.title_ar}'.",
             user_ids=[opportunity.created_by.id],
         )
 
@@ -705,11 +712,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 context=context,
             )
 
+            # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_REJECTED
             create_notification_for_users(
                 title_en="Learn & Share Opportunity Rejected",
-                title_ar="تم رفض فرصة التعلم والخدمة",
+                title_ar='تم رفض فرصة "تعلم و شارك"',
                 message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
-                message_ar=f"تم رفض فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
+                message_ar=f"تم رفض فرصة \"تعلم و شارك\" '{opportunity.title_ar}'. السبب: {rejection_reason}",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -730,23 +738,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -893,23 +901,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 0
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,
@@ -1054,6 +1062,10 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")

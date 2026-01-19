@@ -157,6 +157,10 @@ class Event(BaseModel):
 
     view_count = models.PositiveIntegerField(default=0)
 
+    primary_language = models.CharField(
+        max_length=2, choices=LanguageChoices.choices, default=LanguageChoices.ENGLISH
+    )
+
     def __str__(self):
         return f"{self.title_en or self.title_ar} (Event)"
 
@@ -302,7 +306,7 @@ class EventOpportunityAttendance(BaseModel):
         on_delete=models.CASCADE,
         related_name="event_attendances",
     )
-    attended_date = models.DateField(auto_now_add=True)
+    attended_date = models.DateField()
     total_hours = models.FloatField(null=True, blank=True)
     is_attended = models.BooleanField(default=False)
 

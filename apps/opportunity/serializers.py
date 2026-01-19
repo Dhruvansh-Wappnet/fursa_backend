@@ -32,6 +32,7 @@ from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
 from apps.authentication.serializers import UserSerializer
 from apps.authentication.tasks import send_dynamic_email
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
@@ -366,6 +367,9 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
     )  # For update operations
     manual_tracking = serializers.SerializerMethodField(read_only=True)
 
+    # Override link field to accept any string format (will be normalized in validate_link)
+    link = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
     class Meta:
         model = VolunteerOpportunity
         fields = [
@@ -514,6 +518,52 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         return MyCalendar.objects.filter(
             user=request.user, volunteer_opportunity=obj, is_saved=True
         ).exists()
+
+    def validate_link(self, value):
+        """
+        Validate and normalize the link field.
+        Handles all valid WhatsApp link formats:
+        - wa.me/96555444285
+        - api.whatsapp.com/send?phone=96555444285
+        - whatsapp.com/send?phone=96555444285
+        - chat.whatsapp.com/XXXXX
+        - wa.link/XXXXX
+
+        If the URL doesn't start with http:// or https://, prepend https://
+        """
+        from django.core.validators import URLValidator
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        # Handle empty/null values
+        if not value or value.strip() == "":
+            return None
+
+        # Strip whitespace
+        value = value.strip()
+
+        # If already has protocol, validate and return
+        if value.startswith(("http://", "https://")):
+            validator = URLValidator()
+            try:
+                validator(value)
+                return value
+            except DjangoValidationError:
+                raise serializers.ValidationError(
+                    {"link": {"en": "Enter a valid URL.", "ar": "أدخل عنوان URL صالحًا."}}
+                )
+
+        # Prepend https:// for URLs without protocol
+        normalized_url = f"https://{value}"
+
+        # Validate the normalized URL
+        validator = URLValidator()
+        try:
+            validator(normalized_url)
+            return normalized_url
+        except DjangoValidationError:
+            raise serializers.ValidationError(
+                {"link": {"en": "Enter a valid URL.", "ar": "أدخل عنوان URL صالحًا."}}
+            )
 
     def validate_user_type(self, user):
         if user.user_type == "volunteer":
@@ -717,14 +767,16 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             user.volunteer_profile.opportunities_organized += 0
             user.volunteer_profile.save()
 
-            # Get or create statistics for current year
-            current_year = timezone.now().year
+            # Use opportunity start_date for month/year scoping if available
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
+            print("event_date: ", event_date)
+            print("event_date_month: ", event_date.month)
+
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=user,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
 
             if not created:
@@ -738,11 +790,14 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 * opportunity.volunteer_hours_per_day
             )
 
-            # Get or create statistics for current year
-            current_year = timezone.now().year
+            # Use opportunity start_date for month/year scoping if available
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
+            print("event_date: ", event_date)
+            print("event_date_month: ", event_date.month)
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=user,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -761,6 +816,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
         if not user_approval.requires_approval:
             opportunity.approval_status = OrganizationStatusChoices.APPROVED
             opportunity.save()
+        else:
+            try:
+                deep_link = f"{settings.BACKEND_HOST}/admin/opportunity/volunteeropportunity/"
+                send_admin_notification_email(
+                    template_name="admin_notification_new_opportunity",
+                    context_data={
+                        "opportunity_name": opportunity.title_en or opportunity.title_ar
+                    },
+                    deep_link=deep_link,
+                )
+            except Exception as e:
+                print(f"Error sending notification: {e}")
 
         if opportunity.created_by.user_type == "organization" and not opportunity.is_public:
             org_profile = getattr(opportunity.created_by, "organizer_profile", None)
@@ -867,13 +934,18 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 # Update sponsor statistics for the organization
                 if sponsor_image_data["organization"]:
                     org_user = sponsor_image_data["organization"].user
-                    current_year = timezone.now().year
+                    event_date = (
+                        getattr(opportunity, "start_date", None) or timezone.now().date()
+                    )
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
 
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
 
             i += 1
@@ -1064,12 +1136,15 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
             removed_organization_ids = existing_organization_ids - new_organization_ids
 
             # Update OrganizationStatistics for removed organizations
-            current_year = timezone.now().year
+            event_date = getattr(instance, "start_date", None) or timezone.now().date()
             for org_id in removed_organization_ids:
                 try:
                     org_user = OrganizationProfile.objects.get(id=org_id).user
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 0}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
                     if (
                         not created and stats.sponsored > 0
@@ -1084,10 +1159,13 @@ class VolunteerOpportunitySerializer(serializers.ModelSerializer):
                 try:
                     org_user = OrganizationProfile.objects.get(id=org_id).user
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
                 except OrganizationProfile.DoesNotExist:
                     continue  # Skip if organization doesn't exist
@@ -1859,14 +1937,13 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 user.volunteer_profile.opportunities_organized += 0
                 user.volunteer_profile.save()
 
-                # Get or create statistics for current year
-                current_year = timezone.now().year
+                # Use opportunity.start_date to scope monthly statistics when possible
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=user,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
 
                 if not created:
@@ -1878,11 +1955,12 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     opportunity.end_date - opportunity.start_date
                 ).total_seconds() / 3600
 
-                # Get or create statistics for current year
-                current_year = timezone.now().year
+                # Use opportunity.start_date to scope monthly statistics when possible
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=user,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "learn_opportunity_organized": 0,
@@ -1899,6 +1977,20 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             if user_approval and not user_approval.requires_approval:
                 opportunity.approval_status = OrganizationStatusChoices.APPROVED
                 opportunity.save()
+            elif user_approval and user_approval.requires_approval:
+                try:
+                    deep_link = (
+                        f"{settings.BACKEND_HOST}/admin/opportunity/learnserveopportunity/"
+                    )
+                    send_admin_notification_email(
+                        template_name="admin_notification_new_opportunity",
+                        context_data={
+                            "opportunity_name": opportunity.title_en or opportunity.title_ar
+                        },
+                        deep_link=deep_link,
+                    )
+                except Exception as e:
+                    print(f"Error sending notification: {e}")
 
             if _interests is not None:
                 opportunity._interests.set(_interests)
@@ -1984,13 +2076,18 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     # Update sponsor statistics for the organization
                     if sponsor_image_data["organization"]:
                         org_user = sponsor_image_data["organization"].user
-                        current_year = timezone.now().year
+                        event_date = (
+                            getattr(opportunity, "start_date", None) or timezone.now().date()
+                        )
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 0},
                         )
 
                         if not created:
-                            stats.sponsored += 1
+                            stats.sponsored += 0
                             stats.save()
 
                 i += 1
@@ -2026,9 +2123,11 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
             # Check if format is changing from online to in person and clear the link
             new_format = validated_data.get("_format", None)
             if new_format and instance._format:
-                old_format_value = instance._format.value_en.lower() if instance._format.value_en else ""
+                old_format_value = (
+                    instance._format.value_en.lower() if instance._format.value_en else ""
+                )
                 new_format_value = new_format.value_en.lower() if new_format.value_en else ""
-                
+
                 # If changing from online to in person, clear the link field
                 if old_format_value == "online" and new_format_value == "in person":
                     validated_data["link"] = None
@@ -2292,13 +2391,16 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                 added_organization_ids = new_organization_ids - existing_organization_ids
                 removed_organization_ids = existing_organization_ids - new_organization_ids
 
-                # Update OrganizationStatistics for removed organizations
-                current_year = timezone.now().year
+                # Update OrganizationStatistics for removed organizations (month-aware)
+                event_date = getattr(instance, "start_date", None) or timezone.now().date()
                 for org_id in removed_organization_ids:
                     try:
                         org_user = OrganizationProfile.objects.get(id=org_id).user
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 0}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 0},
                         )
                         if (
                             not created and stats.sponsored > 0
@@ -2308,15 +2410,18 @@ class LearnServeOpportunitySerializer(serializers.ModelSerializer):
                     except OrganizationProfile.DoesNotExist:
                         continue  # Skip if organization doesn't exist
 
-                # Update OrganizationStatistics for added organizations
+                # Update OrganizationStatistics for added organizations (month-aware)
                 for org_id in added_organization_ids:
                     try:
                         org_user = OrganizationProfile.objects.get(id=org_id).user
                         stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user, year=current_year, defaults={"sponsored": 1}
+                            user=org_user,
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"sponsored": 0},
                         )
                         if not created:
-                            stats.sponsored += 1
+                            stats.sponsored += 0
                             stats.save()
                     except OrganizationProfile.DoesNotExist:
                         continue  # Skip if organization doesn't exist
@@ -3055,13 +3160,13 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
             user.volunteer_profile.total_opportunities += 0
             user.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(registrations, "opportunity", None)
+            event_date = getattr(event_date, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=user,
-                year=current_year,
-                defaults={
-                    "opportunities_participated": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_participated": 0},
             )
 
             if not created:
@@ -3779,10 +3884,21 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         volunteer = self.validated_data["volunteer"]
         opportunity = self.validated_data["opportunity"]
 
+        # Check if the user was certified before deleting
+        was_certified = registration.is_certified
+        is_attended = registration.is_attended
+
         # Remove time-slot assignment if exists
         LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
         registration.delete()
+
+        # Decrement certificate count if the user was certified
+        if was_certified and is_attended and volunteer.user_type == "volunteer":
+            volunteer_profile = getattr(volunteer, "volunteer_profile", None)
+            if volunteer_profile and volunteer_profile.total_certificates > 0:
+                volunteer_profile.total_certificates -= 1
+                volunteer_profile.save(update_fields=["total_certificates"])
 
         #  SEND EMAIL TO REMOVED USER (ONLY USER, NOT CREATOR)
         context = {
@@ -3797,16 +3913,17 @@ class LearnServeUnregisterSerializer(serializers.Serializer):
         )
 
         #  SEND NOTIFICATION TO REMOVED USER ONLY
+        # NOTIFICATION_KEY: YOU_HAVE_BEEN_REMOVED_FROM
         create_notification_for_users(
-            title_en=f"You have been removed from '{opportunity.title_en}'",
-            title_ar=f"تمت إزالتك من '{opportunity.title_ar}'",
+            title_en=f"You've been unregistered from Learn & Share '{opportunity.title_en}' by the organizer",
+            title_ar=f"تم إلغاء تسجيلك في '{opportunity.title_ar}' من قبل المنظم",
             message_en=(
-                f"You have been removed from the opportunity '{opportunity.title_en}'. "
+                f"The organizer has unregistered you from the  \"Learn & Share\" opportunity'{opportunity.title_en}'."
                 f"If you believe this was a mistake, please contact the organizer."
             ),
             message_ar=(
-                f"لقد تمت إزالتك من الفرصة '{opportunity.title_ar}'. "
-                "إذا كنت تعتقد أن هذا خطأ، يرجى التواصل مع المنظم."
+                f"قام المنظم بإلغاء تسجيلك بفرصة \"تعلم وشارك\" '{opportunity.title_ar}'. "
+                "إذا كنت تعتقد أن هذا تم بالخطأ، يرجى التواصل مع المنظم."
             ),
             user_ids=[volunteer.id],
         )
@@ -4221,11 +4338,12 @@ class VolunteerOpportunityAttendanceSerializer(serializers.ModelSerializer):
 
         volunteer.save()
 
-        # Update yearly statistics
-        current_year = timezone.now().year
+        # Update month-aware statistics using the attendance date
+        att_date = getattr(attendance, "attended_date", None) or timezone.now().date()
         stats, created = VolunteerStatistics.objects.get_or_create(
             user=volunteer.user,
-            year=current_year,
+            year=att_date.year,
+            month=att_date.month,
             defaults={
                 "volunteer_hours": hours_contributed,
                 "opportunities_participated": (

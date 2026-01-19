@@ -4,14 +4,14 @@ import logging
 import os
 import tempfile
 from datetime import datetime
-from itertools import chain
 
 import pdfkit
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db.models import Q
+from django.db.models import Sum
 from django.template.loader import get_template
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.authentication.models import Interest
@@ -19,13 +19,13 @@ from apps.authentication.serializers import InterestSerializer
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.models import LearnServeOpportunity
-from apps.opportunity.models import VolunteerOpportunity
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
+    civil_id = serializers.CharField(source="user.civil_id", required=True)
     birth_year = serializers.IntegerField(source="user.birth_year", required=False)
     dob = serializers.DateField(source="user.dob", required=False, allow_null=True)
     email = serializers.EmailField(source="user.email", read_only=True)
@@ -121,6 +121,7 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             "interest_display",
             "dob",
             "email",
+            "civil_id",
         ]
 
     def get_interest_display(self, obj):
@@ -176,8 +177,6 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
             dob = user_data["dob"]
             if isinstance(dob, str):
                 # Convert string to date object
-                from datetime import datetime
-
                 dob = datetime.strptime(dob, "%Y-%m-%d").date()
             user_data["birth_year"] = dob.year if dob else None
 
@@ -219,26 +218,59 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
 
     def get_badge_info(self, obj):
         """
-        Return badge info as a dictionary with id and name.
-        If no badge assigned, return None.
+        Return current year's badge info from VolunteerStatistics.
+        Fetches from the year-level record (month=NULL) for the current year.
         """
+
+        current_year = timezone.now().year
+
+        # Get current year's badge from VolunteerStatistics year-level record
+        year_stats = obj.user.volunteer_statistics.filter(
+            year=current_year, month__isnull=True  # Year-level record contains the badge
+        ).first()
+
+        if year_stats and year_stats.badge:
+            return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        # Fallback to user.badge if no year-level record exists yet
         badge = obj.user.badge
         if badge:
             return {"id": badge.id, "name": badge.name}
+
         return None
 
     def get_statistics(self, obj):
+        """
+        Sum statistics from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        # Get all-time statistics from monthly records only
+        stats = obj.user.volunteer_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(
+            total_hours=Sum("volunteer_hours"),
+            total_opportunities=Sum("opportunities_participated"),
+            # total_certificates=Sum("certificates_earned"),
+            opportunities_organized=Sum("opportunities_organized"),
+        )
+        total_certificates = obj.total_certificates
         return {
             "current_year": {
                 "hours": obj.current_year_hours,
                 "rank": obj.current_rank,
-                # "badge": obj.current_badge,
+                # \"badge\": obj.current_badge,
             },
             "all_time": {
-                "total_hours": round(obj.total_volunteer_hours, 2),
-                "total_opportunities": round(obj.total_opportunities, 2),
-                "total_certificates": round(obj.total_certificates, 2),
-                "opportunities_organized": round(obj.opportunities_organized, 2),
+                "total_hours": round(stats["total_hours"], 2) if stats["total_hours"] else 0,
+                "total_opportunities": round(stats["total_opportunities"], 2)
+                if stats["total_opportunities"]
+                else 0,
+                "total_certificates": total_certificates,
+                # if stats["total_certificates"]
+                # else 0,
+                "opportunities_organized": round(stats["opportunities_organized"], 2)
+                if stats["opportunities_organized"]
+                else 0,
             },
         }
 
@@ -416,18 +448,17 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
 
     def get_opportunities(self, obj):
         # Collect opportunities
-        volunteer_opportunities = VolunteerOpportunity.objects.filter(
-            Q(registrations__user=obj.user) | Q(created_by=obj.user)
-        ).distinct()
-
-        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
-            Q(learn_serve_registrations__user=obj.user) | Q(created_by=obj.user)
-        ).distinct()
-
-        opportunities = sorted(
-            chain(volunteer_opportunities, learn_serve_opportunities),
-            key=lambda x: x.created_at,
-            reverse=True,
+        # Filter LearnServeOpportunity where user is registered, attended, and certified
+        # AND the opportunity type is "Course"
+        opportunities = (
+            LearnServeOpportunity.objects.filter(
+                learn_serve_registrations__user=obj.user,
+                learn_serve_registrations__is_attended=True,
+                learn_serve_registrations__is_certified=True,
+                _learning_type__value_en="Course",
+            )
+            .distinct()
+            .order_by("-created_at")
         )
 
         # Serialize & add row numbers

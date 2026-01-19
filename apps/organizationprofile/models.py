@@ -26,7 +26,9 @@ class OrganizationProfile(BaseModel):
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="organizer_profile"
     )
-    nickname = models.CharField(max_length=50, blank=True, null=True)
+    nickname = models.CharField(
+        max_length=50, blank=True, null=True, verbose_name="username", db_index=True
+    )
     _organizer_type = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,
@@ -85,23 +87,47 @@ class OrganizationDocument(BaseModel):
 
 
 class OrganizationStatistics(BaseModel):
+    """
+    Stores organization statistics by year and optionally by month.
+
+    For annual badge tracking:
+    - Year-level records (month=NULL) store the badge earned for that year
+    - The badge field serves as permanent history - once earned, it remains
+    - Month-level records track monthly progress
+    """
+
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="organization_statistics"
     )
     year = models.IntegerField()
+    # New nullable month field to support month-level statistics (1-12). Null indicates a year-level row.
+    month = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        choices=[(i, i) for i in range(1, 13)],
+        help_text="Month for month-level statistics (1-12). Null for year-level aggregates.",
+    )
     organization_hours = models.FloatField(default=0)
     vol_opportunity_organized = models.IntegerField(default=0)
     learn_opportunity_organized = models.IntegerField(default=0)
     sponsored = models.IntegerField(default=0)
+    badge = models.ForeignKey(
+        "volunteerprofile.Badge",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organization_stats",
+        help_text="Badge earned for this year (stored in year-level records only)",
+    )
 
     class Meta:
-        unique_together = ("user", "year")
+        unique_together = ("user", "year", "month")
         ordering = ["-year", "-organization_hours"]
         verbose_name = "Organization Statistics"
         verbose_name_plural = "Organization Statistics"
         indexes = [
             models.Index(fields=["-year", "-organization_hours"]),
-            models.Index(fields=["user", "year"]),
+            models.Index(fields=["user", "year", "month"]),
         ]
 
     def __str__(self):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.conf import settings
 from django.utils.timezone import now
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -119,14 +120,17 @@ class SponsorViewSet(viewsets.ModelViewSet):
                 return
 
             # Prepare common context for the email template
+            sponsor.refresh_from_db()
+            deep_link = f"{settings.BACKEND_HOST}/admin/sponsors/sponsor/"
             context = {
                 "sponsor": {
-                    "name_en": sponsor.org_name,
+                    "name_en": sponsor.org_name or sponsor.person_name,
                     "email": sponsor.email,
                     "phone_number": sponsor.phone_number,
                     "sponsor_type_name": sponsor_type_name,
                 },
                 "created_date": now().strftime("%B %d, %Y"),
+                "deep_link": deep_link,
             }
 
             # Send dynamic email to each admin user individually (to respect their preferred language)
@@ -139,14 +143,14 @@ class SponsorViewSet(viewsets.ModelViewSet):
 
             # Send internal notification to all admins
             create_notification_for_users(
-                title_en=f"New Sponsor Added: {sponsor.org_name} on {now().strftime('%B %d, %Y')}",
-                title_ar=f"تمت إضافة راعي جديد: {sponsor.org_name} في {now().strftime('%d/%m/%Y')}",
+                title_en=f"New Sponsor Added: {sponsor.org_name or sponsor.person_name} on {now().strftime('%B %d, %Y')}",
+                title_ar=f"تمت إضافة راعي جديد: {sponsor.org_name or sponsor.person_name} في {now().strftime('%d/%m/%Y')}",
                 message_en=(
-                    f"A new sponsor '{sponsor.org_name}' has been added to the platform. "
+                    f"A new sponsor '{sponsor.org_name or sponsor.person_name}' has been added to the platform. "
                     f"The sponsor type is {sponsor_type_name or 'not specified'}. Please review it in the admin panel."
                 ),
                 message_ar=(
-                    f"تمت إضافة راعي جديد '{sponsor.org_name}' إلى المنصة. "
+                    f"تمت إضافة راعي جديد '{sponsor.org_name or sponsor.person_name}' إلى المنصة. "
                     f"نوع الراعي هو {sponsor_type_name or 'غير محدد'}. يرجى مراجعته في لوحة الإدارة."
                 ),
                 user_ids=admin_user_ids,

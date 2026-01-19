@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin import SimpleListFilter
 from django.contrib.auth.models import Group
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -88,8 +90,56 @@ except admin.sites.NotRegistered:
     pass
 
 
+class ConfigAdminForm(forms.ModelForm):
+    """Custom form for Config admin."""
+
+    class Meta:
+        model = Config
+        fields = "__all__"
+
+
 @admin.register(Config)
 class ConfigAdmin(admin.ModelAdmin):
+    form = ConfigAdminForm
+    exclude = ("deleted_at", "is_deleted")
+
+    fieldsets = (
+        (
+            "Achievement Cycle Configuration",
+            {
+                "fields": (
+                    "cycle_type",
+                    "cycle_scope",
+                    "cycle_year",
+                    "cycle_index",
+                ),
+                "description": (
+                    "Configure fixed calendar cycles for achievement rankings. "
+                    "The system automatically determines the current cycle based on today's date. "
+                    "Use 'custom' scope to specify a particular cycle."
+                ),
+            },
+        ),
+        (
+            "Volunteer Ban Settings",
+            {
+                "fields": (
+                    "number_of_opportunities",
+                    "time_duration",
+                    "time_unit",
+                ),
+                "description": "Configure automatic ban/unban settings for volunteers.",
+            },
+        ),
+        (
+            "Attendance Settings",
+            {
+                "fields": ("manual_attendance_threshold",),
+                "description": "Configure attendance-related thresholds.",
+            },
+        ),
+    )
+
     def has_add_permission(self, request):
         # Prevent adding more than one Config instance
         return not Config.objects.exists()
@@ -109,6 +159,11 @@ class ConfigAdmin(admin.ModelAdmin):
         # Disallow deletion from admin
         return False
 
+    # Attach JavaScript properly
+    class Media:
+        css = {"all": ("admin/css/config_cycle_toggle.css",)}
+        js = ("admin/js/config_cycle_toggle.js",)
+
 
 class BadgeAdmin(admin.ModelAdmin):
     list_display = ("id", "name", "min_hours", "max_hours", "description_short")
@@ -120,19 +175,50 @@ class BadgeAdmin(admin.ModelAdmin):
 
     description_short.short_description = "Description"
 
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
+
 
 admin.site.register(Badge, BadgeAdmin)
 
 
+class UserRoleLicenseRequirementAdminForm(forms.ModelForm):
+    class Meta:
+        model = UserRoleLicenseRequirement
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = list(self.fields["user_role"].choices)
+        self.fields["user_role"].choices = [
+            (val, "Entity" if val == "organization" else label) for val, label in choices
+        ]
+
+
+class UserRoleFilter(SimpleListFilter):
+    title = "User Role"
+    parameter_name = "user_role"
+
+    def lookups(self, request, model_admin):
+        return [
+            (val, "Entity" if val == "organization" else label)
+            for val, label in UserRoleLicenseRequirement.USER_ROLE_CHOICES
+        ]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value:
+            return queryset.filter(user_role=value)
+        return queryset
+
+
 @admin.register(UserRoleLicenseRequirement)
 class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
-    """
-    Admin configuration for UserRoleLicenseRequirement model.
-    Similar to UserTypeApproval, allows managing license requirements for different user roles.
-    """
+    form = UserRoleLicenseRequirementAdminForm
 
-    list_display = ("id", "user_role", "license_required", "created_at", "updated_at")
-    list_filter = ("license_required", "user_role")
+    list_display = ("id", "user_role_label", "license_required", "created_at", "updated_at")
+    list_filter = ("license_required", UserRoleFilter)
     search_fields = ("user_role",)
     ordering = ("user_role",)
 
@@ -148,6 +234,11 @@ class UserRoleLicenseRequirementAdmin(admin.ModelAdmin):
         ),
     )
 
+    def user_role_label(self, obj):
+        return "Entity" if obj.user_role == "organization" else obj.get_user_role_display()
+
+    user_role_label.short_description = "User Role"
+
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
-        return True
+        return False

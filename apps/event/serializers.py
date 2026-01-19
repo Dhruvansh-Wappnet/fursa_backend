@@ -22,6 +22,7 @@ from .models import EventTimeSlot
 from apps.authentication.models import Interest
 from apps.authentication.models import UserTypeApproval
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
@@ -480,6 +481,7 @@ class EventSerializer(serializers.ModelSerializer):
             "event_id",
             "has_scan_permission",
             "manual_tracking",
+            "primary_language",
         ]
         read_only_fields = [
             "id",
@@ -752,6 +754,8 @@ class EventSerializer(serializers.ModelSerializer):
             interest_names = manual_interest_names or interest_names
 
             source_lang = validated_data.get("primary_language", "en")
+            print("source_lang: ", source_lang)
+            print("validated_data: ", validated_data)
             validated_data = translate_event_data(validated_data, source_lang)
 
             event_id = validated_data.pop("event_id", None)
@@ -859,13 +863,17 @@ class EventSerializer(serializers.ModelSerializer):
 
                     # Update sponsor statistics for the organization
                     org_user = organization.user
-                    current_year = timezone.now().year
+                    # Use event.start_date when available to scope the stat row (month-aware)
+                    event_date = getattr(event, "start_date", None) or timezone.now().date()
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
 
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
 
             # Refresh the event to include related fields in the response
@@ -878,6 +886,16 @@ class EventSerializer(serializers.ModelSerializer):
             if not user_approval.requires_approval:
                 event.approval_status = OrganizationStatusChoices.APPROVED
                 event.save()
+            else:
+                try:
+                    deep_link = f"{settings.BACKEND_HOST}/admin/event/event/"
+                    send_admin_notification_email(
+                        template_name="admin_notification_new_event",
+                        context_data={"event_name": event.title_en or event.title_ar},
+                        deep_link=deep_link,
+                    )
+                except Exception as e:
+                    print(f"Error sending notification: {e}")
 
             return event
         except ValidationError as e:  # noqa
@@ -1149,13 +1167,16 @@ class EventSerializer(serializers.ModelSerializer):
             added_organization_ids = new_organization_ids - existing_organization_ids
             removed_organization_ids = existing_organization_ids - new_organization_ids
 
-            # Update OrganizationStatistics for removed organizations
-            current_year = timezone.now().year
+            # Update OrganizationStatistics for removed organizations (month-aware)
+            event_date = getattr(instance, "start_date", None) or timezone.now().date()
             for org_id in removed_organization_ids:
                 try:
                     org_user = OrganizationProfile.objects.get(id=org_id).user
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 0}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
                     if (
                         not created and stats.sponsored > 0
@@ -1165,15 +1186,18 @@ class EventSerializer(serializers.ModelSerializer):
                 except OrganizationProfile.DoesNotExist:
                     continue  # Skip if organization doesn't exist
 
-            # Update OrganizationStatistics for added organizations
+            # Update OrganizationStatistics for added organizations (month-aware)
             for org_id in added_organization_ids:
                 try:
                     org_user = OrganizationProfile.objects.get(id=org_id).user
                     stats, created = OrganizationStatistics.objects.get_or_create(
-                        user=org_user, year=current_year, defaults={"sponsored": 1}
+                        user=org_user,
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"sponsored": 0},
                     )
                     if not created:
-                        stats.sponsored += 1
+                        stats.sponsored += 0
                         stats.save()
                 except OrganizationProfile.DoesNotExist:
                     continue  # Skip if organization doesn't exist

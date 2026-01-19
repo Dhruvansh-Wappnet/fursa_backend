@@ -51,6 +51,18 @@ class EventAdmin(admin.ModelAdmin):
     ]
     search_fields = ["title_en", "title_ar", "description_en", "description_ar"]
     inlines = [EventImageInline, EventSponsorImageInline]
+
+    # Exclude fields that are not needed for events
+    exclude = [
+        "attendance_type",
+        "due_date",
+        "registration_required",
+        "participants_needed",
+        "paid_registration",
+        "registration_fee",
+        "license_image",
+    ]
+
     readonly_fields = [
         "approval_status",
         "rejected_reason",
@@ -141,11 +153,12 @@ class EventAdmin(admin.ModelAdmin):
         )
 
         # Create notification
+        # NOTIFICATION_KEY: EVENT_APPROVED
         create_notification_for_users(
             title_en="Event Approved",
-            title_ar="تمت الموافقة على الحدث",
+            title_ar="تمت الموافقة على الفعالية",
             message_en=f"Your event '{event.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على حدثك '{event.title_ar}'.",
+            message_ar=f"تمت الموافقة على فعاليتك '{event.title_ar}'.",
             user_ids=[event.created_by.user.id],
         )
 
@@ -178,11 +191,12 @@ class EventAdmin(admin.ModelAdmin):
                 )
 
                 # Create notification
+                # NOTIFICATION_KEY: EVENT_REJECTED
                 create_notification_for_users(
                     title_en="Event Rejected",
-                    title_ar="تم رفض الحدث",
+                    title_ar="تم رفض الفعالية",
                     message_en=f"Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
-                    message_ar=f"تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}",
+                    message_ar=f"تم رفض فعاليتك '{event.title_ar}'. السبب: {rejection_reason}",
                     user_ids=[event.created_by.user.id],
                 )
 
@@ -464,6 +478,10 @@ class EventAdmin(admin.ModelAdmin):
             )
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
     class Media:
         js = ("admin/js/approve_reject_event.js", "admin/js/handle_deletion_requests.js")

@@ -50,7 +50,7 @@ body {
 }
 
 /* Logo Styling */
-.brand-image.img-circle {
+/* .brand-image.img-circle {
     width: 36px !important;
     height: 36px !important;
     margin-right: 12px;
@@ -59,7 +59,7 @@ body {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     position: relative;
     flex-shrink: 0;
-}
+} */
 
 /* Brand Text */
 .brand-text {
@@ -211,18 +211,8 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-
 /* User icon */
 .nav-item:nth-of-type(12) .fa-circle:before {
-    content: "\f509";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-.nav-item:nth-of-type(13) .fa-circle:before {
     content: "\f0c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -231,10 +221,21 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
+.nav-item:nth-of-type(13) .fa-circle:before {
+    content: "\f509";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+
 
 /* badge icon */
 .nav-item:nth-of-type(15) .fa-circle:before {
-    content: "\f559";
+    content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
@@ -244,7 +245,7 @@ a.nav-link.active p {
 
 /* Volunteer icon */
 .nav-item:nth-of-type(16) .fa-circle:before {
-    content: "\f4c0";
+    content: "\f559";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
     /* Ensure the font is correctly loaded */
@@ -350,6 +351,13 @@ ul.nav-sidebar>li:nth-child(29) {
     color: var(--forsa-light_text) !important;
 }
 
+/* Hide Jazzmin version in footer */
+.main-footer .float-right,
+.main-footer .d-none.d-sm-inline-block {
+    display: none !important;
+}
+
+
 /* Content Area */
 .content-wrapper {
     background-color: var(--forsa-extra-light) !important;
@@ -386,4 +394,35 @@ h4,
 h5,
 h6 {
     color: var(--forsa-purple) !important;
+}
+
+/* User Avatar - Make it circular */
+.navbar-nav .user-panel .image img,
+.navbar .user-panel .image img,
+.user-panel .image img,
+img.user-image,
+.navbar-nav img.user-image {
+    border-radius: 50% !important;
+    width: 33px !important;
+    height: 33px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+}
+
+/* User avatar in dropdown */
+.navbar-nav .dropdown-menu img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+}
+
+/* User panel in sidebar */
+.user-panel img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
 }

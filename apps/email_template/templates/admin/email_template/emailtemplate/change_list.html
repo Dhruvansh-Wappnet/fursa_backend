@@ -1,0 +1,54 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block result_list %}
+{% if show_grouped %}
+<div class="email-template-grouped-list">
+    {% for category, data in grouped_templates.items %}
+    {% if data.templates %}
+    <div class="template-category-section">
+        <h2 class="category-header" data-category="{{ category }}">
+            <!-- <i class="{{ data.icon }}"></i> -->
+            <span>{{ category }}</span>
+            <button type="button" class="category-toggle" aria-label="Toggle category">
+                <i class="fas fa-plus"></i>
+            </button>
+        </h2>
+        <div class="category-templates collapsed">
+            <table class="category-table">
+                <thead>
+                    <tr>
+                        <th>{% trans 'NAME' %}</th>
+                        <th>{% trans 'SUBJECT' %}</th>
+                        <th>{% trans 'LANGUAGE' %}</th>
+                        <th>{% trans 'ACTIONS' %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for template in data.templates %}
+                    <tr class="template-row">
+                        <td>
+                            <a href="{% url opts|admin_urlname:'change' template.pk|admin_urlquote %}">
+                                {{ template.get_name_display }}
+                            </a>
+                        </td>
+                        <td>{{ template.subject }}</td>
+                        <td>{{ template.get_language_display }}</td>
+                        <td class="template-actions">
+                            <a href="{% url opts|admin_urlname:'change' template.pk|admin_urlquote %}" class="btn-edit">
+                                {% trans 'Edit' %}
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+    {% endfor %}
+</div>
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}

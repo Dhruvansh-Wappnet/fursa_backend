@@ -278,7 +278,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "update-opportunity-status": {
         "task": "apps.opportunity.tasks.update_opportunity_status",
-        "schedule": crontab(minute="*/2"),  # Runs at midnight every day
+        "schedule": crontab(minute="*/1"),  # Runs at midnight every day
     },
     "send-three-day-reminder": {
         "task": "apps.opportunity.tasks.send_three_day_reminder",
@@ -295,8 +295,8 @@ CELERY_BEAT_SCHEDULE = {
     # In your Celery beat schedule
     "update-all-statistics": {
         "task": "apps.volunteerprofile.tasks.update_all_statistics",
-        "schedule": crontab(minute=0),  # Run every hour
-        # "schedule": crontab(minute="*/1"),
+        # "schedule": crontab(minute=0),  # Run every minute
+        "schedule": crontab(minute="*/1"),
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
@@ -392,6 +392,8 @@ else:
     AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
     AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
     AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
+    # Signature version — keep as s3v4 for modern regions and S3-compatible services
+    AWS_S3_SIGNATURE_VERSION = env("AWS_S3_SIGNATURE_VERSION")
     AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL") if not USE_SIGNED_URLS else None
     AWS_QUERYSTRING_AUTH = USE_SIGNED_URLS
     AWS_QUERYSTRING_EXPIRE = SIGNED_URL_EXPIRY
@@ -485,9 +487,10 @@ JAZZMIN_SETTINGS = {
     "site_title": "Forsa Admin",
     "site_header": "Forsa Administration",
     "site_brand": "Forsa",
-    "site_logo": "admin/img/forsa_logo.png",
+    "site_logo": "admin/img/Group.svg",  # SVG logo for sidebar
+    "login_logo": "admin/img/forsa_logo.png",  # PNG logo for login screen
     "site_logo_classes": "img-circle elevation-2",
-    "site_icon": "admin/img/forsa_logo.png",
+    "site_icon": "admin/img/Group.svg",
     "welcome_sign": "Welcome to the Forsa Admin",
     "show_ui_builder": False,
     "hide_apps": [],
@@ -503,19 +506,30 @@ JAZZMIN_SETTINGS = {
     },
     "custom_css": "admin/css/forsa_custom.css",
     "custom_js": None,
+    # User Avatar - Display logged-in user's profile picture
+    "user_avatar": "profile_pic",  # Field name from CustomUser model
     # Sidebar ordering - client requirements
     "order_with_respect_to": [
-        "base",  # 1. Base
-        "opportunity",  # 2. Opportunities
-        "event",  # 3. Event
-        "authentication",  # 4. User
-        "volunteerprofile",  # 5. Volunteer profile
-        "organizationprofile",  # 6. Organization profile
-        "sponsors",  # 7. Sponsor
-        "fursa_friend",  # 8. Forsa friends
-        "community",  # 9. Community
-        "email_template",  # 10. Email template
-        "faq",  # 11. FAQs
+        "base",
+        "opportunity",
+        "event",
+        # Ensure app labels are present so apps themselves keep intended position
+        "authentication",
+        # Explicit model ordering for the authentication app (models appear under the app)
+        "authentication.CustomUser",
+        "authentication.UserTypeApproval",
+        # Ensure volunteerprofile app label is present
+        "volunteerprofile",
+        # Explicit model ordering for the volunteerprofile app
+        "volunteerprofile.VolunteerProfile",
+        "volunteerprofile.Badge",
+        # Keep remaining apps in their prior order
+        "organizationprofile",
+        "sponsors",
+        "fursa_friend",
+        "community",
+        "email_template",
+        "faq",
     ],
 }
 

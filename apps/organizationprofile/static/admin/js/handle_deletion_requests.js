@@ -30,13 +30,19 @@ document.addEventListener("DOMContentLoaded", function () {
     modalContainer.style.alignItems = "center";
 
     modalContainer.innerHTML = `
-        <div id="deletion-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 4px 8px rgba(0,0,0,0.2);">
+        <div id="deletion-modal-content" style="background: #fff; padding: 20px; border-radius: 5px; width: 400px; max-width: 90%; box-shadow: 0 4px 8px rgba(0,0,0,0.2); position: relative;">
+            <span id="deletion-modal-close-x" style="position: absolute; top: 10px; right: 15px; font-size: 24px; cursor: pointer; color: #aaa; font-weight: bold;">&times;</span>
             <h3 id="deletion-modal-title" style="margin-top: 0; font-size: 18px; border-bottom: 1px solid #eee; padding-bottom: 10px;"></h3>
             <div id="deletion-modal-body" style="margin: 15px 0; font-size: 14px;"></div>
             <div id="deletion-modal-buttons" style="text-align: right; margin-top: 20px;"></div>
         </div>
     `;
     document.body.appendChild(modalContainer);
+
+    // Close modal when clicking the X button
+    document.getElementById("deletion-modal-close-x").addEventListener("click", function () {
+        hideModal();
+    });
 
     function showModal(title, bodyContent, buttonsHTML) {
         document.getElementById("deletion-modal-title").innerHTML = title;
@@ -70,10 +76,13 @@ document.addEventListener("DOMContentLoaded", function () {
                         "X-CSRFToken": getCookie("csrftoken"),
                     },
                 })
-                    .then(response => response.json())
-                    .then(data => {
-                        hideModal();
-                        location.reload(); // Reload the page after approval
+                    .then(response => {
+                        if (response.ok) {
+                            hideModal();
+                            location.reload();
+                        } else {
+                            alert("Failed to approve deletion request.");
+                        }
                     })
                     .catch(error => {
                         console.error("Error approving deletion request:", error);
@@ -83,8 +92,6 @@ document.addEventListener("DOMContentLoaded", function () {
             });
 
             document.getElementById("modal-reject-deletion").addEventListener("click", function () {
-                hideModal();
-
                 // Show the modal for rejection reason
                 showModal(
                     "Reject Deletion Request",
@@ -92,7 +99,7 @@ document.addEventListener("DOMContentLoaded", function () {
                      <textarea id="modal-deletion-rejection-reason" rows="4" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; margin-bottom: 10px;"></textarea>
                      <div id="deletion-rejection-error-message" style="color: red; font-size: 0.9em; margin-top: 5px;"></div>`,
                     `<div style="margin-top: 15px; text-align: right;">
-                         <button id="modal-deletion-cancel">Cancel</button>
+                         <button id="modal-deletion-cancel" style="margin-right: 10px;">Cancel</button>
                          <button id="modal-deletion-save" style="margin-right: 10px;">Save</button>
                      </div>`
                 );
@@ -117,14 +124,12 @@ document.addEventListener("DOMContentLoaded", function () {
                         body: "reason=" + encodeURIComponent(reason),
                     })
                         .then(response => {
-                            if (!response.ok) {
+                            if (response.ok) {
+                                hideModal();
+                                location.reload();
+                            } else {
                                 throw new Error("Failed to reject deletion request.");
                             }
-                            return response.json();
-                        })
-                        .then(data => {
-                            hideModal();
-                            location.reload(); // Reload the page after rejection
                         })
                         .catch(error => {
                             console.error("Error rejecting deletion request:", error);

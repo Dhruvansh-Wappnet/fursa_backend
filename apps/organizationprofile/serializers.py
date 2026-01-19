@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.db.models import Sum
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.authentication.models import Interest
@@ -136,36 +137,67 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
 
     def get_badge_info(self, obj):
         """
-        Return badge info for organization user as dict with id and name.
+        Return current year's badge info from OrganizationStatistics.
+        Fetches from the year-level record (month=NULL) for the current year.
         """
-        badge = getattr(obj.user, "badge", None)  # CustomUser badge
+        current_year = timezone.now().year
+
+        # Get current year's badge from OrganizationStatistics year-level record
+        year_stats = obj.user.organization_statistics.filter(
+            year=current_year, month__isnull=True  # Year-level record contains the badge
+        ).first()
+
+        if year_stats and year_stats.badge:
+            return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        # Fallback to user.badge if no year-level record exists yet
+        badge = getattr(obj.user, "badge", None)
         if badge:
             return {"id": badge.id, "name": badge.name}
+
         return None
 
     def get_organization_hours(self, obj):
-        stats = obj.user.organization_statistics.aggregate(
-            total_hours=Sum("organization_hours")
-        )
+        """
+        Sum organization hours from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        stats = obj.user.organization_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(total_hours=Sum("organization_hours"))
         # round to 2 decimal places
         if stats["total_hours"]:
             return round(stats["total_hours"], 2)
         return stats["total_hours"] or 0
 
     def get_learn_opportunity_organized(self, obj):
-        stats = obj.user.organization_statistics.aggregate(
-            total_learn=Sum("learn_opportunity_organized")
-        )
+        """
+        Sum learn opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        stats = obj.user.organization_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(total_learn=Sum("learn_opportunity_organized"))
         return round(stats["total_learn"], 2) if stats["total_learn"] else 0
 
     def get_vol_opportunity_organized(self, obj):
-        stats = obj.user.organization_statistics.aggregate(
-            total_vol=Sum("vol_opportunity_organized")
-        )
+        """
+        Sum volunteer opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        stats = obj.user.organization_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(total_vol=Sum("vol_opportunity_organized"))
         return round(stats["total_vol"], 2) if stats["total_vol"] else 0
 
     def get_sponsored_count(self, obj):
-        stats = obj.user.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))
+        """
+        Sum sponsored count from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        stats = obj.user.organization_statistics.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(total_sponsored=Sum("sponsored"))
         return round(stats["total_sponsored"], 2) if stats["total_sponsored"] else 0
 
     def get_is_volunteer_team(self, obj):
@@ -244,6 +276,15 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
                 user._interests.set(value)
             else:
                 setattr(user, attr, value)
+
+        # If company_name updated on the organization profile and no explicit first_name/last_name
+        # provided in the user payload, populate user.first_name and user.last_name from it.
+        company_name = getattr(instance, "company_name", None)
+        if company_name and not (user_data.get("first_name") or user_data.get("last_name")):
+            parts = company_name.strip().split(None, 1)
+            user.first_name = parts[0]
+            user.last_name = parts[1] if len(parts) > 1 else ""
+
         user.save()
 
         # Normalize and update interests

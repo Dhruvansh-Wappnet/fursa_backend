@@ -70,7 +70,7 @@ class Command(BaseCommand):
                 },
                 {"value_en": "Industry / Manufacturing", "value_ar": "قطاع الصناعه"},
                 {"value_en": "Furniture", "value_ar": "الأثاث"},
-                {"value_en": "Shopping Mall / Commercial Complex", "value_ar": "مجمغ تجاري"},
+                {"value_en": "Shopping Mall / Commercial Complex", "value_ar": "مجمع تجاري"},
                 {"value_en": "Food & Nutrition", "value_ar": "التغذيه"},
                 {"value_en": "Energy", "value_ar": "الطاقه"},
                 {"value_en": "Services", "value_ar": "الخدمات"},
@@ -78,6 +78,10 @@ class Command(BaseCommand):
                 {"value_en": "Technology", "value_ar": "التكنولوجيا"},
                 {"value_en": "Media & Communication", "value_ar": "الاعلام"},
                 {"value_en": "Logistics", "value_ar": "اللوجستي"},
+                {"value_en": "Cooperative Society", "value_ar": "جمعية تعاونية"},
+                {"value_en": "Volunteer Team", "value_ar": "فريق تطوعي"},
+                {"value_en": "Association", "value_ar": "جمعية"},
+                {"value_en": "Non-Profit", "value_ar": "غير ربحي"},
             ],
             "opportunity_gender": [
                 {"value_en": "Male", "value_ar": "ذكر"},
@@ -92,6 +96,10 @@ class Command(BaseCommand):
                 {"value_en": "Entertainment", "value_ar": "ترفيه"},
                 {"value_en": "Workshop", "value_ar": "ورش عمل"},
                 {"value_en": "Competitions", "value_ar": "مسابقات"},
+                {"value_en": "Program", "value_ar": "برنامج"},
+                {"value_en": "Scholarship", "value_ar": "منحة"},
+                {"value_en": "Training", "value_ar": "تدريب"},
+                {"value_en": "Show", "value_ar": "عرض"},
             ],
             "payment_status": [
                 {"value_en": "Pending", "value_ar": "قيد الانتظار"},
@@ -175,6 +183,7 @@ class Command(BaseCommand):
                 {"value_en": "Real Estate", "value_ar": "عقاري"},
                 {"value_en": "Sea & Desert", "value_ar": "بحر/ بر"},
                 {"value_en": "Academic", "value_ar": "أكاديمي"},
+                {"value_en": "Scientific", "value_ar": "علمي"},
             ],
             "user_interest": [
                 {"value_en": "Kids", "value_ar": "أطفال"},
@@ -201,11 +210,11 @@ class Command(BaseCommand):
                 {"value_en": "Consultation", "value_ar": "استشارة"},
             ],
             "event_participation_type": [
-                {"value_en": "Paid Event", "value_ar": "حدث مدفوع الأجر"},
-                {"value_en": "Free Event", "value_ar": "حدث مجاني"},
+                {"value_en": "Paid Event", "value_ar": "فعالية مدفوعة"},
+                {"value_en": "Free Event", "value_ar": "فعالية مجانية"},
                 {
                     "value_en": "Free Event (Registration Required)",
-                    "value_ar": "حدث مجاني (التسجيل مطلوب)",
+                    "value_ar": "فعالية مجانية(التسجيل مطلوب)",
                 },
             ],
             "emergency_contact_relationship": [
