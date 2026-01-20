@@ -180,8 +180,11 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
     )
 
     def get_queryset(self, request):
-        """Override to add sorting by annual hours"""
+        """Override to add sorting by annual hours and exclude deleted users"""
         qs = super().get_queryset(request)
+
+        # Exclude volunteers whose user is deleted
+        qs = qs.filter(user__is_deleted=False)
 
         # Get selected year from filter (default to 'all')
         selected_year = request.GET.get("stats_year", "all")

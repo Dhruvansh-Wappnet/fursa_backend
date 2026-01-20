@@ -169,6 +169,13 @@ class CustomUserAdmin(UserAdmin):
 
     readonly_fields = ["password"]
 
+    def get_queryset(self, request):
+        """
+        Override to exclude deleted users from the admin list.
+        """
+        qs = super().get_queryset(request)
+        return qs.filter(is_deleted=False)
+
     def get_readonly_fields(self, request, obj=None):
         """
         Make `email` and `password` read-only after creation to prevent accidental changes.

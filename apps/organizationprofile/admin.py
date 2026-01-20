@@ -119,8 +119,11 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
     )
 
     def get_queryset(self, request):
-        """Override to add sorting by total impact (opportunities + sponsorships)"""
+        """Override to add sorting by total impact (opportunities + sponsorships) and exclude deleted users"""
         qs = super().get_queryset(request)
+
+        # Exclude organizations whose user is deleted
+        qs = qs.filter(user__is_deleted=False)
 
         # Get selected year from filter (default to 'all')
         selected_year = request.GET.get("stats_year", "all")
