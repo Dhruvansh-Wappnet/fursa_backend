@@ -23,8 +23,8 @@ TEMPLATE_CHOICES = [
     ("sponsor_approval_email", "Sponsor Approval Email"),
     ("sponsor_rejection_email", "Sponsor Rejection Email"),
     # organization profile related templates
-    ("organization_profile_approval", "Organization Profile Approval"),
-    ("organization_profile_rejection", "Organization Profile Rejection"),
+    ("entity_profile_approval", "Entity Profile Approval"),
+    ("entity_profile_rejection", "Entity Profile Rejection"),
     # opportunity related templates
     ("volunteer_opportunity_approval_email", "Volunteer Opportunity Approval Email"),
     ("learn_share_opportunity_approval_email", "Learn & Share Opportunity Approval Email"),

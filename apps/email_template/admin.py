@@ -20,7 +20,7 @@ CATEGORY_ORDER = [
     ("Authentication", "fas fa-key", 2),
     ("Community", "fas fa-users", 3),
     ("Sponsor", "fas fa-hand-holding-usd", 4),
-    ("Organization Profile", "fas fa-building", 5),
+    ("Entity Profile", "fas fa-building", 5),
     ("Volunteer Opportunity", "fas fa-hands-helping", 6),
     ("Learn & Share Opportunity", "fas fa-graduation-cap", 7),
     ("Event", "fas fa-calendar-alt", 8),
@@ -35,7 +35,7 @@ CATEGORY_ORDER = [
 class EmailTemplateAdmin(admin.ModelAdmin):
     list_display = ("name", "subject", "language")
     list_filter = ("language",)
-    search_fields = ("name", "subject", "content")
+    search_fields = ("name", "subject")
     readonly_fields = ("preview_link", "name", "language")
     list_per_page = 1000  # Show all templates on one page (disable pagination)
 
@@ -75,9 +75,9 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         if "sponsor" in name:
             return ("Sponsor", "fas fa-hand-holding-usd", 4)
 
-        # Organization Profile
-        if "organization_profile" in name:
-            return ("Organization Profile", "fas fa-building", 5)
+        # Entity Profile
+        if "entity_profile" in name:
+            return ("Entity Profile", "fas fa-building", 5)
 
         # Volunteer Opportunity
         if "volunteer" in name and "learn" not in name:

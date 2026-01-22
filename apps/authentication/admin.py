@@ -76,7 +76,7 @@ class CustomUserAdmin(UserAdmin):
     model = CustomUser
     form = CustomUserAdminForm
     list_display = (
-        "email",
+        "email_link",
         "username",
         "phone_number",
         "user_type_label",
@@ -86,6 +86,7 @@ class CustomUserAdmin(UserAdmin):
         "is_staff",
         "is_superuser",
     )
+    list_display_links = ("email_link",)
     list_filter = (
         CustomUserTypeFilter,
         "is_banned",
@@ -175,6 +176,26 @@ class CustomUserAdmin(UserAdmin):
         """
         qs = super().get_queryset(request)
         return qs.filter(is_deleted=False)
+
+    def email_link(self, obj):
+        """Render email as a link to the specific profile change page (volunteer or organization)."""
+        try:
+            # Prefer volunteer profile if exists
+            if hasattr(obj, "volunteer_profile") and getattr(obj, "volunteer_profile"):
+                profile = obj.volunteer_profile
+                url = f"/admin/volunteerprofile/volunteerprofile/{profile.id}/change/"
+            elif hasattr(obj, "organizer_profile") and getattr(obj, "organizer_profile"):
+                profile = obj.organizer_profile
+                url = f"/admin/organizationprofile/organizationprofile/{profile.id}/change/"
+            else:
+                # Fallback to user change page
+                url = f"/admin/authentication/customuser/{obj.id}/change/"
+        except Exception:
+            url = f"/admin/authentication/customuser/{obj.id}/change/"
+
+        return format_html('<a href="{}">{}</a>', url, obj.email)
+
+    email_link.short_description = "Email"
 
     def get_readonly_fields(self, request, obj=None):
         """
