@@ -108,6 +108,11 @@ class OrganizationProfileAdminForm(forms.ModelForm):
         label="Entity Type",
         help_text="Select the entity type.",
     )
+    sector = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="sector"),
+        required=False,
+        label="Sector",
+    )
     interests = forms.ModelMultipleChoiceField(
         queryset=MasterChoice.objects.filter(choice_type__name="user_interest"), required=False
     )

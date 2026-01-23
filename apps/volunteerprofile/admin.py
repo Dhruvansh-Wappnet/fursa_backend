@@ -101,6 +101,16 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         label="Emergency Contact Relationship",
     )
 
+    # Fields to remove icons
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        required=False,
+        label="Gender",
+    )
+    current_badge = forms.ModelChoiceField(
+        queryset=None, required=False, label="Current badge"  # Will be set in __init__
+    )
+
     # Permissions
     is_active = forms.BooleanField(required=False)
     is_staff = forms.BooleanField(required=False)
@@ -165,6 +175,11 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         self.fields["dob"].required = True
         self.fields["_gender"].required = True
         self.fields["nickname"].required = True
+
+        # Set queryset for current_badge
+        from apps.volunteerprofile.models import Badge
+
+        self.fields["current_badge"].queryset = Badge.objects.all()
 
     def clean(self):
         cleaned_data = super().clean()
@@ -389,13 +404,6 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "qr_code_preview",
     )  # Keep uuid and preview read-only
     raw_id_fields = ()
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        # Force plain Select widgets for these foreign keys to avoid the related-object icons
-        if db_field.name in ("organization", "current_badge"):
-            kwargs.setdefault("widget", Select())
-            return db_field.formfield(**kwargs)
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_fieldsets(self, request, obj=None):
         basic_fields = [
