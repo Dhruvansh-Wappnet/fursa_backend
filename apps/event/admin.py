@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -13,8 +14,54 @@ from .models import Event
 from .models import EventImage
 from .models import EventSponsorImage
 from apps.authentication.tasks import send_dynamic_email
+from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationProfile
+
+
+class EventAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.all(), required=True, label="Created by"
+    )
+    gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    event_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_type"),
+        required=False,
+        label="Event type",
+    )
+    participation_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_participation_type"),
+        required=False,
+        label="Participation type",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_interest"),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = Event
+        fields = "__all__"
+
+
+class EventSponsorImageInlineForm(forms.ModelForm):
+    """Custom form to remove icons from organization field in inline."""
+
+    organization = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.all(), required=False, label="Organization"
+    )
+
+    class Meta:
+        model = EventSponsorImage
+        fields = "__all__"
 
 
 class EventImageInline(admin.TabularInline):
@@ -24,11 +71,13 @@ class EventImageInline(admin.TabularInline):
 
 class EventSponsorImageInline(admin.TabularInline):
     model = EventSponsorImage
+    form = EventSponsorImageInlineForm
     extra = 1
 
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
+    form = EventAdminForm
     list_display = [
         "id",
         "title_en",
@@ -61,6 +110,7 @@ class EventAdmin(admin.ModelAdmin):
         "paid_registration",
         "registration_fee",
         "license_image",
+        "interests",  # Exclude old interests field, use _interests instead
     ]
 
     readonly_fields = [

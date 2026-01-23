@@ -57,6 +57,9 @@ class VolunteerProfileAdminForm(forms.ModelForm):
     last_name = forms.CharField(required=True, label="Last Name", help_text="Enter last name")
     dob = forms.DateField(required=True, label="Date of Birth", help_text="Format: yyyy-mm-dd")
     nickname = forms.CharField(required=True, label="Username", help_text="Required username")
+    country_code = forms.CharField(
+        required=True, label="Country Code", help_text="e.g., +965", initial="+965"
+    )
     phone_number = forms.CharField(required=True, label="Mobile", help_text="Required field")
     profile_pic = forms.ImageField(
         required=False,
@@ -87,7 +90,9 @@ class VolunteerProfileAdminForm(forms.ModelForm):
     # Emergency contact fields from User model
     emergency_contact_name = forms.CharField(required=False)
     emergency_contact_phone = forms.CharField(required=False)
-    emergency_contact_country_code = forms.CharField(required=False)
+    emergency_contact_country_code = forms.CharField(
+        required=False, help_text="e.g., +965", initial="+965"
+    )
     emergency_contact_civil_id = forms.CharField(
         required=False,
         label="Emergency Contact Civil ID",
@@ -99,6 +104,13 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         ),
         required=False,
         label="Emergency Contact Relationship",
+    )
+
+    # Fields to remove icons
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="gender"),
+        required=False,
+        label="Gender",
     )
 
     # Permissions
@@ -120,6 +132,7 @@ class VolunteerProfileAdminForm(forms.ModelForm):
             self.fields["last_name"].initial = user.last_name
             self.fields["dob"].initial = user.dob
             self.fields["nickname"].initial = instance.nickname
+            self.fields["country_code"].initial = user.country_code or "+965"
             self.fields["phone_number"].initial = user.phone_number
             self.fields["profile_pic"].initial = user.profile_pic
             self.fields["civil_id"].initial = user.civil_id
@@ -249,7 +262,7 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         if "user" in self.fields:
             user = self.cleaned_data.get("user")
             if not user:
-                country_code = "+965"
+                country_code = self.cleaned_data.get("country_code", "+965")
                 email = self.cleaned_data.get("email")
                 username_base = email.split("@")[0] if email else ""
                 rand_digit = ""
@@ -386,16 +399,11 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
     )
     readonly_fields = (
         "uuid",
+        "qr_code",
         "qr_code_preview",
-    )  # Keep uuid and preview read-only
+        "current_badge_display",
+    )  # Keep uuid, qr_code, preview, and current_badge_display read-only
     raw_id_fields = ()
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        # Force plain Select widgets for these foreign keys to avoid the related-object icons
-        if db_field.name in ("organization", "current_badge"):
-            kwargs.setdefault("widget", Select())
-            return db_field.formfield(**kwargs)
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_fieldsets(self, request, obj=None):
         basic_fields = [
@@ -404,16 +412,11 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
             "confirm_password",
             # "organization",
             "dob",
+            "country_code",
             "phone_number",
             "_gender",
             "civil_id",
-            "emergency_contact_name",
-            "emergency_contact_phone",
-            "emergency_contact_country_code",
-            "emergency_contact_civil_id",
-            "emergency_contact_relationship",
             "is_social_login",
-            "social_media_id",
             "social_media_provider",
             "is_verified",
         ]
@@ -424,14 +427,23 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
             "last_name",
             "nickname",
             "interests",
+            "health_concerns",
             "instagram_link",
             "whatsapp_link",
             "linkedin_link",
             # "facebook_link",  # Removed from listing
             "twitter_link",
-            "current_badge",
+            "current_badge_display",
             "profile_pic",
             "is_public",
+            "is_active",
+        ]
+        emergency_fields = [
+            "emergency_contact_name",
+            "emergency_contact_country_code",
+            "emergency_contact_phone",
+            "emergency_contact_civil_id",
+            "emergency_contact_relationship",
         ]
         return (
             (
@@ -442,12 +454,15 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
                 "Volunteer Profile",
                 {"fields": tuple(volunteer_fields)},
             ),
+            (
+                "Emergency",
+                {"fields": tuple(emergency_fields)},
+            ),
             ("QR Code", {"fields": ("qr_code", "qr_code_preview", "uuid")}),
             (
                 "Permissions",
                 {
                     "fields": (
-                        "is_active",
                         "is_staff",
                         "is_superuser",
                         "groups",
@@ -603,6 +618,14 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
 
     annual_badge.short_description = "Badge"
 
+    def current_badge_display(self, obj):
+        """Display current badge as plain text (non-clickable)."""
+        if obj.current_badge:
+            return obj.current_badge.name
+        return "-"
+
+    current_badge_display.short_description = "Current badge"
+
     def qr_code_preview(self, obj):
         """Display QR code image preview in the admin panel."""
         if obj.qr_code:
@@ -631,6 +654,7 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
                 "first_name",
                 "last_name",
                 "dob",
+                "country_code",
                 "phone_number",
                 "civil_id",
                 "instagram_link",

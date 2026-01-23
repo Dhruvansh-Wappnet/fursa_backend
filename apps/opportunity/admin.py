@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -13,13 +14,47 @@ from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
 from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_dynamic_email
+from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerStatistics
 
 
+class VolunteerOpportunityAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey and ManyToMany fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=None, required=True, label="Created by"  # Will be set in __init__
+    )
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="volunteer_opportunity_interest"
+        ),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = VolunteerOpportunity
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Import here to avoid circular import
+        from apps.authentication.models import CustomUser
+
+        # Set queryset for created_by to all users
+        self.fields["created_by"].queryset = CustomUser.objects.all()
+
+
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
+    form = VolunteerOpportunityAdminForm
     list_display = (
         "id",
         "title_en",
@@ -547,7 +582,55 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
 
+class LearnServeOpportunityAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey and ManyToMany fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=None, required=True, label="Created by"  # Will be set in __init__
+    )
+    _learning_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learning_type"),
+        required=False,
+        label="Learning type",
+    )
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    _format = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_format"),
+        required=False,
+        label="Format",
+    )
+    _certificate_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_certificate_type"),
+        required=False,
+        label="Certificate type",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="learnserve_opportunity_interest"
+        ),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = LearnServeOpportunity
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Import here to avoid circular import
+        from apps.authentication.models import CustomUser
+
+        # Set queryset for created_by to all users
+        self.fields["created_by"].queryset = CustomUser.objects.all()
+
+
 class LearnServeOpportunityAdmin(admin.ModelAdmin):
+    form = LearnServeOpportunityAdminForm
     list_display = (
         "id",
         "title_en",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.template.loader import render_to_string
@@ -11,25 +12,45 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .models import Sponsor
 from apps.authentication.tasks import send_email_task
+from apps.base.models import MasterChoice
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
 from apps.email_template.utils import render_email_template_with_base
 from apps.organizationprofile.constants import OrganizationStatusChoices
 
 
+class SponsorAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey fields."""
+
+    _sponsor_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="sponsor_type"),
+        required=True,
+        label="Sponsor type",
+    )
+    _org_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="org_type"),
+        required=False,
+        label="Entity Type",
+    )
+    _type_of_support = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="type_of_support"),
+        required=True,
+        label="Type of support",
+    )
+
+    class Meta:
+        model = Sponsor
+        fields = "__all__"
+
+
 class SponsorAdmin(admin.ModelAdmin):
+    form = SponsorAdminForm
     list_display = ("id", "org_name", "approval_status", "action_buttons")
     exclude = (
         "why_interested",
         "resources_expected",
     )
     readonly_fields = ("created_at", "updated_at")
-
-    def get_form(self, request, obj=None, **kwargs):
-        form = super().get_form(request, obj, **kwargs)
-        form.base_fields["_sponsor_type"].required = True
-        form.base_fields["_type_of_support"].required = True
-        return form
 
     def action_buttons(self, obj):
         if obj.approval_status == OrganizationStatusChoices.PENDING:
