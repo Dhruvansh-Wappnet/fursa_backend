@@ -3,6 +3,7 @@ from __future__ import annotations
 from django import forms
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
+from django.contrib.admin.widgets import AdminFileWidget
 from django.contrib.auth.models import Group
 from django.contrib.auth.models import Permission
 from django.db.models import Sum
@@ -22,6 +23,32 @@ from apps.base.models import MasterChoice
 from apps.volunteerprofile.models import Badge
 
 
+class TruncatedAdminFileWidget(AdminFileWidget):
+    """Custom widget to truncate long file paths in the admin interface."""
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        if context["widget"]["is_initial"]:
+            original_value = context["widget"]["value"]
+
+            class TruncatedFile:
+                def __init__(self, file):
+                    self.file = file
+
+                def __str__(self):
+                    # Return only the filename instead of full path
+                    import os
+
+                    return os.path.basename(str(self.file))
+
+                @property
+                def url(self):
+                    return self.file.url
+
+            context["widget"]["value"] = TruncatedFile(original_value)
+        return context
+
+
 class OrganizationDocumentInline(admin.TabularInline):
     """Inline admin for OrganizationDocument inside OrganizationProfile."""
 
@@ -30,24 +57,14 @@ class OrganizationDocumentInline(admin.TabularInline):
     readonly_fields = ("uploaded_at",)
     fields = ("document", "uploaded_at")
 
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "document":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
+
     def get_formset(self, request, obj=None, **kwargs):
         formset = super().get_formset(request, obj, **kwargs)
         form = formset.form
-        # --- The following code made the entity document field required. Commented out to make it optional. ---
-        # if hasattr(form, 'base_fields') and 'document' in form.base_fields:
-        #     form.base_fields['document'].required = True
-        # # Add clean method to enforce at least one document
-        # class RequiredDocumentFormSet(formset):
-        #     def clean(self):
-        #         super().clean()
-        #         has_document = any(
-        #             form.cleaned_data.get('document') and not form.cleaned_data.get('DELETE', False)
-        #             for form in self.forms if hasattr(form, 'cleaned_data')
-        #         )
-        #         if not has_document:
-        #             from django.core.exceptions import ValidationError
-        #             raise ValidationError("At least one entity document is required.")
-        # return RequiredDocumentFormSet
         return formset
 
     verbose_name = "Entity Document"
@@ -121,7 +138,10 @@ class OrganizationProfileAdminForm(forms.ModelForm):
     linkedin_link = forms.URLField(required=False)
     facebook_link = forms.URLField(required=False)
     twitter_link = forms.URLField(required=False)
-    current_badge = forms.ModelChoiceField(queryset=Badge.objects.all(), required=False)
+    # current_badge removed from form
+    country_code = forms.CharField(
+        required=True, label="Country Code", help_text="e.g., +965", initial="+965"
+    )
     profile_pic = forms.ImageField(
         required=False,
         label="Profile Picture",
@@ -143,6 +163,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
             "email",
             "password",
             "confirm_password",
+            "country_code",
             "phone_number",
             "nickname",
             "company_name",
@@ -152,7 +173,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
             "linkedin_link",
             "facebook_link",
             "twitter_link",
-            "current_badge",
+            # "current_badge", # Removed
             "profile_pic",
             "is_active",
             "is_staff",
@@ -177,6 +198,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
         if inst and inst.user:
             user = inst.user
             self.fields["email"].initial = user.email
+            self.fields["country_code"].initial = user.country_code or "+965"
             self.fields["phone_number"].initial = user.phone_number
             self.fields["nickname"].initial = inst.nickname or user.username
             self.fields["company_name"].initial = (
@@ -190,7 +212,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
             self.fields["linkedin_link"].initial = user.linkedin_link
             self.fields["facebook_link"].initial = user.facebook_link
             self.fields["twitter_link"].initial = user.twitter_link
-            self.fields["current_badge"].initial = user.badge
+            # self.fields["current_badge"].initial = user.badge # Removed
             self.fields["profile_pic"].initial = user.profile_pic
             self.fields["is_active"].initial = user.is_active
             self.fields["is_staff"].initial = user.is_staff
@@ -263,6 +285,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
             user = self.cleaned_data.get("user")
             if not user:
                 email = self.cleaned_data.get("email")
+                country_code = self.cleaned_data.get("country_code", "+965")
                 username_base = email.split("@")[0] if email else ""
                 rand_digit = ""
                 while True:
@@ -291,7 +314,7 @@ class OrganizationProfileAdminForm(forms.ModelForm):
                     linkedin_link=self.cleaned_data.get("linkedin_link", ""),
                     facebook_link=self.cleaned_data.get("facebook_link", ""),
                     twitter_link=self.cleaned_data.get("twitter_link", ""),
-                    country_code="+965",
+                    country_code=country_code,
                 )
         profile = super().save(commit=False)
         if user:
@@ -334,14 +357,24 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         "registration_number",
         "license_number",
     )
+    readonly_fields = ("current_badge_display",)
     # ordering removed - using custom sorting in get_queryset
     inlines = [OrganizationDocumentInline]
+
+    def current_badge_display(self, obj):
+        """Display current badge as plain text (non-clickable)."""
+        if obj.user.badge:
+            return obj.user.badge.name
+        return "-"
+
+    current_badge_display.short_description = "Current badge"
 
     def get_fieldsets(self, request, obj=None):
         reg_fields = [
             "email",
             "password",
             "confirm_password",
+            "country_code",
             "phone_number",
             "_organizer_type",
             # documents are managed via the inline `OrganizationDocumentInline`
@@ -366,9 +399,10 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
                         "linkedin_link",
                         # "facebook_link",
                         "twitter_link",
-                        "current_badge",
+                        "current_badge_display",
                         "profile_pic",
                         "license_number",
+                        "is_active",
                     )
                 },
             ),
@@ -380,7 +414,6 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
                 "Permissions",
                 {
                     "fields": (
-                        "is_active",
                         "is_staff",
                         "is_superuser",
                         "groups",
@@ -620,6 +653,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
                 user.first_name = parts[0]
                 user.last_name = parts[1] if len(parts) > 1 else ""
             user_fields = [
+                "country_code",
                 "phone_number",
                 "instagram_link",
                 "whatsapp_link",

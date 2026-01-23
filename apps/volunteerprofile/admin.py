@@ -58,7 +58,7 @@ class VolunteerProfileAdminForm(forms.ModelForm):
     dob = forms.DateField(required=True, label="Date of Birth", help_text="Format: yyyy-mm-dd")
     nickname = forms.CharField(required=True, label="Username", help_text="Required username")
     country_code = forms.CharField(
-        required=False, label="Country Code", help_text="e.g., +965", initial="+965"
+        required=True, label="Country Code", help_text="e.g., +965", initial="+965"
     )
     phone_number = forms.CharField(required=True, label="Mobile", help_text="Required field")
     profile_pic = forms.ImageField(
