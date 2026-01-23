@@ -184,7 +184,7 @@ class MasterChoiceAdmin(admin.ModelAdmin):
 
     def changelist_view(self, request, extra_context=None):
         response = super().changelist_view(request, extra_context)
-        if hasattr(response, "context_data"):
+        if hasattr(response, "context_data") and "cl" in response.context_data:
             cl = response.context_data["cl"]
             grouped_choices = OrderedDict()
             for type_key, type_title, icon in INTEREST_TYPES:
