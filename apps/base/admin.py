@@ -1,25 +1,212 @@
 from __future__ import annotations
 
+from collections import OrderedDict
+
 from django import forms
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
 from django.contrib.auth.models import Group
+from django.db import models
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 from rest_framework.authtoken.models import TokenProxy
 
 from .models import BannerImage
+from .models import ChoiceType
 from .models import Config
+from .models import MasterChoice
 from .models import UserRoleLicenseRequirement
 from apps.volunteerprofile.models import Badge
 
-# from .models import ChoiceType
-# from .models import MasterChoice
-
 # Register your models here.
 # admin.site.register(ChoiceType)
-# admin.site.register(MasterChoice)
+
+# Custom MasterChoice admin to restrict to specific types and add collapsible sections
+
+
+INTEREST_TYPES = [
+    ("user_interest", "User Interest", "fas fa-user"),
+    ("event_interest", "Event Interest", "fas fa-calendar-alt"),
+    (
+        "learnserve_opportunity_interest",
+        "Learn & Share Opportunity Interest",
+        "fas fa-graduation-cap",
+    ),
+    (
+        "volunteer_opportunity_interest",
+        "Volunteer Opportunity Interest",
+        "fas fa-hands-helping",
+    ),
+]
+
+
+# MasterChoice fields: id, choice_type (FK), value_en, value_ar, created_at, updated_at, is_deleted, deleted_at
+
+
+class ChoiceTypeInterestFilter(admin.SimpleListFilter):
+    title = "Tag Type"
+    parameter_name = "tag_type"
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value:
+            # Map back to actual choice_type names for filtering
+            mapping = {
+                "Volunteer Opportunity Tags": "volunteer_opportunity_interest",
+                "User Tags": "user_interest",
+                "Event Tags": "event_interest",
+                "Learn & Share Opportunity Tags": "learnserve_opportunity_interest",
+            }
+            actual_type = mapping.get(value, value)
+            return queryset.filter(choice_type__name=actual_type)
+        return queryset
+
+    def lookups(self, request, model_admin):
+        mapping = {
+            "volunteer_opportunity_interest": "Volunteer Opportunity Tags",
+            "user_interest": "User Tags",
+            "event_interest": "Event Tags",
+            "learnserve_opportunity_interest": "Learn & Share Opportunity Tags",
+        }
+        return [(v, mapping[k]) for k, v in mapping.items()]
+
+    def lookups(self, request, model_admin):
+        ordered = [
+            ("user_interest", "User Tags"),
+            ("volunteer_opportunity_interest", "Volunteer Opportunity Tags"),
+            ("learnserve_opportunity_interest", "Learn & Share Opportunity Tags"),
+            ("event_interest", "Event Tags"),
+        ]
+        return ordered
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value:
+            return queryset.filter(choice_type__name=value)
+        return queryset
+
+
+class MasterChoiceAdmin(admin.ModelAdmin):
+    list_display = ("id", "tag_type_label", "value_en", "value_ar", "created_at", "updated_at")
+
+    def tag_type_label(self, obj):
+        if not obj or not obj.choice_type:
+            return ""
+        mapping = {
+            "volunteer_opportunity_interest": "Volunteer Opportunity Tags",
+            "user_interest": "User Tags",
+            "event_interest": "Event Tags",
+            "learnserve_opportunity_interest": "Learn & Share Opportunity Tags",
+        }
+        return mapping.get(obj.choice_type.name, obj.choice_type.name)
+
+    tag_type_label.short_description = "Tag Type"
+    list_filter = (ChoiceTypeInterestFilter,)
+    search_fields = ("value_en", "value_ar")
+    ordering = ("choice_type", "value_en")
+    readonly_fields = ("choice_type_display",)
+
+    def choice_type_display(self, obj):
+        if not obj or not obj.choice_type:
+            return ""
+        mapping = {
+            "volunteer_opportunity_interest": "Volunteer Opportunity Tags",
+            "user_interest": "User Tags",
+            "event_interest": "Event Tags",
+            "learnserve_opportunity_interest": "Learn & Share Opportunity Tags",
+        }
+        return mapping.get(obj.choice_type.name, obj.choice_type.name)
+
+    choice_type_display.short_description = "Tag Type"
+    list_filter = (ChoiceTypeInterestFilter,)
+    search_fields = ("value_en", "value_ar")
+    ordering = ("choice_type", "value_en")
+    readonly_fields = ("choice_type_display",)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        allowed_types = [
+            "user_interest",
+            "volunteer_opportunity_interest",
+            "learnserve_opportunity_interest",
+            "event_interest",
+        ]
+        mapping = {
+            "user_interest": "User Tags",
+            "volunteer_opportunity_interest": "Volunteer Opportunity Tags",
+            "learnserve_opportunity_interest": "Learn & Share Opportunity Tags",
+            "event_interest": "Event Tags",
+        }
+        if "choice_type" in form.base_fields:
+            queryset = form.base_fields["choice_type"].queryset.filter(name__in=allowed_types)
+            queryset = queryset.order_by(
+                models.Case(
+                    *[
+                        models.When(name=key, then=pos)
+                        for pos, key in enumerate(allowed_types)
+                    ],
+                    default=len(allowed_types),
+                    output_field=models.IntegerField(),
+                )
+            )
+            form.base_fields["choice_type"].queryset = queryset
+            form.base_fields["choice_type"].label_from_instance = lambda obj: mapping.get(
+                obj.name, obj.name
+            )
+            form.base_fields["choice_type"].widget.can_add_related = False
+            form.base_fields["choice_type"].widget.can_change_related = False
+            form.base_fields["choice_type"].widget.can_view_related = False
+            form.base_fields["choice_type"].label = "Tag Type"
+        return form
+
+    def get_fields(self, request, obj=None):
+        if obj:
+            return ("choice_type_display", "value_en", "value_ar")
+        else:
+            return ("choice_type", "value_en", "value_ar")
+
+    def add_view(self, request, form_url="", extra_context=None):
+        extra_context = extra_context or {}
+        extra_context["add"] = True
+        extra_context["title"] = "Add Tag"
+        return super().add_view(request, form_url, extra_context=extra_context)
+
+    choice_type_display.short_description = "Tag Type"
+
+    # Use custom fields order for form
+    fields = ("choice_type_display", "value_en", "value_ar")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        allowed_types = [t[0] for t in INTEREST_TYPES]
+        return qs.filter(choice_type__name__in=allowed_types)
+
+    def changelist_view(self, request, extra_context=None):
+        response = super().changelist_view(request, extra_context)
+        if hasattr(response, "context_data"):
+            cl = response.context_data["cl"]
+            grouped_choices = OrderedDict()
+            for type_key, type_title, icon in INTEREST_TYPES:
+                grouped_choices[type_key] = {"title": type_title, "icon": icon, "choices": []}
+            for obj in cl.result_list:
+                for type_key, type_title, icon in INTEREST_TYPES:
+                    if getattr(obj.choice_type, "name", None) == type_key:
+                        grouped_choices[type_key]["choices"].append(obj)
+                        break
+            # Sort choices by value_en then value_ar
+            for group in grouped_choices.values():
+                group["choices"].sort(key=lambda x: (x.value_en, x.value_ar))
+            response.context_data["grouped_choices"] = grouped_choices
+            response.context_data["show_grouped"] = True
+        return response
+
+    class Media:
+        js = ("admin/js/masterchoice_grouped.js",)
+        css = {"all": ("admin/css/masterchoice_grouped.css",)}
+
+
+admin.site.register(MasterChoice, MasterChoiceAdmin)
 
 
 class BannerImageAdmin(admin.ModelAdmin):

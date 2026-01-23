@@ -72,6 +72,10 @@ class MasterChoice(BaseModel):
     def __str__(self):
         return f"{self.value_en}"
 
+    class Meta:
+        verbose_name = "Tag"
+        verbose_name_plural = "Tags"
+
 
 def get_banner_image_path(instance, filename):
     """
