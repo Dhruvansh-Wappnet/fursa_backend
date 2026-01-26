@@ -87,8 +87,94 @@ class ChoiceTypeInterestFilter(admin.SimpleListFilter):
         return queryset
 
 
+class GroupedModelMultipleChoiceField(forms.ModelMultipleChoiceField):
+    def __init__(self, *args, group_choices=None, **kwargs):
+        self._group_choices = group_choices
+        super().__init__(*args, **kwargs)
+
+    def _get_choices(self):
+        if hasattr(self, "_group_choices") and self._group_choices:
+            return self._group_choices
+        return super()._get_choices()
+
+    choices = property(_get_choices, forms.ChoiceField._set_choices)
+
+
+class MasterChoiceAdminForm(forms.ModelForm):
+    class Meta:
+        model = MasterChoice
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # Define the groups and their corresponding choice types
+        # We load ALL groups here to ensure they exist in the HTML for JS filtering
+        groups = [
+            ("User Tags", "user_interest"),
+            ("Volunteer Opportunity Tags", "volunteer_opportunity_interest"),
+            ("Learn & Share Opportunity Tags", "learnserve_opportunity_interest"),
+            ("Event Tags", "event_interest"),
+        ]
+        label = "Related Tags"
+
+        # Construct grouped choices
+        grouped_choices = []
+        all_ids = []
+
+        for group_label, type_name in groups:
+            # Fetch tags for this group
+            tags = MasterChoice.objects.filter(choice_type__name=type_name).order_by(
+                "value_en"
+            )
+
+            # Create list of (id, label) tuples
+            choices = [(tag.id, tag.value_en) for tag in tags]
+
+            # Add to grouped choices if there are any tags
+            if choices:
+                grouped_choices.append((group_label, choices))
+                all_ids.extend([c[0] for c in choices])
+
+        # Override the field with our custom grouped field
+        if "related_tags" in self.fields:
+            self.fields["related_tags"] = GroupedModelMultipleChoiceField(
+                queryset=MasterChoice.objects.filter(id__in=all_ids),
+                group_choices=grouped_choices,
+                required=False,
+                label=label,
+                widget=forms.SelectMultiple(
+                    attrs={"style": "width: 100%; min-height: 300px;"}
+                ),
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        choice_type = cleaned_data.get("choice_type")
+        related_tags = cleaned_data.get("related_tags")
+
+        if choice_type and choice_type.name == "user_interest":
+            if not related_tags:
+                self.add_error(
+                    "related_tags", "At least one related tag is required for User tags."
+                )
+        return cleaned_data
+
+
 class MasterChoiceAdmin(admin.ModelAdmin):
+    form = MasterChoiceAdminForm
     list_display = ("id", "tag_type_label", "value_en", "value_ar", "created_at", "updated_at")
+    change_form_template = "admin/base/masterchoice/change_form.html"
+
+    def render_change_form(
+        self, request, context, add=False, change=False, form_url="", obj=None
+    ):
+        # Pass choice type mapping to template for JS
+        context = context or {}
+        context["choice_type_map"] = {ct.id: ct.name for ct in ChoiceType.objects.all()}
+        if obj and obj.choice_type:
+            context["initial_choice_type"] = obj.choice_type.id
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     def tag_type_label(self, obj):
         if not obj or not obj.choice_type:
@@ -162,9 +248,9 @@ class MasterChoiceAdmin(admin.ModelAdmin):
 
     def get_fields(self, request, obj=None):
         if obj:
-            return ("choice_type_display", "value_en", "value_ar")
+            return ("choice_type_display", "value_en", "value_ar", "related_tags")
         else:
-            return ("choice_type", "value_en", "value_ar")
+            return ("choice_type", "value_en", "value_ar", "related_tags")
 
     def add_view(self, request, form_url="", extra_context=None):
         extra_context = extra_context or {}
@@ -172,10 +258,11 @@ class MasterChoiceAdmin(admin.ModelAdmin):
         extra_context["title"] = "Add Tag"
         return super().add_view(request, form_url, extra_context=extra_context)
 
-    choice_type_display.short_description = "Tag Type"
+    # Remove customized fieldsets and revert to default (or simple fields list)
+    fieldsets = None
 
-    # Use custom fields order for form
-    fields = ("choice_type_display", "value_en", "value_ar")
+    # Remove filter_horizontal as we are using a custom widget with optgroups which doesn't support it
+    filter_horizontal = ()
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
