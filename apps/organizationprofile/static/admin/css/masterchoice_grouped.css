@@ -1,0 +1,5 @@
+/* CSS for MasterChoice grouped related_tags */
+optgroup:disabled {
+    color: #888;
+    font-style: italic;
+}

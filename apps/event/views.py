@@ -51,7 +51,6 @@ from apps.base.response import CustomResponse
 from apps.base.utils import format_datetime_for_locale
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
-from apps.opportunity.constants import INTEREST_MAPPING
 from apps.opportunity.constants import OpportunityStatusChoices
 from apps.opportunity.models import DeletionStatusChoices
 from apps.organizationprofile.models import OrganizationStatusChoices
@@ -292,30 +291,16 @@ class EventViewSet(viewsets.ModelViewSet):
                 try:
                     user_interests = self.request.user._interests.all()
                     if user_interests:
-                        # Create a Q object to hold all the filter conditions
-                        interest_query = Q()
-
-                        # Get mapped interests for Events
-                        mapped_event_interests = []
-                        for user_interest in user_interests:
-                            interest_name = user_interest.value_en
-                            if interest_name in INTEREST_MAPPING:
-                                event_interests = INTEREST_MAPPING[interest_name].get(
-                                    "Events", []
-                                )
-                                mapped_event_interests.extend(event_interests)
-
-                        # Remove duplicates
-                        mapped_event_interests = list(set(mapped_event_interests))
-                        print("mapped_event_interests: ", mapped_event_interests)
-
-                        # Create filter query for mapped interests
-                        for mapped_interest in mapped_event_interests:
-                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+                        # Get dynamic mapped interests for Events from MasterChoice relations
+                        related_event_tags = MasterChoice.objects.filter(
+                            related_tags__in=user_interests, choice_type__name="event_interest"
+                        ).distinct()
 
                         # Filter the queryset if we have mapped interests
-                        if mapped_event_interests:
-                            queryset = queryset.filter(interest_query).distinct()
+                        if related_event_tags.exists():
+                            queryset = queryset.filter(
+                                _interests__in=related_event_tags
+                            ).distinct()
                         else:
                             # If no interests are mapped for Events type, return empty queryset
                             queryset = queryset.none()

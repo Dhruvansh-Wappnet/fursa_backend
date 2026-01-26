@@ -17,6 +17,7 @@ from django.utils.html import format_html
 from .models import VolunteerProfile
 from apps.authentication.models import CustomUser
 from apps.base.models import MasterChoice
+from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 
 
@@ -30,6 +31,13 @@ class VolunteerProfileAdminForm(forms.ModelForm):
     class Meta:
         model = VolunteerProfile
         fields = "__all__"
+
+    organization = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.all(),
+        required=False,
+        label="Entity",
+        widget=Select,  # Ensure simple dropdown
+    )
 
     # User selection (optional for new profiles)
     user = forms.ModelChoiceField(
@@ -88,14 +96,14 @@ class VolunteerProfileAdminForm(forms.ModelForm):
     twitter_link = forms.URLField(required=False)
 
     # Emergency contact fields from User model
-    emergency_contact_name = forms.CharField(required=False)
-    emergency_contact_phone = forms.CharField(required=False)
+    emergency_contact_name = forms.CharField(required=False, label="Contact Name")
+    emergency_contact_phone = forms.CharField(required=False, label="Contact Phone")
     emergency_contact_country_code = forms.CharField(
-        required=False, help_text="e.g., +965", initial="+965"
+        required=False, help_text="e.g., +965", initial="+965", label="Contact Country Code"
     )
     emergency_contact_civil_id = forms.CharField(
         required=False,
-        label="Emergency Contact Civil ID",
+        label="Contact Civil ID",
         help_text="Must be 12 digits starting with 2 or 3",
     )
     emergency_contact_relationship = forms.ModelChoiceField(
@@ -103,7 +111,7 @@ class VolunteerProfileAdminForm(forms.ModelForm):
             choice_type__name="emergency_contact_relationship"
         ),
         required=False,
-        label="Emergency Contact Relationship",
+        label="Contact Relationship",
     )
 
     # Fields to remove icons
@@ -232,8 +240,6 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         # Cross-profile uniqueness validation for nickname
         nickname = cleaned_data.get("nickname", "").strip()
         if nickname:
-            from apps.organizationprofile.models import OrganizationProfile
-
             vol_qs = VolunteerProfile.objects.filter(nickname__iexact=nickname)
             org_qs = OrganizationProfile.objects.filter(nickname__iexact=nickname)
             if self.instance.pk:
@@ -372,7 +378,7 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
     list_display = (
         "user",
         "nickname",
-        # "organization",
+        "organization",
         "_gender",
         "is_public",
         "is_verified",
@@ -410,7 +416,7 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
             "email",
             "password",
             "confirm_password",
-            # "organization",
+            "organization",
             "dob",
             "country_code",
             "phone_number",
