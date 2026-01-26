@@ -32,7 +32,14 @@ class VolunteerProfileAdminForm(forms.ModelForm):
         model = VolunteerProfile
         fields = "__all__"
 
-    organization = forms.ModelChoiceField(
+    # Define custom field to show email in dropdown
+    class OrganizationModelChoiceField(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            if obj.user and obj.user.email:
+                return obj.user.email
+            return super().label_from_instance(obj)
+
+    organization = OrganizationModelChoiceField(
         queryset=OrganizationProfile.objects.all(),
         required=False,
         label="Entity",
