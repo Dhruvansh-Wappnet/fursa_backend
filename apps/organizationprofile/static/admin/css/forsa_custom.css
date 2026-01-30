@@ -154,7 +154,6 @@ a.nav-link.active p {
 }
 
 
-
 /* .nav-item:nth-of-type(4) .fa-circle:before {
     content: "\f0b0";
     font-family: "Font Awesome 5 Free";
@@ -174,6 +173,13 @@ a.nav-link.active p {
     font-family: "Font Awesome 5 Free";
     font-weight: 900;
 }
+/* tags */
+.nav-item:nth-of-type(6) .fa-circle:before {
+    content: "\f02c";
+    /* Unicode for Image icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+}
 
 /* .nav-item:nth-of-type(6) .fa-circle:before {
     content: "\f0ce";
@@ -182,7 +188,7 @@ a.nav-link.active p {
 } */
 
 /* Opportunity icon */
-.nav-item:nth-of-type(7) .fa-circle:before {
+.nav-item:nth-of-type(8) .fa-circle:before {
     content: "\f19d";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -191,7 +197,7 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-.nav-item:nth-of-type(8) .fa-circle:before {
+.nav-item:nth-of-type(9) .fa-circle:before {
     content: "\f4c2";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -202,7 +208,7 @@ a.nav-link.active p {
 
 
 /* Event icon */
-.nav-item:nth-of-type(10) .fa-circle:before {
+.nav-item:nth-of-type(11) .fa-circle:before {
     content: "\f073";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -212,7 +218,7 @@ a.nav-link.active p {
 }
 
 /* User icon */
-.nav-item:nth-of-type(12) .fa-circle:before {
+.nav-item:nth-of-type(13) .fa-circle:before {
     content: "\f0c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -221,7 +227,7 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-.nav-item:nth-of-type(13) .fa-circle:before {
+.nav-item:nth-of-type(14) .fa-circle:before {
     content: "\f509";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -233,8 +239,8 @@ a.nav-link.active p {
 
 
 
-/* badge icon */
-.nav-item:nth-of-type(15) .fa-circle:before {
+/* Volunteer icon */
+.nav-item:nth-of-type(16) .fa-circle:before {
     content: "\f4c0";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -243,8 +249,8 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-/* Volunteer icon */
-.nav-item:nth-of-type(16) .fa-circle:before {
+/* badge icon */
+.nav-item:nth-of-type(17) .fa-circle:before {
     content: "\f559";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -254,7 +260,7 @@ a.nav-link.active p {
 }
 
 /* Organization icon */
-.nav-item:nth-of-type(18) .fa-circle:before {
+.nav-item:nth-of-type(19) .fa-circle:before {
     content: "\f0e8";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -265,7 +271,7 @@ a.nav-link.active p {
 
 
 /* Sponsor icon */
-.nav-item:nth-of-type(20) .fa-circle:before {
+.nav-item:nth-of-type(21) .fa-circle:before {
     content: "\f4c6";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -276,7 +282,7 @@ a.nav-link.active p {
 
 
 /* Fursa Friend icon */
-.nav-item:nth-of-type(22) .fa-circle:before {
+.nav-item:nth-of-type(23) .fa-circle:before {
     content: "\f500";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -287,7 +293,7 @@ a.nav-link.active p {
 
 
 /* forbidden icon */
-.nav-item:nth-of-type(24) .fa-circle:before {
+.nav-item:nth-of-type(25) .fa-circle:before {
     content: "\f05e";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -298,7 +304,7 @@ a.nav-link.active p {
 
 
 /* Event Template icon */
-.nav-item:nth-of-type(26) .fa-circle:before {
+.nav-item:nth-of-type(27) .fa-circle:before {
     content: "\f0e0";
     /* Unicode for gear icon */
     font-family: "Font Awesome 5 Free";
@@ -308,7 +314,7 @@ a.nav-link.active p {
 
 
 /* Faq icon */
-.nav-item:nth-of-type(28) .fa-circle:before {
+.nav-item:nth-of-type(29) .fa-circle:before {
     content: "\f059";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -318,12 +324,12 @@ a.nav-link.active p {
 }
 
 
-ul.nav-sidebar>li:nth-child(29) {
+ul.nav-sidebar>li:nth-child(30) {
     display: none !important;
 }
 
 /* Notification Icon */
-.nav-item:nth-of-type(30) {
+.nav-item:nth-of-type(31) {
     content: "\f0f3";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";

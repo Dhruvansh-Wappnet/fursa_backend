@@ -44,19 +44,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 var options = select.options;
 
                 var hasFinancial = false;
-                var hasInKind = false;
+                var hasSupportingPartner = false;
                 var hasGold = false;
                 var hasTechnical = false;
 
                 for (var j = 0; j < options.length; j++) {
                     var optText = options[j].text.toLowerCase();
                     if (optText.indexOf('financial') !== -1) hasFinancial = true;
-                    if (optText.indexOf('in-kind') !== -1) hasInKind = true;
+                    if (optText.indexOf('supporting partner') !== -1) hasSupportingPartner = true;
                     if (optText.indexOf('gold') !== -1) hasGold = true;
                     if (optText.indexOf('technical') !== -1) hasTechnical = true;
                 }
 
-                if (!sponsorTypeSelect && (hasFinancial || hasInKind)) {
+                if (!sponsorTypeSelect && (hasFinancial || hasSupportingPartner)) {
                     sponsorTypeSelect = select;
                 } else if (!supportTypeSelect && (hasGold || hasTechnical)) {
                     supportTypeSelect = select;
@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var text = selectedOption.text.toLowerCase();
 
             if (text.indexOf('financial') !== -1) return 'financial';
-            if (text.indexOf('in-kind') !== -1) return 'inkind';
+            if (text.indexOf('supporting partner') !== -1) return 'supporting_partner';
             if (text.indexOf('media') !== -1) return 'media';
 
             return null;
@@ -140,12 +140,14 @@ document.addEventListener('DOMContentLoaded', function () {
                         text.indexOf('silver') !== -1 ||
                         text.indexOf('bronze') !== -1
                     );
-                } else if (sponsorType === 'inkind') {
+                } else if (sponsorType === 'supporting_partner') {
+                    // For Supporting Partner: Services, Logistical Support, Incentive Gifts, Equipment and Tools, Other
                     shouldKeep = (
-                        text.indexOf('technical') !== -1 ||
+                        text.indexOf('services') !== -1 ||
                         text.indexOf('logistical') !== -1 ||
                         text.indexOf('incentive') !== -1 ||
-                        text.indexOf('legal') !== -1
+                        text.indexOf('equipment') !== -1 ||
+                        text.indexOf('other') !== -1
                     );
                 } else if (sponsorType === 'media') {
                     // Show Media but not Technical Media

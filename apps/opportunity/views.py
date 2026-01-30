@@ -44,7 +44,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import DeletionStatusChoices
-from .constants import INTEREST_MAPPING
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
@@ -225,29 +224,15 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 try:
                     user_interests = self.request.user._interests.all()
                     if user_interests:
-                        # Create a Q object to hold all the filter conditions
-                        interest_query = Q()
-
-                        # Get mapped interests for Learn & Share opportunities
-                        mapped_learn_share_interests = []
-                        for user_interest in user_interests:
-                            interest_name = user_interest.value_en
-                            if interest_name in INTEREST_MAPPING:
-                                learn_share_interests = INTEREST_MAPPING[interest_name].get(
-                                    "Learn & Share", []
-                                )
-                                mapped_learn_share_interests.extend(learn_share_interests)
-
-                        # Remove duplicates
-                        mapped_learn_share_interests = list(set(mapped_learn_share_interests))
-
-                        # Create filter query for mapped interests
-                        for mapped_interest in mapped_learn_share_interests:
-                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+                        # Get dynamic mapped interests for Learn & Share from MasterChoice relations
+                        related_tags = MasterChoice.objects.filter(
+                            related_tags__in=user_interests,
+                            choice_type__name="learnserve_opportunity_interest",
+                        ).distinct()
 
                         # Filter the queryset if we have mapped interests
-                        if mapped_learn_share_interests:
-                            queryset = queryset.filter(interest_query).distinct()
+                        if related_tags.exists():
+                            queryset = queryset.filter(_interests__in=related_tags).distinct()
                         else:
                             # If no interests are mapped for Learn & Share type, return empty queryset
                             queryset = queryset.none()
@@ -853,29 +838,17 @@ class ListOpportunities(APIView):
                 try:
                     user_interests = request.user._interests.all()
                     if user_interests:
-                        # Create a Q object to hold all the filter conditions
-                        interest_query = Q()
-
-                        # Get mapped interests for Volunteer opportunities
-                        mapped_volunteer_interests = []
-                        for user_interest in user_interests:
-                            interest_name = user_interest.value_en
-                            if interest_name in INTEREST_MAPPING:
-                                volunteer_interests = INTEREST_MAPPING[interest_name].get(
-                                    "Volunteer", []
-                                )
-                                mapped_volunteer_interests.extend(volunteer_interests)
-
-                        # Remove duplicates
-                        mapped_volunteer_interests = list(set(mapped_volunteer_interests))
-
-                        # Create filter query for mapped interests
-                        for mapped_interest in mapped_volunteer_interests:
-                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+                        # Get dynamic mapped interests for Volunteer from MasterChoice relations
+                        related_tags = MasterChoice.objects.filter(
+                            related_tags__in=user_interests,
+                            choice_type__name="volunteer_opportunity_interest",
+                        ).distinct()
 
                         # Filter the queryset if we have mapped interests
-                        if mapped_volunteer_interests:
-                            opportunities = opportunities.filter(interest_query).distinct()
+                        if related_tags.exists():
+                            opportunities = opportunities.filter(
+                                _interests__in=related_tags
+                            ).distinct()
                         else:
                             # If no interests are mapped for Volunteer type, return empty queryset
                             opportunities = opportunities.none()

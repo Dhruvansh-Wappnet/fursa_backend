@@ -66,11 +66,20 @@ class MasterChoice(BaseModel):
     choice_type = models.ForeignKey(
         ChoiceType, on_delete=models.CASCADE, related_name="choices"
     )
+    related_tags = models.ManyToManyField(
+        "self",
+        blank=True,
+        help_text="Map user interests to opportunity tags (Volunteer, Learn & Share, Events)",
+    )
     value_en = models.CharField(max_length=100)
     value_ar = models.CharField(max_length=100)
 
     def __str__(self):
         return f"{self.value_en}"
+
+    class Meta:
+        verbose_name = "Tag"
+        verbose_name_plural = "Tags"
 
 
 def get_banner_image_path(instance, filename):
