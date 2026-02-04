@@ -22,6 +22,7 @@ from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.serializers import CustomUserSerializer
 from apps.volunteerprofile.models import Badge
 from apps.volunteerprofile.models import VolunteerProfile
+from apps.volunteerprofile.utils import convert_decimal_hours_to_display
 
 
 class VolunteerProfileSerializer(serializers.ModelSerializer):
@@ -479,7 +480,9 @@ class VolunteerDetailViewSerializer(serializers.ModelSerializer):
                     "qr_code_url": self.get_qr_code_url(obj),
                     "opportunities": serialized_opps,
                     "statistics": {
-                        "total_volunteer_hours": round(obj.total_volunteer_hours, 2),
+                        "total_volunteer_hours": convert_decimal_hours_to_display(
+                            obj.total_volunteer_hours
+                        ),
                         "total_opportunities": obj.total_opportunities,
                         "total_certificates": obj.total_certificates,
                         "opportunities_organized": obj.opportunities_organized,
