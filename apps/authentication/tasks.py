@@ -220,6 +220,8 @@ def check_and_ban_non_attending_users():
         users = CustomUser.objects.filter(is_banned=False, user_type="volunteer")
 
         for user in users:
+            # Count registrations for completed opportunities WITHOUT any attendance record
+            # This correctly identifies users who registered but never showed up
             non_attended_count = (
                 VolunteerOpportunityRegistration.objects.filter(
                     user=user,
@@ -230,7 +232,6 @@ def check_and_ban_non_attending_users():
                 .exclude(
                     id__in=VolunteerOpportunityAttendance.objects.filter(
                         registration__user=user,
-                        is_attended=False,
                         is_deleted=False,
                     ).values("registration_id")
                 )
