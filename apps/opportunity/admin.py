@@ -60,7 +60,6 @@ class OpportunityImageInline(admin.TabularInline):
         return super().formfield_for_dbfield(db_field, **kwargs)
 
 
-
 class VolunteerOpportunityAdminForm(forms.ModelForm):
     """Custom form to remove icons from ForeignKey and ManyToMany fields."""
 
@@ -103,7 +102,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests", "is_interview_needed")
+    exclude = ("interests", "is_interview_needed", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
@@ -685,7 +684,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests",)
+    exclude = ("interests", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
