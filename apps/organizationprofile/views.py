@@ -194,23 +194,29 @@ class AllProfilesListView(generics.ListAPIView):
             limit = int(request.query_params.get("limit", paginator.page_size))
             limit = max(1, min(limit, paginator.max_page_size))
 
-            volunteer_qs = VolunteerProfile.objects.select_related(
-                "user", "organization", "_gender"
-            ).prefetch_related("user__interests")
+            volunteer_qs = (
+                VolunteerProfile.objects.filter(user__is_deleted=False)
+                .select_related("user", "organization", "_gender")
+                .prefetch_related("user__interests")
+            )
 
             volunteer_team_type = MasterChoice.objects.filter(
                 choice_type__name="org_type", value_en="Volunteer Team"
             ).first()
 
-            org_qs = OrganizationProfile.objects.select_related(
-                "user", "_organizer_type", "sector"
-            ).prefetch_related("user__interests", "documents")
+            org_qs = (
+                OrganizationProfile.objects.filter(user__is_deleted=False)
+                .select_related("user", "_organizer_type", "sector")
+                .prefetch_related("user__interests", "documents")
+            )
             if volunteer_team_type:
                 org_qs = org_qs.exclude(_organizer_type=volunteer_team_type)
 
-            full_org_qs = OrganizationProfile.objects.select_related(
-                "user", "_organizer_type", "sector"
-            ).prefetch_related("user__interests", "documents")
+            full_org_qs = (
+                OrganizationProfile.objects.filter(user__is_deleted=False)
+                .select_related("user", "_organizer_type", "sector")
+                .prefetch_related("user__interests", "documents")
+            )
             volunteer_team_qs = (
                 full_org_qs.filter(_organizer_type=volunteer_team_type)
                 if volunteer_team_type
