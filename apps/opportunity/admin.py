@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import admin
+from django.contrib.admin.widgets import AdminFileWidget
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import path
@@ -12,6 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
+from .models import OpportunityImage
 from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import MasterChoice
@@ -19,6 +21,43 @@ from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerStatistics
+
+
+class TruncatedAdminFileWidget(AdminFileWidget):
+    """Custom widget to truncate long file paths in the admin interface."""
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        if context["widget"]["is_initial"]:
+            original_value = context["widget"]["value"]
+
+            class TruncatedFile:
+                def __init__(self, file):
+                    self.file = file
+
+                def __str__(self):
+                    # Return only the filename instead of full path
+                    import os
+
+                    return os.path.basename(str(self.file))
+
+                @property
+                def url(self):
+                    return self.file.url
+
+            context["widget"]["value"] = TruncatedFile(original_value)
+        return context
+
+
+class OpportunityImageInline(admin.TabularInline):
+    model = OpportunityImage
+    extra = 1
+    fields = ("image", "is_after_completed")
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
 
 
 class VolunteerOpportunityAdminForm(forms.ModelForm):
@@ -63,7 +102,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests",)
+    exclude = ("interests", "is_interview_needed", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
@@ -72,6 +111,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         "created_by",
     )
+    inlines = [OpportunityImageInline]
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "license_image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -639,7 +684,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests",)
+    exclude = ("interests", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
@@ -648,6 +693,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         "created_by",
     )
+    inlines = [OpportunityImageInline]
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "license_image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 

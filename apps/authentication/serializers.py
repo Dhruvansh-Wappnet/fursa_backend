@@ -1417,6 +1417,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 setattr(volunteer_profile, attr, value)
             volunteer_profile.organization = organization_id
             volunteer_profile.is_public = True
+            volunteer_profile.is_verified = True
             volunteer_profile.save()
         elif user_type == UserType.ORGANIZATIONS:
             org_profile, created = OrganizationProfile.objects.get_or_create(user=user)
