@@ -94,6 +94,7 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
+from apps.volunteerprofile.tasks import sync_user_task
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -3974,8 +3975,25 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         else:
             registrations = self.get_queryset().filter(id__in=registration_ids)
 
+        # Capture user IDs before update to trigger sync
+        user_ids = list(registrations.values_list("user_id", flat=True))
+
         # Update is_attended for the selected registrations
         updated_count = registrations.update(is_attended=is_attended)
+
+        # Trigger real-time sync for volunteers
+        for u_id in user_ids:
+            sync_user_task.delay(u_id)
+
+        # Trigger sync for the organization that created the opportunity
+        try:
+            opportunity = LearnServeOpportunity.objects.filter(id=opportunity_id).first()
+            if opportunity:
+                sync_user_task.delay(opportunity.created_by_id)
+        except Exception as e:
+            logger.error(
+                f"Error triggering sync for organization in UpdateAttendanceView: {e}"
+            )
 
         return CustomResponse(
             data={"updated_count": updated_count},
@@ -4276,6 +4294,10 @@ class VolunteerAttendanceView(APIView):
                         stat.volunteer_hours += hours_to_add
                         stat.save(update_fields=["volunteer_hours"])
 
+                # Trigger real-time sync for volunteer and organization
+                sync_user_task.delay(volunteer.user.id)
+                sync_user_task.delay(opportunity.created_by_id)
+
                 if is_single_scan:
                     return CustomResponse(
                         message_en="Attendance recorded successfully.",
@@ -4408,6 +4430,10 @@ class VolunteerAttendanceView(APIView):
                     if not created:
                         stat.volunteer_hours += hours_to_add
                         stat.save(update_fields=["volunteer_hours"])
+
+                # Trigger real-time sync for volunteer and event organizer
+                sync_user_task.delay(volunteer.user.id)
+                sync_user_task.delay(event.created_by.user.id)
 
                 if is_single_scan:
                     return CustomResponse(
