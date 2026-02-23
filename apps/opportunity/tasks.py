@@ -39,6 +39,7 @@ from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationStatistics
+from apps.volunteerprofile.tasks import sync_user_task
 
 
 # Volunteer Opportunity Tasks
@@ -51,7 +52,9 @@ def update_opportunity_status():
     today = timezone.now().date()
 
     # Update Volunteer Opportunities
-    opportunities = VolunteerOpportunity.objects.all()
+    opportunities = VolunteerOpportunity.objects.select_related("created_by").prefetch_related(
+        "opportunity_sponsor_images__organization__user"
+    )
     for opp in opportunities:
         if opp.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -61,6 +64,7 @@ def update_opportunity_status():
             new_status = OpportunityStatusChoices.COMPLETED
 
         if opp.opportunity_status != new_status:
+            old_status = opp.opportunity_status
             opp.opportunity_status = new_status
 
             # Change private volunteer opportunities to public when completed
@@ -70,25 +74,21 @@ def update_opportunity_status():
                     f"Volunteer opportunity {opp.id} ({opp.title_en}) changed from private to public upon completion."
                 )
 
-            if new_status == OpportunityStatusChoices.COMPLETED:
-                for sponsor_image in opp.opportunity_sponsor_images.all():
-                    if sponsor_image.organization:
-                        org_user = sponsor_image.organization.user
-                        event_date = getattr(opp, "start_date", None) or timezone.now().date()
-                        stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user,
-                            year=event_date.year,
-                            month=event_date.month,
-                            defaults={"sponsored": 0},
-                        )
-                        if not created:
-                            stats.sponsored = F("sponsored") + 0
-                            stats.save()
-
             opp.save()
 
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                # Trigger sync for the opportunity owner
+                sync_user_task.delay(opp.created_by_id)
+
+                # Trigger sync for all sponsor organizations
+                for sponsor_image in opp.opportunity_sponsor_images.all():
+                    if sponsor_image.organization:
+                        sync_user_task.delay(sponsor_image.organization.user_id)
+
     # Update LearnServe Opportunities
-    learn_serve_opportunities = LearnServeOpportunity.objects.all()
+    learn_serve_opportunities = LearnServeOpportunity.objects.select_related(
+        "created_by"
+    ).prefetch_related("opportunity_sponsor_images__organization__user")
     for opp in learn_serve_opportunities:
         if opp.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -108,22 +108,16 @@ def update_opportunity_status():
                 )
                 generate_certificates_for_completed_learnserve_opportunities.delay()
 
+                # Trigger sync for the opportunity owner
+                sync_user_task.delay(opp.created_by_id)
+
+                # Trigger sync for all sponsor organizations
                 for sponsor_image in opp.opportunity_sponsor_images.all():
                     if sponsor_image.organization:
-                        org_user = sponsor_image.organization.user
-                        event_date = getattr(opp, "start_date", None) or timezone.now().date()
-                        stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user,
-                            year=event_date.year,
-                            month=event_date.month,
-                            defaults={"sponsored": 0},
-                        )
-                        if not created:
-                            stats.sponsored = F("sponsored") + 0
-                            stats.save()
+                        sync_user_task.delay(sponsor_image.organization.user_id)
 
     # Update Events
-    events = Event.objects.all()
+    events = Event.objects.prefetch_related("event_sponsor_images__organization__user")
     for event in events:
         if event.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -136,24 +130,13 @@ def update_opportunity_status():
         # Check if event has event_status attribute, otherwise we need to implement this feature
         if hasattr(event, "event_status") and event.event_status != new_status:
             event.event_status = new_status
+            event.save()
 
             if new_status == OpportunityStatusChoices.COMPLETED:
+                # Trigger sync for all sponsor organizations
                 for sponsor_image in event.event_sponsor_images.all():
                     if sponsor_image.organization:
-                        org_user = sponsor_image.organization.user
-                        event_date = (
-                            getattr(event, "start_date", None) or timezone.now().date()
-                        )
-                        stats, created = OrganizationStatistics.objects.get_or_create(
-                            user=org_user,
-                            year=event_date.year,
-                            month=event_date.month,
-                            defaults={"sponsored": 0},
-                        )
-                        if not created:
-                            stats.sponsored = F("sponsored") + 0
-                            stats.save()
-            event.save()
+                        sync_user_task.delay(sponsor_image.organization.user_id)
 
 
 @shared_task

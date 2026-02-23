@@ -5,6 +5,7 @@ from django.urls import path
 from .views import AllVolunteersListView
 from .views import AvailableVolunteersListView
 from .views import QRCodeDownloadView
+from .views import SyncUserStatisticsView
 from .views import TopVolunteersView
 from .views import UserCertificateView
 from .views import VolunteerDetailView
@@ -38,4 +39,5 @@ urlpatterns = [
     path(
         "verify/<uuid:uuid>/", VolunteerVerificationAPIView.as_view(), name="volunteer-verify"
     ),
+    path("sync-statistics/", SyncUserStatisticsView.as_view(), name="sync-user-statistics"),
 ]
