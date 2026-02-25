@@ -274,37 +274,36 @@ CELERY_CACHE_BACKEND = env(
 CELERY_BEAT_SCHEDULE = {
     "generate_missing_qr_codes": {
         "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
-        "schedule": crontab(minute="*/5"),
+        "schedule": crontab(hour=4, minute=0),  # Runs at 4 AM every day
     },
     "update-opportunity-status": {
         "task": "apps.opportunity.tasks.update_opportunity_status",
-        "schedule": crontab(minute="*/1"),  # Runs at midnight every day
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
     "send-three-day-reminder": {
         "task": "apps.opportunity.tasks.send_three_day_reminder",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=5, minute=0),  # Runs at 5 AM every day
     },
     "send-day-of-notification": {
         "task": "apps.opportunity.tasks.send_day_of_notification",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=6, minute=0),  # Runs at 6 AM every day
     },
     "send-completion-notification": {
         "task": "apps.opportunity.tasks.send_completion_notification",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=7, minute=0),  # Runs at 7 AM every day
     },
     # In your Celery beat schedule
     "update-all-statistics": {
         "task": "apps.volunteerprofile.tasks.update_all_statistics",
-        # "schedule": crontab(minute=0),  # Run every minute
-        "schedule": crontab(minute="*/1"),
+        "schedule": crontab(hour=1, minute=0),  # Run daily at 1 AM
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
-        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+        "schedule": crontab(hour=0, minute=30),  # Run daily at 12:30 AM
     },
     "recalculate-badges": {
         "task": "apps.volunteerprofile.tasks.recalculate_badges",
-        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+        "schedule": crontab(hour=1, minute=30),  # Run daily at 1:30 AM
     },
     "check-volunteer-backup-needs": {
         "task": "apps.fursa_friend.tasks.notify_friends_for_volunteer_backup",
@@ -312,11 +311,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     "check-and-ban-non-attending-users": {
         "task": "apps.authentication.tasks.check_and_ban_non_attending_users",
-        "schedule": crontab(hour=1, minute=0),  # Runs at 1 midnight every day
+        "schedule": crontab(hour=8, minute=0),  # Runs at 8 AM every day
     },
     "unban_users_after_one_month": {
         "task": "apps.authentication.tasks.unban_users_after_one_month",
-        "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
+        "schedule": crontab(hour=2, minute=30),  # Runs at 2:30 AM every day
     },
     "delete_expired_tokens": {
         "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
@@ -324,7 +323,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "assign_badges_to_users": {
         "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
-        "schedule": crontab(minute="*/1"),  # Runs every minute
+        "schedule": crontab(hour=2, minute=0),  # Run daily at 2 AM
     },
 }
 

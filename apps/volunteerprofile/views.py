@@ -1164,3 +1164,21 @@ class AllVolunteersListView(generics.ListAPIView):
             message_ar="تم استرجاع المتطوعين بنجاح.",
             status_code=200,
         )
+
+
+class SyncUserStatisticsView(APIView):
+    """
+    API to manually trigger a statistics and badge sync for the authenticated user.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        from .tasks import sync_user_task
+
+        sync_user_task.delay(request.user.id)
+        return CustomResponse(
+            message_en="Statistics sync triggered successfully.",
+            message_ar="تم تفعيل مزامنة الإحصائيات بنجاح.",
+            status_code=status.HTTP_200_OK,
+        )
