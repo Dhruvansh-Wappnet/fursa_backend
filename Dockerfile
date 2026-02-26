@@ -59,6 +59,7 @@ RUN apt-get update && apt-get install -y \
     libproxy1-plugin-networkmanager \
     supervisor \
     netcat-openbsd \
+    gosu \
     && wget -q https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && apt-get install -y ./wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && rm wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
@@ -87,11 +88,8 @@ COPY --chown=fursa:fursa . /app/
 # Ensure entrypoint is executable even if overwritten by COPY .
 RUN chmod +x /app/entrypoint.sh
 
-# Expose port (8008 is a high port, no root needed)
+# Expose port (8008 is a high port)
 EXPOSE 8008
-
-# Switch to non-root user for security
-USER fursa
 
 # Set entrypoint
 ENTRYPOINT ["/app/entrypoint.sh"]

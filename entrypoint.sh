@@ -30,6 +30,12 @@ while ! nc -z "$REDIS_HOST" "${REDIS_PORT}" 2>/dev/null; do
 done
 echo "✅ Redis is ready"
 
+# Create log and static directories and fix permissions
+echo "📁 Fixing permissions for volumes and logs..."
+mkdir -p /app/logs /app/staticfiles /app/media /var/log/supervisor /var/run/supervisor
+chown -R fursa:fursa /app/staticfiles /app/media /app/logs /var/log/supervisor /var/run/supervisor
+chmod -R 755 /app/staticfiles /app/media /app/logs
+
 # Run database migrations
 echo "📦 Running database migrations..."
 python manage.py migrate --noinput
@@ -38,14 +44,11 @@ python manage.py migrate --noinput
 echo "📦 Collecting static files..."
 python manage.py collectstatic --noinput --clear
 
-# Create log directories if they don't exist
-echo "📁 Creating log directories..."
-mkdir -p /app/logs /var/log/supervisor
-
 if [ "$#" -eq 0 ]; then
     echo "🎯 Starting services with Supervisor (Default)..."
+    # Supervisor will manage dropping privileges for gunicorn via supervisor.conf
     exec /usr/bin/supervisord -n -c /etc/supervisor/supervisord.conf
 else
-    echo "🎯 Running custom command: $@"
-    exec "$@"
+    echo "🎯 Running custom command as fursa: $@"
+    exec gosu fursa "$@"
 fi
