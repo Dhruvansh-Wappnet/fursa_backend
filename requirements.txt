@@ -23,6 +23,7 @@ requests==2.32.3
 googletrans==3.1.0a0
 openpyxl==3.1.5
 selenium==4.33.0
+legacy-cgi
 setuptools
 numpy
 python-dateutil==2.8.2
