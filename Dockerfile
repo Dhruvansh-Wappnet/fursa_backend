@@ -84,6 +84,9 @@ COPY --chown=fursa:fursa --chmod=755 entrypoint.sh /app/entrypoint.sh
 # Copy application files (changes frequently)
 COPY --chown=fursa:fursa . /app/
 
+# Ensure entrypoint is executable even if overwritten by COPY .
+RUN chmod +x /app/entrypoint.sh
+
 # Expose port (8008 is a high port, no root needed)
 EXPOSE 8008
 
