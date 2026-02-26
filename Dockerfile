@@ -1,5 +1,5 @@
 # Multi-stage build for production
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -18,10 +18,12 @@ RUN apt-get update && apt-get install -y \
 
 # Copy and build Python dependencies
 COPY requirements.txt /app/
-RUN pip wheel --no-cache-dir --no-deps --wheel-dir /app/wheels -r requirements.txt
+
+RUN pip install --upgrade pip setuptools wheel \
+    && pip wheel --no-cache-dir --no-deps --wheel-dir /app/wheels -r requirements.txt
 
 # Final stage
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # Create non-root user
 RUN groupadd -r fursa && useradd -r -g fursa fursa
@@ -68,7 +70,12 @@ RUN wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/w
 
 # Copy Python dependencies from builder
 COPY --from=builder /app/wheels /wheels
-RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
+
+RUN pip install --upgrade pip wheel \
+    && pip install --no-cache-dir /wheels/* \
+    && pip install --no-cache-dir "setuptools<75" \
+    && python -c "import pkg_resources" \
+    && rm -rf /wheels
 
 # Copy application files
 COPY --chown=fursa:fursa . /app/
@@ -87,9 +94,8 @@ COPY --chown=fursa:fursa --chmod=755 entrypoint.sh /app/entrypoint.sh
 # Expose port
 EXPOSE 8008
 
-# Health check - use dedicated health endpoint
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8008/health/ || exit 1
-
 # Set entrypoint
 ENTRYPOINT ["/app/entrypoint.sh"]
+
+# Default command starts the web service via supervisor
+CMD []

@@ -42,7 +42,10 @@ python manage.py collectstatic --noinput --clear
 echo "📁 Creating log directories..."
 mkdir -p /app/logs /var/log/supervisor
 
-echo "🎯 Starting services with Supervisor..."
-
-# Start supervisor which will manage Gunicorn, Celery worker, and Celery beat
-exec /usr/bin/supervisord -n -c /etc/supervisor/supervisord.conf
+if [ "$#" -eq 0 ]; then
+    echo "🎯 Starting services with Supervisor (Default)..."
+    exec /usr/bin/supervisord -n -c /etc/supervisor/supervisord.conf
+else
+    echo "🎯 Running custom command: $@"
+    exec "$@"
+fi
