@@ -252,7 +252,7 @@ AUTHENTICATION_METHOD = "OTP"  # Options: 'OTP' or 'LINK'
 # AUTHENTICATION_METHOD = "LINK"  # Options: 'OTP' or 'LINK'
 
 # In minutes
-OTP_OR_LINK_EXPIRY_TIME = 10
+OTP_OR_LINK_EXPIRY_TIME = int(env("OTP_OR_LINK_EXPIRY_TIME", default=30))
 
 # Setup the Email credentials
 EMAIL_BACKEND = env("EMAIL_BACKEND")
