@@ -19,8 +19,8 @@ RUN apt-get update && apt-get install -y \
 # Copy and build Python dependencies
 COPY requirements.txt /app/
 
-RUN pip install --upgrade pip setuptools wheel \
-    && pip wheel --no-cache-dir --no-deps --wheel-dir /app/wheels -r requirements.txt
+RUN pip install --upgrade pip setuptools wheel
+RUN pip wheel --no-cache-dir --no-deps --wheel-dir /app/wheels -r requirements.txt
 
 # Final stage
 FROM python:3.13-slim
