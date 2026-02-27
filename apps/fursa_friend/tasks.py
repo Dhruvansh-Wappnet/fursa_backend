@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from .models import FursaFriend
 from apps.authentication.tasks import send_dynamic_email
+from apps.base.utils import format_datetime_for_locale
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.opportunity.constants import OpportunityStatusChoices
@@ -24,7 +25,7 @@ def notify_friends_for_volunteer_backup():
         target_date = now.date() + timedelta(days=3)
 
         upcoming_opportunities = VolunteerOpportunity.objects.filter(
-            opportunity_status=OpportunityStatusChoices.UPCOMING, start_date=target_date
+            opportunity_status=OpportunityStatusChoices.UPCOMING, due_date__date=target_date
         )
 
         if not upcoming_opportunities.exists():
@@ -63,6 +64,7 @@ def notify_friends_for_volunteer_backup():
                 f"كصديق فرصة، نطلب دعمك بغض النظر عن المهارات أو الاهتمامات."
             )
 
+            # NOTIFICATION_KEY: VOLUNTEER_BACKUP_NEEDED
             notification = Notification.objects.create(
                 title_en=f"Volunteer Backup Needed: {opp.title_en}",
                 title_ar=f"مطلوب دعم تطوعي: {opp.title_ar}",
@@ -75,12 +77,57 @@ def notify_friends_for_volunteer_backup():
             for friend in fursa_friends:
                 UserNotification.objects.create(user=friend.user, notification=notification)
 
+                # Format opportunity times for proper Arabic AM/PM display
+                start_time_ar = (
+                    format_datetime_for_locale(
+                        timezone.datetime.combine(timezone.now().date(), opp.start_time),
+                        locale="ar",
+                        format_type="time_only",
+                    )
+                    if opp.start_time
+                    else None
+                )
+
+                end_time_ar = (
+                    format_datetime_for_locale(
+                        timezone.datetime.combine(timezone.now().date(), opp.end_time),
+                        locale="ar",
+                        format_type="time_only",
+                    )
+                    if opp.end_time
+                    else None
+                )
+
+                start_time_en = (
+                    format_datetime_for_locale(
+                        timezone.datetime.combine(timezone.now().date(), opp.start_time),
+                        locale="en",
+                        format_type="time_only",
+                    )
+                    if opp.start_time
+                    else None
+                )
+
+                end_time_en = (
+                    format_datetime_for_locale(
+                        timezone.datetime.combine(timezone.now().date(), opp.end_time),
+                        locale="en",
+                        format_type="time_only",
+                    )
+                    if opp.end_time
+                    else None
+                )
+
                 context = {
                     "friend": friend,
                     "opportunity": opp,
                     "volunteers_needed": volunteers_needed,
                     "days_until_start": 3,
                     "title": f"Volunteer Backup Needed: {opp.title_en}",
+                    "start_time_ar": start_time_ar,
+                    "end_time_ar": end_time_ar,
+                    "start_time_en": start_time_en,
+                    "end_time_en": end_time_en,
                 }
 
                 try:

@@ -19,6 +19,7 @@ from apps.authentication.models import Interest
 from apps.authentication.models import OTPVerification
 from apps.authentication.models import TokenVerification
 from apps.authentication.utils import send_account_activate_mail
+from apps.authentication.utils import send_admin_notification_email
 from apps.authentication.utils import send_forgot_password_mail
 from apps.base.constants import VerificationType as vt
 from apps.base.models import ExpiringToken
@@ -31,6 +32,14 @@ from apps.volunteerprofile.models import VolunteerProfile
 
 
 class UserSerializer(serializers.ModelSerializer):
+    civil_id = serializers.CharField(
+        max_length=12,
+        required=False,
+        allow_blank=True,
+        error_messages={
+            "max_length": "Civil ID must not exceed 12 characters",
+        },
+    )
     profile_pic = serializers.ImageField(required=False)
     is_social_login = serializers.BooleanField(read_only=True)
     volunteer_is_verified = serializers.BooleanField(required=False, write_only=True)
@@ -117,6 +126,7 @@ class UserSerializer(serializers.ModelSerializer):
             "is_banned",
             "preferred_language",
             "company_name",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -188,6 +198,42 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, attrs):
+        # Civil ID validation: only required for volunteer user_type.
+        user_type = attrs.get("user_type")
+        civil_id_raw = attrs.get("civil_id")
+        if user_type == UserType.VOLUNTEERS:
+            civil_id = (civil_id_raw or "").strip()
+            if not civil_id:
+                raise ValidationError(
+                    {"civil_id": {"en": "Civil ID is required", "ar": "الرقم المدني مطلوب"}}
+                )
+            if len(civil_id) > 12:
+                raise ValidationError(
+                    {
+                        "civil_id": {
+                            "en": "Civil ID must not exceed 12 characters",
+                            "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                        }
+                    }
+                )
+            attrs["civil_id"] = civil_id
+        else:
+            # For non-volunteer (e.g., organization) users, accept civil_id if provided but do not require it
+            if civil_id_raw is not None:
+                civil_id = (civil_id_raw or "").strip()
+                if civil_id == "":
+                    attrs.pop("civil_id", None)
+                else:
+                    if len(civil_id) > 12:
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "Civil ID must not exceed 12 characters",
+                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
+                            }
+                        )
+                    attrs["civil_id"] = civil_id
         email = attrs.get("email")
         if not email:
             raise ValidationError(
@@ -198,7 +244,12 @@ class UserSerializer(serializers.ModelSerializer):
                     }
                 }
             )
-        if email and User.objects.filter(email=email).exists():
+
+        # Normalize
+        email = email.lower()
+        attrs["email"] = email
+
+        if email and User.objects.filter(email__iexact=email).exists():
             raise ValidationError(
                 {
                     "non_field_errors": {
@@ -388,6 +439,12 @@ class UserSerializer(serializers.ModelSerializer):
         user.emergency_contact_civil_id = emergency_contact_civil_id
         user.emergency_contact_relationship = emergency_contact_relationship
 
+        # If this is an organization user and company_name provided, populate first_name and last_name
+        if user_type == UserType.ORGANIZATIONS and company_name:
+            name_parts = company_name.strip().split(None, 1)
+            user.first_name = name_parts[0]
+            user.last_name = name_parts[1] if len(name_parts) > 1 else ""
+
         user.save()
 
         if user_type == UserType.VOLUNTEERS:
@@ -414,6 +471,23 @@ class UserSerializer(serializers.ModelSerializer):
                 OrganizationDocument.objects.create(
                     organizer_profile=organizer_profile, document=document
                 )
+
+            # Send admin notification
+            try:
+                deep_link = (
+                    f"{settings.BACKEND_HOST}/admin/organizationprofile/organizationprofile/"
+                )
+                send_admin_notification_email(
+                    template_name="admin_notification_new_entity",
+                    context_data={
+                        "entity_name": organizer_profile.company_name
+                        or organizer_profile.nickname
+                        or user.email
+                    },
+                    deep_link=deep_link,
+                )
+            except Exception as e:
+                print(f"Error sending notification: {e}")
 
         send_account_activate_mail(user)
         return user
@@ -620,7 +694,7 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
         email = attrs.get("email")
         verify_type = attrs.get("verify_type")
         otp = attrs.get("otp")
-        user = User.objects.filter(email=email).last()
+        user = User.objects.filter(email__iexact=email).last()
         self.user_id = user.id
         if not user:
             raise ValidationError(
@@ -682,6 +756,13 @@ class VerifyAccountOTPSerializer(serializers.Serializer):
     def verify_registraion_otp(self, user):
         user.is_active = True
         user.save()
+
+        # If user has a volunteer profile, also verify it
+        if hasattr(user, "volunteer_profile"):
+            volunteer_profile = user.volunteer_profile
+            volunteer_profile.is_verified = True
+            volunteer_profile.save()
+
         # Delete old tokens from both tables if any
         Token.objects.filter(user=user).delete()
         ExpiringToken.objects.filter(
@@ -703,7 +784,7 @@ class ResendOtpSerializer(serializers.Serializer):
         attrs = super().validate(attrs)
         email = attrs.get("email")
         resend_type = attrs.get("resend_type")
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
         if not user:
             raise ValidationError(
                 {
@@ -764,6 +845,7 @@ class AccountInfoSerializer(serializers.ModelSerializer):
             "nationality",
             "gender_display",
             "preferred_language",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -830,6 +912,15 @@ class AccountInfoSerializer(serializers.ModelSerializer):
 
 
 class SocialAuthSerializer(serializers.ModelSerializer):
+    # Make civil_id optional for social login requests so existing users can login without it.
+    civil_id = serializers.CharField(
+        max_length=12,
+        required=False,
+        allow_blank=True,
+        error_messages={
+            "max_length": "Civil ID must not exceed 12 characters",
+        },
+    )
     email = serializers.EmailField(validators=[])
     is_new_user = serializers.SerializerMethodField(read_only=True)
     manual_id = serializers.CharField(read_only=True)
@@ -920,6 +1011,7 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             "nationality",
             "preferred_language",
             "company_name",
+            "civil_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "emergency_contact_country_code",
@@ -1015,7 +1107,67 @@ class SocialAuthSerializer(serializers.ModelSerializer):
     def validate(self, data):
         email = data.get("email")
         user_type = data.get("user_type")
-        user = User.objects.filter(email=email).first()
+        user = User.objects.filter(email__iexact=email).first()
+
+        # If this is a new user (no existing user found) and user_type is volunteer, civil_id is required.
+        if not user:
+            if user_type == UserType.VOLUNTEERS:
+                civil_id = data.get("civil_id", "").strip()
+                if not civil_id:
+                    raise ValidationError(
+                        {
+                            "civil_id": {
+                                "en": "Civil ID is required",
+                                "ar": "الرقم المدني مطلوب",
+                            }
+                        }
+                    )
+                if len(civil_id) > 12:
+                    raise ValidationError(
+                        {
+                            "civil_id": {
+                                "en": "Civil ID must not exceed 12 characters",
+                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                            }
+                        }
+                    )
+                data["civil_id"] = civil_id
+            else:
+                # New non-volunteer users: accept civil_id if provided but do not require it
+                civil_id_raw = data.get("civil_id")
+                if civil_id_raw is not None:
+                    civil_id = (civil_id_raw or "").strip()
+                    if civil_id == "":
+                        data.pop("civil_id", None)
+                    else:
+                        if len(civil_id) > 12:
+                            raise ValidationError(
+                                {
+                                    "civil_id": {
+                                        "en": "Civil ID must not exceed 12 characters",
+                                        "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                    }
+                                }
+                            )
+                        data["civil_id"] = civil_id
+        else:
+            # Existing users: do not enforce civil_id presence. If provided, normalize it.
+            civil_id = data.get("civil_id")
+            if civil_id is not None:
+                civil_id = civil_id.strip()
+                if civil_id == "":
+                    data.pop("civil_id", None)
+                else:
+                    if len(civil_id) > 12:
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "Civil ID must not exceed 12 characters",
+                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
+                            }
+                        )
+                    data["civil_id"] = civil_id
         if not user and user_type is None:
             raise serializers.ValidationError(
                 {
@@ -1192,16 +1344,22 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                 )
             user.first_name = validated_data.get("first_name", user.first_name)
             user.last_name = validated_data.get("last_name", user.last_name)
+            # If organization and company_name present in payload, use it to populate names
+            org_company_name = validated_data.get("company_name") or None
+            if user.user_type == UserType.ORGANIZATIONS and org_company_name:
+                parts = org_company_name.strip().split(None, 1)
+                user.first_name = parts[0]
+                user.last_name = parts[1] if len(parts) > 1 else ""
             user.social_media_id = validated_data.get("social_media_id", user.social_media_id)
             user.social_media_provider = validated_data.get(
                 "social_media_provider", user.social_media_provider
             )
             if profile_pic and not user.profile_pic:
                 user.social_profile_pic_url = profile_pic
-            user.birth_year = birth_year
-            user.dob = dob
-            user.country_code = country_code
-            user.nationality = nationality
+            user.birth_year = birth_year or user.birth_year
+            user.dob = dob or user.dob
+            user.country_code = country_code or user.country_code
+            user.nationality = nationality or user.nationality
             # Update emergency contact fields
             user.emergency_contact_name = emergency_contact_name or user.emergency_contact_name
             user.emergency_contact_phone = (
@@ -1243,12 +1401,23 @@ class SocialAuthSerializer(serializers.ModelSerializer):
             user.emergency_contact_relationship = emergency_contact_relationship
             user.save()
 
+        # After creating/updating user, if organization data was provided and user is organization,
+        # ensure user's names reflect company_name when available
+        if user.user_type == UserType.ORGANIZATIONS:
+            company_name = organization_data.get("company_name")
+            if company_name:
+                parts = company_name.strip().split(None, 1)
+                user.first_name = parts[0]
+                user.last_name = parts[1] if len(parts) > 1 else ""
+                user.save()
+
         if user_type == UserType.VOLUNTEERS:
             volunteer_profile, created = VolunteerProfile.objects.get_or_create(user=user)
             for attr, value in volunteer_data.items():
                 setattr(volunteer_profile, attr, value)
             volunteer_profile.organization = organization_id
             volunteer_profile.is_public = True
+            volunteer_profile.is_verified = True
             volunteer_profile.save()
         elif user_type == UserType.ORGANIZATIONS:
             org_profile, created = OrganizationProfile.objects.get_or_create(user=user)
@@ -1267,11 +1436,46 @@ class SocialAuthSerializer(serializers.ModelSerializer):
 
 
 class CheckUserSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = serializers.EmailField(required=False, allow_blank=True)
+    nickname = serializers.CharField(required=False, allow_blank=True)
 
-    def validate_email(self, value):
-        is_new_user = not User.objects.filter(email=value).exists()
-        return {"email": value, "is_new_user": is_new_user}
+    def validate(self, attrs):
+        email = attrs.get("email")
+        nickname = attrs.get("nickname")
+
+        # At least one field must be provided
+        if not email and not nickname:
+            raise serializers.ValidationError(
+                {
+                    "error": "At least one of email or nickname must be provided.",
+                    "error_ar": "يجب توفير البريد الإلكتروني أو اسم المستخدم على الأقل.",
+                }
+            )
+
+        result = {}
+
+        # Check email if provided
+        if email:
+            is_new_user = not User.objects.filter(email__iexact=email).exists()
+            result["email"] = {"is_new_user": is_new_user}
+
+        # Check nickname if provided (case-insensitive across both profile types)
+        if nickname:
+            # Check in VolunteerProfile
+            volunteer_exists = VolunteerProfile.objects.filter(
+                nickname__iexact=nickname
+            ).exists()
+
+            # Check in OrganizationProfile
+            organization_exists = OrganizationProfile.objects.filter(
+                nickname__iexact=nickname
+            ).exists()
+
+            # Nickname is available only if it doesn't exist in either profile
+            is_new_user = not (volunteer_exists or organization_exists)
+            result["nickname"] = {"is_new_user": is_new_user}
+
+        return result
 
 
 class InterestSerializer(serializers.ModelSerializer):
@@ -1377,29 +1581,55 @@ class VolunteerPublicSerializer(serializers.ModelSerializer):
         return None
 
     def get_total_volunteer_hours(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_volunteer_hours:
-            return round(obj.volunteer_profile.total_volunteer_hours, 2)
-        return None
+        """
+        Sum volunteer hours from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_hours=Sum("volunteer_hours"))["total_hours"]
+            return round(total, 2) if total else 0
+        return 0
 
     def get_total_opportunities(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_opportunities:
-            return round(obj.volunteer_profile.total_opportunities, 2)
-        return None
+        """
+        Sum opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_opps=Sum("opportunities_participated"))["total_opps"]
+            return round(total, 2) if total else 0
+        return 0
 
     def get_total_certificates(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.total_certificates:
-            return round(obj.volunteer_profile.total_certificates, 2)
-        return None
+        """
+        Returns total certificates directly from volunteer_profile.
+        Matches logic in VolunteerProfileSerializer.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            return obj.volunteer_profile.total_certificates
+        return 0
 
     def get_opportunities_organized(self, obj):
-        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.opportunities_organized:
-            return round(obj.volunteer_profile.opportunities_organized, 2)
-        return None
+        """
+        Sum organized opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
+        if hasattr(obj, "volunteer_profile"):
+            total = obj.volunteer_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_organized=Sum("opportunities_organized"))["total_organized"]
+            return round(total, 2) if total else 0
+        return 0
 
 
 class OrganizationPublicSerializer(serializers.ModelSerializer):
     company_name = serializers.SerializerMethodField()
     registration_number = serializers.SerializerMethodField()
+    nickname = serializers.SerializerMethodField()
     field = serializers.SerializerMethodField()
     documents = serializers.SerializerMethodField()
     social_media = serializers.SerializerMethodField()
@@ -1427,6 +1657,7 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "profile_pic",
             "company_name",
             "registration_number",
+            "nickname",
             "field",
             "documents",
             "social_media",
@@ -1446,6 +1677,11 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
             "learn_opportunity_organized",
             "sponsored",
         ]
+
+    def get_nickname(self, obj):
+        if hasattr(obj, "organizer_profile"):
+            return obj.organizer_profile.nickname
+        return None
 
     def get_sector_display(self, obj):
         """Return the serialized `_organizer_type` details in response."""
@@ -1507,38 +1743,56 @@ class OrganizationPublicSerializer(serializers.ModelSerializer):
         return None
 
     def get_organization_hours(self, obj):
+        """
+        Sum organization hours from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_hours=Sum("organization_hours")
-            )["total_hours"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_hours=Sum("organization_hours"))["total_hours"]
             # round to 2 after decimal
             return round(total, 2) if total else 0  # Return the sum or 0 if none exist
         except AttributeError:
             return 0  # Fallback if no statistics exist
 
     def get_vol_opportunity_organized(self, obj):
+        """
+        Sum volunteer opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_opps=Sum("vol_opportunity_organized")
-            )["total_opps"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_opps=Sum("vol_opportunity_organized"))["total_opps"]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
     def get_learn_opportunity_organized(self, obj):
+        """
+        Sum learn opportunities from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(
-                total_learn_opps=Sum("learn_opportunity_organized")
-            )["total_learn_opps"]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_learn_opps=Sum("learn_opportunity_organized"))[
+                "total_learn_opps"
+            ]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0
 
     def get_sponsored(self, obj):
+        """
+        Sum sponsored count from monthly records only.
+        Excludes year-level records (month=NULL) to avoid double-counting.
+        """
         try:
-            total = obj.organization_statistics.aggregate(total_sponsored=Sum("sponsored"))[
-                "total_sponsored"
-            ]
+            total = obj.organization_statistics.filter(
+                month__isnull=False  # Only monthly records
+            ).aggregate(total_sponsored=Sum("sponsored"))["total_sponsored"]
             return round(total, 2) if total else 0
         except AttributeError:
             return 0

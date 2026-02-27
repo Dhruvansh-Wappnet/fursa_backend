@@ -55,20 +55,23 @@ INSTALLED_APPS = [
     "rest_framework.authtoken",
     "django_celery_beat",
     "django_celery_results",
-    "apps.base",
-    "apps.authentication",
-    "apps.volunteerprofile",
-    "apps.organizationprofile",
+    # Custom apps - ordered as per client requirements for admin sidebar
+    "apps.base",  # 1. Base
+    "apps.opportunity",  # 2. Opportunities
+    "apps.event",  # 3. Event
+    "apps.authentication",  # 4. User
+    "apps.volunteerprofile",  # 5. Volunteer profile
+    "apps.organizationprofile",  # 6. Organization profile
+    "apps.sponsors",  # 7. Sponsor
+    "apps.fursa_friend",  # 8. Forsa friends
+    "apps.community",  # 9. Community
+    "apps.email_template",  # 10. Email template
+    "apps.faq",  # 11. FAQs
+    # Other apps not in sidebar requirements
     "apps.notification",
-    "apps.sponsors",
-    "apps.opportunity",
-    "apps.faq",
     "apps.contactUs",
-    "apps.community",
-    "apps.event",
     "apps.my_calendar",
-    "apps.fursa_friend",
-    "apps.email_template",
+    # Third-party apps
     "drf_yasg",
     "django_extensions",
     "corsheaders",
@@ -271,37 +274,36 @@ CELERY_CACHE_BACKEND = env(
 CELERY_BEAT_SCHEDULE = {
     "generate_missing_qr_codes": {
         "task": "apps.volunteerprofile.tasks.generate_missing_qr_codes",
-        "schedule": crontab(minute="*/5"),
+        "schedule": crontab(hour=4, minute=0),  # Runs at 4 AM every day
     },
     "update-opportunity-status": {
         "task": "apps.opportunity.tasks.update_opportunity_status",
-        "schedule": crontab(minute="*/2"),  # Runs at midnight every day
+        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
     },
     "send-three-day-reminder": {
         "task": "apps.opportunity.tasks.send_three_day_reminder",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=5, minute=0),  # Runs at 5 AM every day
     },
     "send-day-of-notification": {
         "task": "apps.opportunity.tasks.send_day_of_notification",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=6, minute=0),  # Runs at 6 AM every day
     },
     "send-completion-notification": {
         "task": "apps.opportunity.tasks.send_completion_notification",
-        "schedule": crontab(hour=0, minute=0),  # Runs at midnight every day
+        "schedule": crontab(hour=7, minute=0),  # Runs at 7 AM every day
     },
     # In your Celery beat schedule
     "update-all-statistics": {
         "task": "apps.volunteerprofile.tasks.update_all_statistics",
-        "schedule": crontab(minute=0),  # Run every hour
-        # "schedule": crontab(minute="*/1"),
+        "schedule": crontab(hour=1, minute=0),  # Run daily at 1 AM
     },
     "cleanup-old-statistics": {
         "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
-        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+        "schedule": crontab(hour=0, minute=30),  # Run daily at 12:30 AM
     },
     "recalculate-badges": {
         "task": "apps.volunteerprofile.tasks.recalculate_badges",
-        "schedule": crontab(hour=0, minute=0),  # Run daily at midnight
+        "schedule": crontab(hour=1, minute=30),  # Run daily at 1:30 AM
     },
     "check-volunteer-backup-needs": {
         "task": "apps.fursa_friend.tasks.notify_friends_for_volunteer_backup",
@@ -309,11 +311,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     "check-and-ban-non-attending-users": {
         "task": "apps.authentication.tasks.check_and_ban_non_attending_users",
-        "schedule": crontab(hour=1, minute=0),  # Runs at 1 midnight every day
+        "schedule": crontab(hour=8, minute=0),  # Runs at 8 AM every day
     },
     "unban_users_after_one_month": {
         "task": "apps.authentication.tasks.unban_users_after_one_month",
-        "schedule": crontab(hour=2, minute=0),  # Runs at 2 midnight every day
+        "schedule": crontab(hour=2, minute=30),  # Runs at 2:30 AM every day
     },
     "delete_expired_tokens": {
         "task": "apps.base.tasks.delete_expired_tokens",  # Adjust path if needed
@@ -321,7 +323,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "assign_badges_to_users": {
         "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
-        "schedule": crontab(minute="*/1"),  # Runs every minute
+        "schedule": crontab(hour=2, minute=0),  # Run daily at 2 AM
     },
 }
 
@@ -340,27 +342,76 @@ SWAGGER_SETTINGS = {
     },
 }
 
-# Storage configuration for Django 4.2+
-STORAGES = {
-    "default": {
-        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
-    },
-    "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-    },
-}
-
-AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
-AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
-AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
-AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
-AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
-AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL")
-AWS_QUERYSTRING_AUTH = False
+# ============ STORAGE CONFIGURATION ============
+# Determine storage type from environment variable
+STORAGE_TYPE = env("STORAGE_TYPE").lower()
 STORAGE_PATH = env("STORAGE_PATH")
 
 
-MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+# Signed URL Configuration
+USE_SIGNED_URLS = env("USE_SIGNED_URLS", default="False").lower() in ["true", "1", "yes"]
+SIGNED_URL_EXPIRY = int(env("SIGNED_URL_EXPIRY", default="3600"))
+
+# Configure storage backend based on STORAGE_TYPE
+if STORAGE_TYPE == "gcp":
+    # Google Cloud Storage Configuration
+    GCS_BUCKET_NAME = env("GCS_BUCKET_NAME")
+    GCS_PROJECT_ID = env("GCS_PROJECT_ID")
+    GCS_CREDENTIALS_FILE = env(
+        "GCS_CREDENTIALS_FILE",
+    )
+    GCS_LOCATION = env("GCS_LOCATION")
+    GCS_DEFAULT_ACL = env("GCS_DEFAULT_ACL") if not USE_SIGNED_URLS else None
+    GCS_QUERYSTRING_AUTH = USE_SIGNED_URLS
+    GCS_EXPIRATION = SIGNED_URL_EXPIRY
+
+    # Set Google Application Credentials
+    GOOGLE_APPLICATION_CREDENTIALS = os.path.join(BASE_DIR, GCS_CREDENTIALS_FILE)
+
+    # Storage configuration for Django 4.2+
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.base.storage_backends.CustomGoogleCloudStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+    # Media URL for GCS
+    if not USE_SIGNED_URLS:
+        MEDIA_URL = f"https://storage.googleapis.com/{GCS_BUCKET_NAME}/"
+    else:
+        MEDIA_URL = "/media/"  # Signed URLs generated dynamically
+
+else:
+    # AWS S3 / MinIO Configuration (Default)
+    AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
+    AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL")
+    AWS_S3_REGION_NAME = env("AWS_REGION_NAME")
+    # Signature version — keep as s3v4 for modern regions and S3-compatible services
+    AWS_S3_SIGNATURE_VERSION = env("AWS_S3_SIGNATURE_VERSION")
+    AWS_DEFAULT_ACL = env("MINIO_AWS_DEFAULT_ACL") if not USE_SIGNED_URLS else None
+    AWS_QUERYSTRING_AUTH = USE_SIGNED_URLS
+    AWS_QUERYSTRING_EXPIRE = SIGNED_URL_EXPIRY
+
+    # Storage configuration for Django 4.2+
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.base.storage_backends.CustomS3Boto3Storage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+    # Media URL for S3/MinIO
+    if not USE_SIGNED_URLS:
+        MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/"
+    else:
+        MEDIA_URL = "/media/"  # Signed URLs generated dynamically
 
 
 SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY = env("SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY")
@@ -435,9 +486,10 @@ JAZZMIN_SETTINGS = {
     "site_title": "Forsa Admin",
     "site_header": "Forsa Administration",
     "site_brand": "Forsa",
-    "site_logo": "admin/img/forsa_logo.png",
+    "site_logo": "admin/img/Group.svg",  # SVG logo for sidebar
+    "login_logo": "admin/img/forsa_logo.png",  # PNG logo for login screen
     "site_logo_classes": "img-circle elevation-2",
-    "site_icon": "admin/img/forsa_logo.png",
+    "site_icon": "admin/img/Group.svg",
     "welcome_sign": "Welcome to the Forsa Admin",
     "show_ui_builder": False,
     "hide_apps": [],
@@ -453,6 +505,31 @@ JAZZMIN_SETTINGS = {
     },
     "custom_css": "admin/css/forsa_custom.css",
     "custom_js": None,
+    # User Avatar - Display logged-in user's profile picture
+    "user_avatar": "profile_pic",  # Field name from CustomUser model
+    # Sidebar ordering - client requirements
+    "order_with_respect_to": [
+        "base",
+        "opportunity",
+        "event",
+        # Ensure app labels are present so apps themselves keep intended position
+        "authentication",
+        # Explicit model ordering for the authentication app (models appear under the app)
+        "authentication.CustomUser",
+        "authentication.UserTypeApproval",
+        # Ensure volunteerprofile app label is present
+        "volunteerprofile",
+        # Explicit model ordering for the volunteerprofile app
+        "volunteerprofile.VolunteerProfile",
+        "volunteerprofile.Badge",
+        # Keep remaining apps in their prior order
+        "organizationprofile",
+        "sponsors",
+        "fursa_friend",
+        "community",
+        "email_template",
+        "faq",
+    ],
 }
 
 JAZZMIN_UI_TWEAKS = {

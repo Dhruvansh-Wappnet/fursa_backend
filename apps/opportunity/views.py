@@ -17,8 +17,12 @@ from django.db import models
 from django.db import transaction
 from django.db.models import Case
 from django.db.models import CharField
+from django.db.models import Count
+from django.db.models import F
 from django.db.models import IntegerField
+from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
@@ -28,7 +32,6 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
 from django.utils import timezone
-from django.utils.timezone import now
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework import permissions
@@ -41,7 +44,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from .constants import DeletionStatusChoices
-from .constants import INTEREST_MAPPING
 from .constants import NationalityChoices
 from .constants import OpportunityStatusChoices
 from .models import FeedbackLike
@@ -77,18 +79,22 @@ from .serializers import VolunteerOpportunitySerializer
 from .serializers import VolunteerOpportunityTeamSerializer
 from apps.authentication.models import CustomUser as User
 from apps.authentication.tasks import send_dynamic_email
+from apps.authentication.utils import send_admin_notification_email
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.base.utils import format_datetime_for_locale
 from apps.event.models import Event
 from apps.event.models import EventOpportunityAttendance
 from apps.event.models import EventRegistration
 from apps.event.serializers import EventSerializer
 from apps.notification.utils import create_notification_for_users
 from apps.notification.utils import send_admin_notification
+from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
+from apps.volunteerprofile.tasks import sync_user_task
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -107,7 +113,18 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         - If authenticated, filter by created_by=user and apply query params.
         - If not authenticated, return all opportunities with query params applied.
         """
-        queryset = self.queryset.filter(approval_status="approved", is_deleted=False)
+        # Base filter: not deleted
+        queryset = self.queryset.filter(is_deleted=False)
+
+        # Approval status logic:
+        # - Approved items are visible to everyone
+        # - Pending/Rejected items are ONLY visible to their creator
+        if self.request.user.is_authenticated:
+            queryset = queryset.filter(
+                Q(approval_status="approved") | Q(created_by=self.request.user)
+            )
+        else:
+            queryset = queryset.filter(approval_status="approved")
 
         # Apply filters
         start_date = self.request.query_params.get("start_date")
@@ -208,29 +225,15 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                 try:
                     user_interests = self.request.user._interests.all()
                     if user_interests:
-                        # Create a Q object to hold all the filter conditions
-                        interest_query = Q()
-
-                        # Get mapped interests for Learn & Share opportunities
-                        mapped_learn_share_interests = []
-                        for user_interest in user_interests:
-                            interest_name = user_interest.value_en
-                            if interest_name in INTEREST_MAPPING:
-                                learn_share_interests = INTEREST_MAPPING[interest_name].get(
-                                    "Learn & Share", []
-                                )
-                                mapped_learn_share_interests.extend(learn_share_interests)
-
-                        # Remove duplicates
-                        mapped_learn_share_interests = list(set(mapped_learn_share_interests))
-
-                        # Create filter query for mapped interests
-                        for mapped_interest in mapped_learn_share_interests:
-                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+                        # Get dynamic mapped interests for Learn & Share from MasterChoice relations
+                        related_tags = MasterChoice.objects.filter(
+                            related_tags__in=user_interests,
+                            choice_type__name="learnserve_opportunity_interest",
+                        ).distinct()
 
                         # Filter the queryset if we have mapped interests
-                        if mapped_learn_share_interests:
-                            queryset = queryset.filter(interest_query).distinct()
+                        if related_tags.exists():
+                            queryset = queryset.filter(_interests__in=related_tags).distinct()
                         else:
                             # If no interests are mapped for Learn & Share type, return empty queryset
                             queryset = queryset.none()
@@ -255,17 +258,33 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
+        # Multi-tier ordering logic:
+        # Priority 1: Urgent (is_urgent=True)
+        # Priority 2: Upcoming (status='upcoming')
+        # Priority 3: In-Progress (status='inprogress')
+        # Priority 4: Ended (status='completed'), sorted DESC by end_date within this group
+
         queryset = queryset.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
+            status_priority=Case(
+                # Upcoming opportunities get priority 1
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(1)),
+                # In-Progress opportunities get priority 2
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(2)),
+                # Ended/Completed opportunities get priority 3
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(3)),
+                # Default priority 4 for any other status
+                default=Value(4),
                 output_field=IntegerField(),
             )
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 3), sort by end_date DESC
+                When(status_priority=3, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         # check user nationality if it is not kuwaitis then dont show kuwaiti opportunities also check thaat user is not the creator of the opportunity
         # if self.request.user.is_authenticated and hasattr(self.request.user, "volunteer_profile"):
@@ -335,13 +354,13 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             self.request.user.volunteer_profile.opportunities_organized -= 1
             self.request.user.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            # Use the opportunity start date if available to scope the stat row
+            event_date = getattr(instance, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=self.request.user,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 1
@@ -406,6 +425,14 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return CustomResponse(
                 data=None,
+                message_en="Opportunity Not Found",
+                message_ar="الفرصة غير موجودة",
+                status_code=status.HTTP_404_NOT_FOUND,
+                errors={"error": {"en": str(e), "ar": str(e)}},
+            )
+        except Exception as e:
+            return CustomResponse(
+                data=None,
                 message_en="An unexpected error occurred.",
                 message_ar="حدث خطأ غير متوقع.",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -455,24 +482,50 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
             )
             serializer.is_valid(raise_exception=True)
 
-            # Track which fields are being updated
+            # Check for meaningful updates (exclude image-only updates)
             updated_fields = []
-            for field in request.data:
-                if field in [
-                    "title_en",
-                    "title_ar",
-                    "description_en",
-                    "description_ar",
-                    "start_date",
-                    "end_date",
-                    "location_en",
-                    "location_ar",
-                ]:
-                    updated_fields.append(field)
+            ignored_fields = [
+                "license_image",
+                "opportunity_images",
+                "opportunity_sponsor_images",
+            ]
+
+            for field_name, new_value in serializer.validated_data.items():
+                # Skip ignored fields
+                if field_name in ignored_fields:
+                    continue
+
+                # Get model field name using serializer source
+                field = serializer.fields.get(field_name)
+                source = field.source if field and field.source else field_name
+
+                # Skip if source is nested or not on instance
+                if "." in source or not hasattr(instance, source):
+                    continue
+
+                old_value = getattr(instance, source)
+
+                # Handle ManyToMany/Manager
+                if hasattr(old_value, "all"):
+                    # Compare sets of IDs
+                    old_ids = set(old_value.values_list("id", flat=True))
+                    new_ids = set()
+                    if isinstance(new_value, list):
+                        for item in new_value:
+                            if hasattr(item, "id"):
+                                new_ids.add(item.id)
+                            else:
+                                new_ids.add(item)
+
+                    if old_ids != new_ids:
+                        updated_fields.append(field_name)
+                # Standard comparison
+                elif new_value != old_value:
+                    updated_fields.append(field_name)
 
             self.perform_update(serializer)
 
-            # Send notifications and emails to registered users if any fields were updated
+            # Send notifications ONLY if meaningful fields actually changed
             if updated_fields:
                 # Get all registered users for this opportunity
                 registered_users = LearnServeOpportunityRegistration.objects.filter(
@@ -494,7 +547,7 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                         user=user,
                         context=context,
                     )
-
+                    # IMPORTANT_OPPORTUNITY_UPDATE
                     # Create notification
                     notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
                     notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
@@ -786,29 +839,17 @@ class ListOpportunities(APIView):
                 try:
                     user_interests = request.user._interests.all()
                     if user_interests:
-                        # Create a Q object to hold all the filter conditions
-                        interest_query = Q()
-
-                        # Get mapped interests for Volunteer opportunities
-                        mapped_volunteer_interests = []
-                        for user_interest in user_interests:
-                            interest_name = user_interest.value_en
-                            if interest_name in INTEREST_MAPPING:
-                                volunteer_interests = INTEREST_MAPPING[interest_name].get(
-                                    "Volunteer", []
-                                )
-                                mapped_volunteer_interests.extend(volunteer_interests)
-
-                        # Remove duplicates
-                        mapped_volunteer_interests = list(set(mapped_volunteer_interests))
-
-                        # Create filter query for mapped interests
-                        for mapped_interest in mapped_volunteer_interests:
-                            interest_query |= Q(_interests__value_en__iexact=mapped_interest)
+                        # Get dynamic mapped interests for Volunteer from MasterChoice relations
+                        related_tags = MasterChoice.objects.filter(
+                            related_tags__in=user_interests,
+                            choice_type__name="volunteer_opportunity_interest",
+                        ).distinct()
 
                         # Filter the queryset if we have mapped interests
-                        if mapped_volunteer_interests:
-                            opportunities = opportunities.filter(interest_query).distinct()
+                        if related_tags.exists():
+                            opportunities = opportunities.filter(
+                                _interests__in=related_tags
+                            ).distinct()
                         else:
                             # If no interests are mapped for Volunteer type, return empty queryset
                             opportunities = opportunities.none()
@@ -850,17 +891,69 @@ class ListOpportunities(APIView):
         #     # Not authenticated — can only see non-Kuwaiti
         #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
-        # Annotate opportunities with a flag for future/past due_date
-        today = now().date()
-        opportunities = opportunities.annotate(
-            is_future=Case(
-                When(due_date__gte=today, then=Value(0)),  # Future or today
-                default=Value(1),  # Past
-                output_field=IntegerField(),
+        # Multi-tier ordering logic with registration capacity consideration:
+        # Priority 0: Urgent + Upcoming + Not Full (has available slots)
+        # Priority 1: Urgent + Upcoming (regardless of slots)
+        # Priority 2: Upcoming (not urgent)
+        # Priority 3: In-Progress
+        # Priority 4: Ended/Completed (sorted DESC by end_date within this group)
+
+        # Subquery to count current registrations for each opportunity
+        registration_count = (
+            VolunteerOpportunityRegistration.objects.filter(
+                opportunity=OuterRef("pk"), is_deleted=False
             )
+            .values("opportunity")
+            .annotate(count=Count("id"))
+            .values("count")
+        )
+
+        opportunities = opportunities.annotate(
+            current_registrations=Subquery(registration_count),
+            # Determine if opportunity is full
+            is_full=Case(
+                When(
+                    Q(participants_needed__gt=0)
+                    & Q(current_registrations__gte=F("participants_needed")),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Complex priority calculation
+            status_priority=Case(
+                # Priority 0: Urgent + Upcoming + Not Full
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False),
+                    then=Value(0),
+                ),
+                # Priority 1: Urgent + Upcoming (full or no limit)
+                When(
+                    Q(is_urgent=True)
+                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING),
+                    then=Value(1),
+                ),
+                # Priority 2: Upcoming (not urgent)
+                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(2)),
+                # Priority 3: In-Progress
+                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(3)),
+                # Priority 4: Ended/Completed
+                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(4)),
+                # Default priority 5 for any other status
+                default=Value(5),
+                output_field=IntegerField(),
+            ),
         ).order_by(
-            "is_future", "due_date"
-        )  # Order by future first, then by due_date
+            "status_priority",  # First by status priority
+            Case(
+                # For ended opportunities (priority 4), sort by end_date DESC
+                When(status_priority=4, then=F("end_date")),
+                default=Value(None),
+            ).desc(nulls_last=True),
+            "start_date",  # Then by start_date for other statuses
+        )
 
         paginator = self.pagination_class()
         try:
@@ -884,6 +977,13 @@ class GetOpportunityDetails(APIView):
     def get(self, request, opportunity_id):
         try:
             opportunity = VolunteerOpportunity.objects.get(id=opportunity_id)
+
+            # Check visibility:
+            # - Approved: Visible to everyone
+            # - Pending/Rejected: Only visible to creator
+            if opportunity.approval_status != "approved":
+                if not request.user.is_authenticated or opportunity.created_by != request.user:
+                    raise VolunteerOpportunity.DoesNotExist
 
             serializer = VolunteerOpportunitySerializer(
                 opportunity, context={"request": request}
@@ -957,21 +1057,6 @@ class OpportunityViewSet(viewsets.ModelViewSet):
         latitude = self.request.data.get("latitude")
         longitude = self.request.data.get("longitude")
 
-        # Track which fields are being updated
-        updated_fields = []
-        for field in request.data:
-            if field in [
-                "title_en",
-                "title_ar",
-                "description_en",
-                "description_ar",
-                "start_date",
-                "end_date",
-                "location_en",
-                "location_ar",
-            ]:
-                updated_fields.append(field)
-
         serializer = self.get_serializer(
             instance, data=request.data, partial=partial, context={"request": request}
         )
@@ -985,6 +1070,43 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
             )
+
+        # Check for meaningful updates (exclude image-only updates)
+        updated_fields = []
+        ignored_fields = ["license_image", "opportunity_images", "opportunity_sponsor_images"]
+
+        for field_name, new_value in serializer.validated_data.items():
+            # Skip ignored fields
+            if field_name in ignored_fields:
+                continue
+
+            # Get model field name using serializer source
+            field = serializer.fields.get(field_name)
+            source = field.source if field and field.source else field_name
+
+            # Skip if source is nested or not on instance
+            if "." in source or not hasattr(instance, source):
+                continue
+
+            old_value = getattr(instance, source)
+
+            # Handle ManyToMany/Manager
+            if hasattr(old_value, "all"):
+                # Compare sets of IDs
+                old_ids = set(old_value.values_list("id", flat=True))
+                new_ids = set()
+                if isinstance(new_value, list):
+                    for item in new_value:
+                        if hasattr(item, "id"):
+                            new_ids.add(item.id)
+                        else:
+                            new_ids.add(item)
+
+                if old_ids != new_ids:
+                    updated_fields.append(field_name)
+            # Standard comparison
+            elif new_value != old_value:
+                updated_fields.append(field_name)
         try:
             if latitude and longitude:
                 location_en, location_ar = fetch_location_from_google_api(latitude, longitude)
@@ -992,7 +1114,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
             else:
                 serializer.save()
 
-            # Send notifications and emails to registered users if any fields were updated
+            # Send notifications ONLY if meaningful fields actually changed
             if updated_fields:
                 # Get all registered users for this opportunity
                 registered_users = VolunteerOpportunityRegistration.objects.filter(
@@ -1014,7 +1136,7 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                         user=user,
                         context=context,
                     )
-
+                    # IMPORTANT_OPPORTUNITY_UPDATE
                     # Create notification
                     notification_title_en = f"Important update for '{instance.title_en}' on {timezone.now().strftime('%B %d, %Y')}"
                     notification_title_ar = f"تحديث مهم لفرصة '{instance.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}"
@@ -1053,13 +1175,12 @@ class OpportunityViewSet(viewsets.ModelViewSet):
                 request.user.volunteer_profile.opportunities_organized -= 1
                 request.user.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(instance, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=request.user,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 1
@@ -1239,6 +1360,7 @@ class VolunteerOpportunityRoleViewSet(viewsets.ModelViewSet):
                 )
 
                 # Create notification
+                # NOTIFICATION_KEY: ROLE_UPDATED_FOR
                 create_notification_for_users(
                     title_en=f"Role updated for '{opportunity.title_en}'",
                     title_ar=f"تم تحديث الدور في '{opportunity.title_ar}'",
@@ -1494,9 +1616,6 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             #     )
 
             if required_age_to is None:
-                print("222222222222222222222222222222222")
-                print("User Age:", user_age)
-                print("Required Age From:", required_age_from)
                 # If to_age is not specified, check if user_age is above or equal to from_age
                 if user_age < required_age_from:
                     raise ValidationError(
@@ -1525,10 +1644,55 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             registration_time = timezone.now()
 
             # Send email to the registered user using Celery
+            # Format opportunity times for proper Arabic AM/PM display
+            start_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
+            start_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
             context = {
                 "user": request.user,
                 "opportunity": opportunity,
                 "link": opportunity.link,
+                "start_time_ar": start_time_ar,
+                "end_time_ar": end_time_ar,
+                "start_time_en": start_time_en,
+                "end_time_en": end_time_en,
             }
             send_dynamic_email(
                 template_name="volunteer_registration_confirmation",
@@ -1537,20 +1701,29 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             )
 
             # Create notification for the user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Volunteer opportunity is confirmed. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
             # Create notification for the opportunity creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_OPPORTUNITY
+            registration_time_en = format_datetime_for_locale(
+                registration_time, locale="en", format_type="full"
+            )
+            registration_time_ar = format_datetime_for_locale(
+                registration_time, locale="ar", format_type="full"
+            )
+
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%d/%m/%Y الساعة %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time_en}.",
+                message_ar=f"قام {request.user.get_full_name()} بالتسجيل في فرصة التطوع الخاصة بك في {registration_time_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -1558,7 +1731,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             context = {
                 "opportunity": opportunity,
                 "volunteer": request.user,
-                "registration_time": registration_time,
+                "registration_time_en": registration_time_en,
+                "registration_time_ar": registration_time_ar,
             }
             send_dynamic_email(
                 template_name="volunteer_registration_creator_notification",
@@ -1850,24 +2024,34 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         volunteer_user.volunteer_profile.total_opportunities += 1
                         volunteer_user.volunteer_profile.save()
 
-                        current_year = timezone.now().year
+                        event_date = (
+                            getattr(opportunity, "start_date", None) or timezone.now().date()
+                        )
                         stats, created = VolunteerStatistics.objects.get_or_create(
                             user=volunteer_user,
-                            year=current_year,
-                            defaults={
-                                "opportunities_participated": 1,
-                            },
+                            year=event_date.year,
+                            month=event_date.month,
+                            defaults={"opportunities_participated": 1},
                         )
                         if not created:
                             stats.opportunities_participated += 1
                             stats.save()
 
                     # Send email notification to the volunteer
+                    registered_at = timezone.now()
+                    registered_at_en = format_datetime_for_locale(
+                        registered_at, locale="en", format_type="full"
+                    )
+                    registered_at_ar = format_datetime_for_locale(
+                        registered_at, locale="ar", format_type="full"
+                    )
+
                     context = {
                         "user": volunteer_user,
                         "opportunity": opportunity,
                         "link": opportunity.link,
-                        "registered_at": timezone.now(),
+                        "registered_at_en": registered_at_en,
+                        "registered_at_ar": registered_at_ar,
                     }
                     send_dynamic_email(
                         template_name="volunteer_bulk_registration_notification",
@@ -1912,10 +2096,11 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
             # Create notifications for all successfully registered users
             if user_ids_for_notification:
+                # NOTIFICATION_KEY: YOUVE_BEEN_REGISTERED_FOR_BY_THE_ORGANIZER_ON
                 create_notification_for_users(
                     title_en=f"You've been registered for '{opportunity.title_en}' by the organizer on {timezone.now().strftime('%B %d, %Y')}",
                     title_ar=f"تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم في {timezone.now().strftime('%d/%m/%Y')}",
-                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
+                    message_en=f"The organizer has registered you for '{opportunity.title_en}'. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. Please check your email for more details.",
                     message_ar=f"قام المنظم بتسجيلك في '{opportunity.title_ar}'. تم جدولة الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. يرجى التحقق من بريدك الإلكتروني لمزيد من التفاصيل.",
                     user_ids=user_ids_for_notification,
                 )
@@ -2037,6 +2222,13 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             unregistered_users = []
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Process each user ID
             for user_id in user_ids:
                 try:
@@ -2061,13 +2253,15 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                             volunteer_user.volunteer_profile.total_opportunities -= 1
                             volunteer_user.volunteer_profile.save()
 
-                            current_year = timezone.now().year
+                            event_date = (
+                                getattr(opportunity, "start_date", None)
+                                or timezone.now().date()
+                            )
                             stats, created = VolunteerStatistics.objects.get_or_create(
                                 user=volunteer_user,
-                                year=current_year,
-                                defaults={
-                                    "opportunities_participated": 0,
-                                },
+                                year=event_date.year,
+                                month=event_date.month,
+                                defaults={"opportunities_participated": 0},
                             )
                             if not created:
                                 stats.opportunities_participated -= 1
@@ -2077,7 +2271,8 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                         context = {
                             "opportunity": opportunity,
                             "user": volunteer_user,
-                            "unregistered_at": unregistered_at,
+                            "unregistered_at_en": unregistered_at_en,
+                            "unregistered_at_ar": unregistered_at_ar,
                         }
                         send_dynamic_email(
                             template_name="volunteer_bulk_unregistration_notification",
@@ -2146,6 +2341,7 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
             # Create notifications for all successfully unregistered users
             if unregistered_users:
                 user_ids_for_notification = [user.id for user in unregistered_users]
+                # NOTIFICATION_KEY: YOUVE_BEEN_UNREGISTERED_FROM_BY_THE_ORGANIZER
                 create_notification_for_users(
                     title_en=f"You've been unregistered from '{opportunity.title_en}' by the organizer",
                     title_ar=f"تم إلغاء تسجيلك من '{opportunity.title_ar}' من قبل المنظم",
@@ -2680,9 +2876,24 @@ class ListAllOpportunities(APIView):
             user = request.user
 
         # Initialize querysets
-        volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
-        learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
-        events = Event.objects.filter(is_deleted=False)
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(
+            is_deleted=False
+        ).exclude(approval_status=OrganizationStatusChoices.REJECTED)
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(
+            is_deleted=False
+        ).exclude(approval_status=OrganizationStatusChoices.REJECTED)
+        events = Event.objects.filter(is_deleted=False).exclude(
+            approval_status=OrganizationStatusChoices.REJECTED
+        )
+
+        if user_id:
+            volunteer_opportunities = volunteer_opportunities.exclude(
+                approval_status=OrganizationStatusChoices.PENDING
+            )
+            learn_serve_opportunities = learn_serve_opportunities.exclude(
+                approval_status=OrganizationStatusChoices.PENDING
+            )
+            events = events.exclude(approval_status=OrganizationStatusChoices.PENDING)
 
         # Apply filter_type parameter for different filter options
         if filter_type:
@@ -2835,7 +3046,8 @@ class ListAllOpportunities(APIView):
         # Combine and sort data
         combined_data = serialized_volunteer + serialized_learn_serve + serialized_events
 
-        order = {"in_progress": 1, "upcoming": 2, "completed": 3}
+        # Priority order: Upcoming (1), In-Progress (2), Completed (3)
+        order = {"upcoming": 1, "in_progress": 2, "completed": 3}
 
         def _normalize_status(s):
             if not s:
@@ -2846,9 +3058,233 @@ class ListAllOpportunities(APIView):
                 s = "in_progress"
             return s
 
-        combined_data.sort(
-            key=lambda x: order.get(_normalize_status(x.get("opportunity_status")), 99)
+        def _get_sort_key(item):
+            """
+            Sort key function:
+            - Primary: Status priority (upcoming=1, in_progress=2, completed=3)
+            - Secondary: For completed items, sort by end_date DESC (newest first)
+            """
+            status = _normalize_status(item.get("opportunity_status"))
+            priority = order.get(status, 99)
+
+            # For completed items, add end_date as secondary sort (negated for DESC)
+            if status == "completed":
+                end_date = item.get("end_date")
+                if end_date:
+                    # Convert to sortable format and negate for descending order
+                    # Using negative timestamp so newer dates come first
+                    try:
+                        from datetime import datetime
+
+                        date_obj = datetime.fromisoformat(str(end_date).replace("Z", "+00:00"))
+                        return (priority, -date_obj.timestamp())
+                    except (ValueError, AttributeError):
+                        return (priority, 0)
+                return (priority, 0)
+
+            return (priority, 0)
+
+        combined_data.sort(key=_get_sort_key)
+
+        # Apply pagination if requested
+        page_param = request.query_params.get("page")
+        limit_param = request.query_params.get("limit")
+        if page_param or limit_param:
+            paginator = self.pagination_class()
+            try:
+                page = paginator.paginate_queryset(combined_data, request, view=self)
+                if page is not None:
+                    return paginator.get_paginated_response(page)
+            except Exception as e:  # noqa
+                pass
+
+        return CustomResponse(
+            data=combined_data,
+            message_en="Opportunities retrieved successfully",
+            message_ar="تم استرداد الفرص بنجاح",
+            status_code=status.HTTP_200_OK,
         )
+
+
+class ListUserOpportunities(APIView):
+    permission_classes = [AllowAny]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        # Get user_id from query parameters, if provided
+        user_id = request.query_params.get("user_id", None)
+        search_term = request.query_params.get("search", "").lower()
+        opportunity_type = request.query_params.get("opportunity_type", "").lower()
+        filter_type = request.query_params.get("filter_type", "").lower()
+
+        # Determine the user to filter by
+        if user_id:
+            try:
+                user = User.objects.get(id=user_id, is_deleted=False)
+            except User.DoesNotExist:
+                return CustomResponse(
+                    message_en=f"User with ID {user_id} not found",
+                    message_ar=f"المستخدم ذو المعرف {user_id} غير موجود",
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+        else:
+            # Fallback to authenticated user
+            if not request.user.is_authenticated:
+                return CustomResponse(
+                    message_en="Authentication credentials were not provided",
+                    message_ar="لم يتم تقديم بيانات التوثيق",
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                )
+            user = request.user
+
+        # Initialize querysets
+        volunteer_opportunities = VolunteerOpportunity.objects.filter(is_deleted=False)
+        learn_serve_opportunities = LearnServeOpportunity.objects.filter(is_deleted=False)
+
+        # Apply filter_type parameter for different filter options
+        if filter_type:
+            if filter_type == "registered":
+                volunteer_opportunities = volunteer_opportunities.filter(
+                    registrations__user=user, is_deleted=False
+                )
+                learn_serve_opportunities = learn_serve_opportunities.filter(
+                    learn_serve_registrations__user=user, is_deleted=False
+                )
+
+            elif filter_type == "organized":
+                # Display opportunities where user is registered, status is completed, and user attended
+                volunteer_opportunities = volunteer_opportunities.filter(
+                    registrations__user=user,
+                    opportunity_status="completed",
+                    registrations__attendances__is_attended=True,
+                    is_deleted=False,
+                ).distinct()
+                learn_serve_opportunities = learn_serve_opportunities.filter(
+                    learn_serve_registrations__user=user,
+                    opportunity_status="completed",
+                    learn_serve_registrations__is_attended=True,
+                    is_deleted=False,
+                ).distinct()
+
+        # Apply opportunity_type filter with exact matching
+        if opportunity_type:
+            if opportunity_type == "volunteer":
+                learn_serve_opportunities = learn_serve_opportunities.none()
+            elif opportunity_type == "learn":
+                volunteer_opportunities = volunteer_opportunities.none()
+
+        # Apply text search if provided
+        if search_term:
+            search_query = Q(title_en__icontains=search_term) | Q(
+                title_ar__icontains=search_term
+            )
+            volunteer_opportunities = volunteer_opportunities.filter(search_query)
+            learn_serve_opportunities = learn_serve_opportunities.filter(search_query)
+
+        # Apply Opportunity Status Filter
+        opportunity_status = request.query_params.get("opportunity_status")
+        if opportunity_status:
+            valid_statuses = [choice[0] for choice in OpportunityStatusChoices.choices]
+            if opportunity_status not in valid_statuses:
+                return CustomResponse(
+                    message_en=f"Invalid opportunity_status value: {opportunity_status}. Valid options are: {', '.join(valid_statuses)}",
+                    message_ar=f"قيمة حالة الفرصة غير صالحة: {opportunity_status}. الخيارات الصالحة هي: {', '.join(valid_statuses)}",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            volunteer_opportunities = volunteer_opportunities.filter(
+                opportunity_status=opportunity_status
+            )
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                opportunity_status=opportunity_status
+            )
+
+        # Apply date filters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+        if start_date:
+            volunteer_opportunities = volunteer_opportunities.filter(
+                start_date__gte=start_date
+            )
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                start_date__gte=start_date
+            )
+        if end_date:
+            volunteer_opportunities = volunteer_opportunities.filter(end_date__lte=end_date)
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                end_date__lte=end_date
+            )
+
+        # Apply tags filter
+        tags = request.query_params.getlist("tags")
+        if tags:
+            volunteer_query = Q()
+            learn_serve_query = Q()
+
+            for tag in tags:
+                volunteer_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+                learn_serve_query |= Q(_interests__value_en__icontains=tag) | Q(
+                    _interests__value_ar__icontains=tag
+                )
+
+            volunteer_opportunities = volunteer_opportunities.filter(
+                volunteer_query
+            ).distinct()
+            learn_serve_opportunities = learn_serve_opportunities.filter(
+                learn_serve_query
+            ).distinct()
+
+        # Serialize the opportunity data
+        serialized_volunteer = VolunteerOpportunitySerializer(
+            volunteer_opportunities, many=True, context={"request": request}
+        ).data
+        serialized_learn_serve = LearnServeOpportunitySerializer(
+            learn_serve_opportunities, many=True, context={"request": request}
+        ).data
+
+        # Combine and sort data
+        combined_data = serialized_volunteer + serialized_learn_serve
+
+        # Priority order: Upcoming (1), In-Progress (2), Completed (3)
+        order = {"upcoming": 1, "in_progress": 2, "completed": 3}
+
+        def _normalize_status(s):
+            if not s:
+                return ""
+            s = s.strip().lower()
+            s = s.replace("-", "_").replace(" ", "_")
+            if s == "inprogress":
+                s = "in_progress"
+            return s
+
+        def _get_sort_key(item):
+            """
+            Sort key function:
+            - Primary: Status priority (upcoming=1, in_progress=2, completed=3)
+            - Secondary: For completed items, sort by end_date DESC (newest first)
+            """
+            status = _normalize_status(item.get("opportunity_status"))
+            priority = order.get(status, 99)
+
+            # For completed items, add end_date as secondary sort (negated for DESC)
+            if status == "completed":
+                end_date = item.get("end_date")
+                if end_date:
+                    # Convert to sortable format and negate for descending order
+                    # Using negative timestamp so newer dates come first
+                    try:
+                        from datetime import datetime
+
+                        date_obj = datetime.fromisoformat(str(end_date).replace("Z", "+00:00"))
+                        return (priority, -date_obj.timestamp())
+                    except (ValueError, AttributeError):
+                        return (priority, 0)
+                return (priority, 0)
+
+            return (priority, 0)
+
+        combined_data.sort(key=_get_sort_key)
 
         # Apply pagination if requested
         page_param = request.query_params.get("page")
@@ -3149,10 +3585,55 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             opportunity = serializer.validated_data["opportunity"]
 
             # Send email to the registered user using Celery
+            # Format opportunity times for proper Arabic AM/PM display
+            start_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_ar = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="ar",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
+            start_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.start_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.start_time
+                else None
+            )
+
+            end_time_en = (
+                format_datetime_for_locale(
+                    timezone.datetime.combine(timezone.now().date(), opportunity.end_time),
+                    locale="en",
+                    format_type="time_only",
+                )
+                if opportunity.end_time
+                else None
+            )
+
             context = {
                 "user": request.user,
                 "opportunity": opportunity,
                 "link": opportunity.link,
+                "start_time_ar": start_time_ar,
+                "end_time_ar": end_time_ar,
+                "start_time_en": start_time_en,
+                "end_time_en": end_time_en,
             }
             send_dynamic_email(
                 template_name="learn_serve_registration_confirmation",
@@ -3161,19 +3642,28 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Create notification for the user
+            # NOTIFICATION_KEY: YOUVE_SUCCESSFULLY_REGISTERED_FOR_ON
             create_notification_for_users(
                 title_en=f"You've successfully registered for '{opportunity.title_en}' on {timezone.now().strftime('%B %d, %Y')}",
                 title_ar=f"لقد سجلت بنجاح في '{opportunity.title_ar}' في {timezone.now().strftime('%d/%m/%Y')}",
-                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The event is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
+                message_en=f"Your registration for this Learn & Share opportunity is confirmed. The opportunity is scheduled for {opportunity.start_date.strftime('%A, %B %d, %Y') if opportunity.start_date else 'the scheduled date'}. We look forward to your participation!",
                 message_ar=f"تم تأكيد تسجيلك في فرصة التعلم والخدمة هذه. تم تحديد موعد الحدث في {opportunity.start_date.strftime('%d/%m/%Y') if opportunity.start_date else 'التاريخ المحدد'}. نتطلع إلى مشاركتك!",
                 user_ids=[request.user.id],
             )
 
             # Send email notification to the opportunity creator
+            registration_time_en = format_datetime_for_locale(
+                registration_time, locale="en", format_type="full"
+            )
+            registration_time_ar = format_datetime_for_locale(
+                registration_time, locale="ar", format_type="full"
+            )
+
             context = {
                 "opportunity": opportunity,
                 "attendee": request.user,
-                "registration_time": registration_time,
+                "registration_time_en": registration_time_en,
+                "registration_time_ar": registration_time_ar,
             }
             send_dynamic_email(
                 template_name="learn_serve_registration_creator_notification",
@@ -3182,11 +3672,12 @@ class LearnServeOpportunityRegistrationView(generics.CreateAPIView):
             )
 
             # Create notification for the opportunity creator
+            # NOTIFICATION_KEY: NEW_REGISTRATION_FOR_YOUR_OPPORTUNITY
             create_notification_for_users(
                 title_en=f"New registration for your '{opportunity.title_en}' opportunity",
                 title_ar=f"تسجيل جديد لفرصة '{opportunity.title_ar}'",
-                message_en=f"{request.user.get_full_name()} has registered for your volunteer opportunity on {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
-                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time.strftime('%B %d, %Y at %I:%M %p')}.",
+                message_en=f"{request.user.get_full_name()} has registered for your Learn & Share opportunity on {registration_time_en}.",
+                message_ar=f"{request.user.get_full_name()} قام بالتسجيل في فرصة التطوع الخاصة بك في {registration_time_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -3484,8 +3975,25 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         else:
             registrations = self.get_queryset().filter(id__in=registration_ids)
 
+        # Capture user IDs before update to trigger sync
+        user_ids = list(registrations.values_list("user_id", flat=True))
+
         # Update is_attended for the selected registrations
         updated_count = registrations.update(is_attended=is_attended)
+
+        # Trigger real-time sync for volunteers
+        for u_id in user_ids:
+            sync_user_task.delay(u_id)
+
+        # Trigger sync for the organization that created the opportunity
+        try:
+            opportunity = LearnServeOpportunity.objects.filter(id=opportunity_id).first()
+            if opportunity:
+                sync_user_task.delay(opportunity.created_by_id)
+        except Exception as e:
+            logger.error(
+                f"Error triggering sync for organization in UpdateAttendanceView: {e}"
+            )
 
         return CustomResponse(
             data={"updated_count": updated_count},
@@ -3623,6 +4131,21 @@ class VolunteerAttendanceView(APIView):
         volunteer_uuid = request.data.get("volunteer_uuid")
         volunteer_ids = request.data.get("volunteer_ids")
 
+        # NEW: Optional attendance date
+        # If passed → attendance will be marked for this date and all date validations will be skipped
+        attendance_date_str = request.data.get("attendance_date")
+        if attendance_date_str:
+            try:
+                attendance_date = date.fromisoformat(attendance_date_str)
+            except ValueError:
+                return CustomResponse(
+                    message_en="Invalid attendance_date format. Use YYYY-MM-DD.",
+                    message_ar="صيغة تاريخ الحضور غير صالحة. استخدم YYYY-MM-DD.",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            attendance_date = date.today()
+
         # BASIC VALIDATION
         if not opportunity_id and not event_id:
             return CustomResponse(
@@ -3654,7 +4177,6 @@ class VolunteerAttendanceView(APIView):
 
         uuids = [volunteer_uuid] if volunteer_uuid else volunteer_ids
         is_single_scan = len(uuids) == 1
-        today = date.today()
 
         # OPPORTUNITY FLOW
         if opportunity_id:
@@ -3669,21 +4191,22 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Validate that scan date is within opportunity duration
-            if opportunity.start_date and opportunity.end_date:
-                if not (opportunity.start_date <= today <= opportunity.end_date):
-                    return CustomResponse(
-                        message_en="You cannot record attendance before or after the opportunity dates",
-                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
-            elif opportunity.start_date:
-                if today != opportunity.start_date:
-                    return CustomResponse(
-                        message_en="Attendance can only be recorded on the scheduled date.",
-                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
+            # DATE VALIDATION SKIPPED IF attendance_date PASSED
+            if not attendance_date_str:
+                if opportunity.start_date and opportunity.end_date:
+                    if not (opportunity.start_date <= attendance_date <= opportunity.end_date):
+                        return CustomResponse(
+                            message_en="You cannot record attendance before or after the opportunity dates",
+                            message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                elif opportunity.start_date:
+                    if attendance_date != opportunity.start_date:
+                        return CustomResponse(
+                            message_en="Attendance can only be recorded on the scheduled date.",
+                            message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
 
             # Permission check
             if not (
@@ -3737,7 +4260,7 @@ class VolunteerAttendanceView(APIView):
 
                 # Prevent duplicate attendance on same day
                 if VolunteerOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=today, is_attended=True
+                    registration=registration, attended_date=attendance_date, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -3747,11 +4270,10 @@ class VolunteerAttendanceView(APIView):
                         )
                     responses.append({"uuid": valid_uuid, "status": "already_attended"})
                     continue
-
                 # Record attendance
                 with transaction.atomic():
                     attendance = VolunteerOpportunityAttendance.objects.create(
-                        registration=registration
+                        registration=registration, attended_date=attendance_date
                     )
                     hours_to_add = attendance.total_hours or 0
                     volunteer.total_volunteer_hours += hours_to_add
@@ -3759,7 +4281,8 @@ class VolunteerAttendanceView(APIView):
 
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
-                        year=attendance.attended_date.year,
+                        year=attendance_date.year,
+                        month=attendance_date.month,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,
@@ -3771,6 +4294,10 @@ class VolunteerAttendanceView(APIView):
                         stat.volunteer_hours += hours_to_add
                         stat.save(update_fields=["volunteer_hours"])
 
+                # Trigger real-time sync for volunteer and organization
+                sync_user_task.delay(volunteer.user.id)
+                sync_user_task.delay(opportunity.created_by_id)
+
                 if is_single_scan:
                     return CustomResponse(
                         message_en="Attendance recorded successfully.",
@@ -3780,7 +4307,6 @@ class VolunteerAttendanceView(APIView):
 
                 responses.append({"uuid": valid_uuid, "status": "success"})
 
-            # Bulk response
             if any(r["status"] == "success" for r in responses):
                 return CustomResponse(
                     message_en="Attendance recorded successfully for one or more volunteers.",
@@ -3804,21 +4330,22 @@ class VolunteerAttendanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Validate event date range
-            if event.start_date and event.end_date:
-                if not (event.start_date <= today <= event.end_date):
-                    return CustomResponse(
-                        message_en="You cannot record attendance before or after the opportunity dates",
-                        message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
-            elif event.start_date:
-                if today != event.start_date:
-                    return CustomResponse(
-                        message_en="Attendance can only be recorded on the scheduled date.",
-                        message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                    )
+            # DATE VALIDATION SKIPPED IF attendance_date PASSED
+            if not attendance_date_str:
+                if event.start_date and event.end_date:
+                    if not (event.start_date <= attendance_date <= event.end_date):
+                        return CustomResponse(
+                            message_en="You cannot record attendance before or after the opportunity dates",
+                            message_ar="لا يمكنك تسجيل الحضور قبل أو بعد تواريخ الفرصة",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                elif event.start_date:
+                    if attendance_date != event.start_date:
+                        return CustomResponse(
+                            message_en="Attendance can only be recorded on the scheduled date.",
+                            message_ar="يمكن تسجيل الحضور فقط في التاريخ المحدد.",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
 
             if not (
                 event.created_by.user == request.user
@@ -3870,7 +4397,7 @@ class VolunteerAttendanceView(APIView):
                     continue
 
                 if EventOpportunityAttendance.objects.filter(
-                    registration=registration, attended_date=today, is_attended=True
+                    registration=registration, attended_date=attendance_date, is_attended=True
                 ).exists():
                     if is_single_scan:
                         return CustomResponse(
@@ -3883,7 +4410,7 @@ class VolunteerAttendanceView(APIView):
 
                 with transaction.atomic():
                     attendance = EventOpportunityAttendance.objects.create(
-                        registration=registration
+                        registration=registration, attended_date=attendance_date
                     )
                     hours_to_add = attendance.total_hours or 0
                     volunteer.total_volunteer_hours += hours_to_add
@@ -3891,7 +4418,8 @@ class VolunteerAttendanceView(APIView):
 
                     stat, created = VolunteerStatistics.objects.get_or_create(
                         user=volunteer.user,
-                        year=attendance.attended_date.year,
+                        year=attendance_date.year,
+                        month=attendance_date.month,
                         defaults={
                             "volunteer_hours": hours_to_add,
                             "opportunities_participated": 0,
@@ -3902,6 +4430,10 @@ class VolunteerAttendanceView(APIView):
                     if not created:
                         stat.volunteer_hours += hours_to_add
                         stat.save(update_fields=["volunteer_hours"])
+
+                # Trigger real-time sync for volunteer and event organizer
+                sync_user_task.delay(volunteer.user.id)
+                sync_user_task.delay(event.created_by.user.id)
 
                 if is_single_scan:
                     return CustomResponse(
@@ -4276,6 +4808,13 @@ class UnregisterVolunteerOpportunityView(APIView):
             user = request.user
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Delete any assignments associated with this registration
             VolunteerOpportunityAssignment.objects.filter(registration=registration).delete()
 
@@ -4286,13 +4825,12 @@ class UnregisterVolunteerOpportunityView(APIView):
                 user.volunteer_profile.total_opportunities -= 1
                 user.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=user,
-                    year=current_year,
-                    defaults={
-                        "opportunities_participated": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_participated": 0},
                 )
                 if not created:
                     stats.opportunities_participated -= 1
@@ -4302,7 +4840,8 @@ class UnregisterVolunteerOpportunityView(APIView):
             context = {
                 "opportunity": opportunity,
                 "user": user,
-                "unregistered_at": unregistered_at,
+                "unregistered_at_en": unregistered_at_en,
+                "unregistered_at_ar": unregistered_at_ar,
             }
             send_dynamic_email(
                 template_name="volunteer_unregistration_creator_notification",
@@ -4311,20 +4850,22 @@ class UnregisterVolunteerOpportunityView(APIView):
             )
 
             # Create notification for opportunity creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your volunteer opportunity at {unregistered_at_en}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التطوع الخاصة بك في {unregistered_at_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
-                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                message_en=f"You have successfully cancelled your registration for the volunteer opportunity on {unregistered_at_en}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التطوع في {unregistered_at_ar}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
@@ -4372,6 +4913,13 @@ class UnregisterLearnServeOpportunityView(APIView):
             user = request.user
             unregistered_at = timezone.now()
 
+            unregistered_at_en = format_datetime_for_locale(
+                unregistered_at, locale="en", format_type="full"
+            )
+            unregistered_at_ar = format_datetime_for_locale(
+                unregistered_at, locale="ar", format_type="full"
+            )
+
             # Delete any assignments associated with this registration
             LearnServeOpportunityAssignment.objects.filter(registration=registration).delete()
 
@@ -4382,7 +4930,8 @@ class UnregisterLearnServeOpportunityView(APIView):
             context = {
                 "opportunity": opportunity,
                 "user": user,
-                "unregistered_at": unregistered_at,
+                "unregistered_at_en": unregistered_at_en,
+                "unregistered_at_ar": unregistered_at_ar,
             }
             send_dynamic_email(
                 template_name="learn_serve_unregistration_notification",
@@ -4391,20 +4940,22 @@ class UnregisterLearnServeOpportunityView(APIView):
             )
 
             # Create notification for opportunity creator
+            # NOTIFICATION_KEY: REGISTRATION_CANCELLED_FOR
             create_notification_for_users(
                 title_en=f"Registration cancelled for '{opportunity.title_en}'",
                 title_ar=f"تم إلغاء التسجيل في '{opportunity.title_ar}'",
-                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at.strftime('%B %d, %Y, %I:%M %p')}.",
-                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at.strftime('%d/%m/%Y, %I:%M %p')}.",
+                message_en=f"{user.get_full_name()} has cancelled their registration for your learn & Share opportunity at {unregistered_at_en}.",
+                message_ar=f"قام {user.get_full_name()} بإلغاء تسجيله في فرصة التعلم والخدمة الخاصة بك في {unregistered_at_ar}.",
                 user_ids=[opportunity.created_by.id],
             )
 
             # Create notification for the user who unregistered
+            # NOTIFICATION_KEY: YOUVE_CANCELLED_YOUR_REGISTRATION_FOR
             create_notification_for_users(
                 title_en=f"You've cancelled your registration for '{opportunity.title_en}'",
                 title_ar=f"لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
-                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at.strftime('%B %d, %Y at %I:%M %p')}. Thank you for letting us know.",
-                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at.strftime('%d/%m/%Y الساعة %I:%M %p')}. شكرا لإعلامنا.",
+                message_en=f"You have successfully cancelled your registration for the Learn & Share opportunity on {unregistered_at_en}. Thank you for letting us know.",
+                message_ar=f"لقد ألغيت تسجيلك بنجاح في فرصة التعلم والخدمة في {unregistered_at_ar}. شكرا لإعلامنا.",
                 user_ids=[user.id],
             )
 
@@ -4477,7 +5028,7 @@ class RequestOpportunityDeletionView(APIView):
                 )
 
             # Check if the due date is set and is more than one week away
-            now = timezone.now()
+            now = timezone.now()  # noqa
             # if opportunity.due_date and (opportunity.due_date - now) < timedelta(days=7):
             #     return CustomResponse(
             #         message_en="Opportunities can only be deleted up to one week before the due date.",
@@ -4498,21 +5049,32 @@ class RequestOpportunityDeletionView(APIView):
             send_admin_notification(title_en, title_ar, message_en, message_ar)
 
             # Send email notification to all admins
-            admin_users = User.objects.filter(is_superuser=True, is_active=True)
-            print("admin_users: ", admin_users)
+            # Send email notification to all admins
+            model_name = (
+                "volunteeropportunity"
+                if opportunity_type == "volunteer"
+                else "learnserveopportunity"
+            )
+            deep_link = f"{settings.BACKEND_HOST}/admin/opportunity/{model_name}/"
+
             context = {
                 "opportunity": opportunity,
+                "opportunity_name": opportunity.title_en or opportunity.title_ar,
+                "opportunity_type": (
+                    "Volunteer Opportunity"
+                    if opportunity_type == "volunteer"
+                    else "Learn & Serve Opportunity"
+                ),
                 "request_date": now,
                 "reason": reason,
                 "user": request.user,
             }
 
-            for admin in admin_users:
-                send_dynamic_email(
-                    template_name="opportunity_deletion_request_admin",
-                    user=admin,
-                    context=context,
-                )
+            send_admin_notification_email(
+                template_name="opportunity_deletion_request_admin",
+                context_data=context,
+                deep_link=deep_link,
+            )
 
             return CustomResponse(
                 message_en="Your deletion request has been submitted and is awaiting admin approval.",
@@ -4579,7 +5141,7 @@ class AdminOpportunityDeletionActionView(APIView):
                     deletion_status=DeletionStatusChoices.PENDING,
                 )
 
-            now = timezone.now()
+            now = timezone.now()  # noqa
             user = opportunity.created_by
 
             if action == "approve":
@@ -4595,13 +5157,14 @@ class AdminOpportunityDeletionActionView(APIView):
                     user.volunteer_profile.opportunities_organized -= 1
                     user.volunteer_profile.save()
 
-                    current_year = timezone.now().year
+                    event_date = (
+                        getattr(opportunity, "start_date", None) or timezone.now().date()
+                    )
                     stats, created = VolunteerStatistics.objects.get_or_create(
                         user=user,
-                        year=current_year,
-                        defaults={
-                            "opportunities_organized": 0,
-                        },
+                        year=event_date.year,
+                        month=event_date.month,
+                        defaults={"opportunities_organized": 0},
                     )
                     if not created:
                         stats.opportunities_organized -= 1
@@ -4856,18 +5419,15 @@ class ScanPermissionBulkUpdateView(APIView):
             )
 
             # --- Notification ---
+            # NOTIFICATION_KEY: SCAN_PERMISSION_FOR
             create_notification_for_users(
                 title_en=f"Scan permission {'granted' if is_allowed else 'revoked'} for {context['entity_type']}",
                 title_ar=f"تم {context['status_ar']} إذن المسح لـ {context['entity_type']}",
                 message_en=(
-                    f"Your scan permission for {context['entity_type']} "
-                    f"'{context['entity_title']}' has been "
-                    f"{'granted' if is_allowed else 'revoked'} by the creator."
+                    f"You have been granted scan permission for '{opportunity.title_en}'. You can now scan QR codes for volunteer."
                 ),
                 message_ar=(
-                    f"تم {context['status_ar']} إذن المسح الخاص بك لـ {context['entity_type']} "
-                    f"'{opportunity.title_ar if opportunity else event.title_ar}' "
-                    f"من قبل المنشئ."
+                    f"تم منحك إذن المسح لـ '{opportunity.title_ar}'. يمكنك الآن مسح رموز QR للمتطوعين."
                 ),
                 user_ids=[affected_user.id],
             )

@@ -196,11 +196,11 @@ class LearnServeOpportunity(Opportunity):
     )
 
     class Meta:
-        verbose_name = "LearnServe Opportunity"
-        verbose_name_plural = "LearnServe Opportunities"
+        verbose_name = "LearnShare Opportunity"
+        verbose_name_plural = "LearnShare Opportunities"
 
     def __str__(self):
-        return f"{self.title_en or self.title_ar} (Learn & Serve)"
+        return f"{self.title_en or self.title_ar} (Learn & Share)"
 
 
 class OpportunityImage(BaseModel):
@@ -514,7 +514,7 @@ class VolunteerOpportunityAttendance(BaseModel):
         on_delete=models.CASCADE,
         related_name="attendances",
     )
-    attended_date = models.DateField(auto_now_add=True)
+    attended_date = models.DateField()
     total_hours = models.FloatField(null=True, blank=True)
     is_attended = models.BooleanField(default=False)
 

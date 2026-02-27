@@ -108,11 +108,20 @@ def send_contact_us_mail(contact):
             # Attempt to use dynamic email template
             template = EmailTemplate.objects.get(name="contact_us_notification", language="en")
             subject = render_email_template_string(template.subject, context)
-            html_message = render_email_template_with_base(template.content, context)
+            html_message = render_email_template_with_base(
+                template.content, context, language="en"
+            )
             plain_message = strip_tags(html_message)
         except EmailTemplate.DoesNotExist:
             # Fallback to default Django template
-            html_message = render_to_string("authentication/contact_us_form.html", context)
+            html_message = render_to_string(
+                "authentication/contact_us_form.html",
+                {
+                    **context,
+                    "language": "en",
+                    "is_rtl": False,
+                },
+            )
             plain_message = strip_tags(html_message)
 
         # Send email to admins with reply_to set to the submitter's email
@@ -128,6 +137,7 @@ def send_contact_us_mail(contact):
         current_time = timezone.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # Create notification with improved title and message
+        # NOTIFICATION_KEY: CONTACT_FORM_SUBMISSION
         notification = Notification.objects.create(
             title_en=f"Contact Form Submission - {contact.name_en}",
             title_ar=f"تقديم نموذج الاتصال - {contact.name_ar}",
@@ -146,3 +156,27 @@ def send_contact_us_mail(contact):
         # Log the error but don't raise it to prevent the contact form submission from failing
         print(f"Error sending contact form email: {str(e)}")
         # You might want to add proper logging here
+
+
+def send_admin_notification_email(template_name, context_data, deep_link=None):
+    """
+    Send a notification email to superusers using a specific template.
+    """
+    try:
+        # Get all superusers
+        admins = User.objects.filter(is_superuser=True, user_type="admin")
+
+        if not admins.exists():
+            return  # No superusers to notify
+
+        # Prepare context
+        context = context_data.copy()
+        if deep_link:
+            context["deep_link"] = deep_link
+
+        # Send email to each admin using dynamic template
+        for admin in admins:
+            send_dynamic_email(template_name, admin, context)
+
+    except Exception as e:
+        print(f"Error sending admin notification email: {str(e)}")

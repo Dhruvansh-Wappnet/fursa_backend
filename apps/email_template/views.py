@@ -10,7 +10,15 @@ from django.views.decorators.csrf import csrf_exempt
 @csrf_exempt
 def email_template_live_preview(request: HttpRequest):
     content = request.POST.get("content", "")
+    language = request.POST.get("language", "en")
 
-    html = render_to_string("authentication/base.html", {"email_body": mark_safe(content)})
+    html = render_to_string(
+        "authentication/base.html",
+        {
+            "email_body": mark_safe(content),
+            "language": language,
+            "is_rtl": language == "ar",
+        },
+    )
 
     return JsonResponse({"html": html})

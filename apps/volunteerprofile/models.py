@@ -66,8 +66,11 @@ class VolunteerProfile(BaseModel):
         null=True,
         blank=True,
         related_name="volunteers",
+        verbose_name="Entity",
     )
-    nickname = models.CharField(max_length=50, blank=True, null=True)
+    nickname = models.CharField(
+        max_length=50, blank=True, null=True, verbose_name="username", db_index=True
+    )
     _gender = models.ForeignKey(
         MasterChoice,
         on_delete=models.SET_NULL,
@@ -174,10 +177,26 @@ class VolunteerProfile(BaseModel):
 
 
 class VolunteerStatistics(BaseModel):
+    """
+    Stores volunteer statistics by year and optionally by month.
+
+    For annual badge tracking:
+    - Year-level records (month=NULL) store the badge earned for that year
+    - The badge field serves as permanent history - once earned, it remains
+    - Month-level records track monthly progress
+    """
+
     user = models.ForeignKey(
         CustomUser, on_delete=models.CASCADE, related_name="volunteer_statistics"
     )
     year = models.IntegerField()
+    # New nullable month field to support month-level statistics (1-12). Null indicates a year-level row.
+    month = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        choices=[(i, i) for i in range(1, 13)],
+        help_text="Month for month-level statistics (1-12). Null for year-level aggregates.",
+    )
     volunteer_hours = models.FloatField(default=0)
     opportunities_participated = models.IntegerField(default=0)
     opportunities_organized = models.IntegerField(default=0)
@@ -188,13 +207,14 @@ class VolunteerStatistics(BaseModel):
     )
 
     class Meta:
-        unique_together = ("user", "year")
+        # Allow both year-level rows (month=NULL) and month-level rows.
+        unique_together = ("user", "year", "month")
         ordering = ["-year", "-volunteer_hours"]
         verbose_name = "Volunteer Statistics"
         verbose_name_plural = "Volunteer Statistics"
         indexes = [
             models.Index(fields=["-year", "-volunteer_hours"]),
-            models.Index(fields=["user", "year"]),
+            models.Index(fields=["user", "year", "month"]),
         ]
 
     def calculate_badge(self):
@@ -213,7 +233,8 @@ class VolunteerStatistics(BaseModel):
         )
 
     def save(self, *args, **kwargs):
-        self.badge = self.calculate_badge()
+        # Badge assignment is now handled by the assign_badges_to_users Celery task
+        # Do NOT auto-calculate badge here as it would overwrite manually-set badges
         super().save(*args, **kwargs)
 
     def __str__(self):

@@ -53,6 +53,10 @@ RUN apt-get update && apt-get install -y \
     libjpeg62-turbo \
     libssl3 \
     xvfb \
+    chromium-driver \
+    libproxy1-plugin-networkmanager \
+    supervisor \
+    netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
 # Install wkhtmltopdf - using Debian bookworm build which is compatible
@@ -61,9 +65,6 @@ RUN wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/w
     && apt-get install -y ./wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && rm wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && rm -rf /var/lib/apt/lists/*
-
-# Install supervisor and netcat for health checks
-RUN apt-get update && apt-get install -y supervisor netcat-openbsd && rm -rf /var/lib/apt/lists/*
 
 # Copy Python dependencies from builder
 COPY --from=builder /app/wheels /wheels

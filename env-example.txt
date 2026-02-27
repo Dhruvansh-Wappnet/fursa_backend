@@ -39,12 +39,25 @@ CELERY_CACHE_BACKEND=
 FRONTEND_HOST=
 BACKEND_HOST=
 
-# Minio settings(s3 storage)
+# Storage Configuration
+STORAGE_TYPE=s3  # Options: 's3' or 'gcp'
+USE_SIGNED_URLS=False  # Set to True for private files with signed URLs
+SIGNED_URL_EXPIRY=3600  # Signed URL expiration time in seconds (default: 1 hour)
+
+# Minio/S3 settings (for development)
 MINIO_AWS_ACCESS_KEY_ID=
 MINIO_AWS_SECRET_ACCESS_KEY=
 MINIO_AWS_STORAGE_BUCKET_NAME=
 MINIO_AWS_S3_ENDPOINT_URL=
 MINIO_AWS_S3_REGION_NAME=
 MINIO_AWS_DEFAULT_ACL=
+AWS_S3_SIGNATURE_VERSION=
+
+# Google Cloud Storage settings (for production)
+GCS_BUCKET_NAME=
+GCS_PROJECT_ID=
+GCS_CREDENTIALS_FILE=service_key.json
+GCS_LOCATION=
+GCS_DEFAULT_ACL=
 
 STORAGE_PATH=

@@ -1,0 +1,352 @@
+{
+  "notification_messages": [
+    {
+      "sr_number": 1,
+      "notification_key": "contact_form_submission",
+      "trigger_reason": "When a new contact form submission is received from a user",
+      "title_en": "Contact Form Submission - {contact.name_en}",
+      "message_en": "New contact form submission received from {contact.name_en} at {current_time}\\nEmail: {contact.email}\\nMessage: {contact.message_en[:100]}...",
+      "title_ar": "تقديم نموذج الاتصال - {contact.name_ar}",
+      "message_ar": "تم استلام طلب تواصل جديد من {contact.name_ar} في {current_time}\\nالبريد الإلكتروني: {contact.email}\\nالرسالة: {contact.message_ar[:100]}..."
+    },
+    {
+      "sr_number": 2,
+      "notification_key": "account_temporarily_banned",
+      "trigger_reason": "When a user's account is temporarily banned due to missing volunteer opportunities",
+      "title_en": "Account Temporarily Banned",
+      "message_en": "Your account has been temporarily banned due to missing {non_attended_count} volunteer opportunities. The ban will automatically lift after 1 month.",
+      "title_ar": "تم تعليق الحساب مؤقتًا",
+      "message_ar": "تم تعليق حسابك مؤقتًا بسبب تفويت {non_attended_count} فرص تطوعية. سيتم رفع الحظر تلقائيًا بعد شهر واحد."
+    },
+    {
+      "sr_number": 3,
+      "notification_key": "user_temporarily_banned",
+      "trigger_reason": "When admin receives notification that a user has been temporarily banned",
+      "title_en": "User {user.email} Temporarily Banned",
+      "message_en": "The user {user.get_full_name() or user.email} has been temporarily banned for missing {non_attended_count} volunteer opportunities. The ban will automatically lift after 1 month.",
+      "title_ar": "تم تعليق المستخدم {user.email} مؤقتًا",
+      "message_ar": "تم تعليق المستخدم {user.get_full_name() or user.email} مؤقتًا بسبب تفويت {non_attended_count} فرص تطوعية. سيتم رفع الحظر تلقائيًا بعد شهر واحد."
+    },
+    {
+      "sr_number": 4,
+      "notification_key": "account_unbanned",
+      "trigger_reason": "When a user's account is automatically unbanned after the ban period",
+      "title_en": "Account Unbanned",
+      "message_en": "Your account has been unbanned. You can now access the platform again.",
+      "title_ar": "تم رفع الحظر عن الحساب",
+      "message_ar": "تم رفع الحظر عن حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى."
+    },
+    {
+      "sr_number": 5,
+      "notification_key": "account_banned",
+      "trigger_reason": "When admin manually bans a user account",
+      "title_en": "Account Banned",
+      "message_en": "Your account has been banned. <br> Reason: {reason}",
+      "title_ar": "تم حظر الحساب",
+      "message_ar": "تم حظر حسابك. <br> السبب: {reason}"
+    },
+    {
+      "sr_number": 6,
+      "notification_key": "account_unbanned_by_admin",
+      "trigger_reason": "When admin manually unbans a user account",
+      "title_en": "Account Unbanned",
+      "message_en": "Your account has been unbanned. You can now access the platform again.",
+      "title_ar": "تم إلغاء حظر الحساب",
+      "message_ar": "تم إلغاء حظر حسابك. يمكنك الآن الوصول إلى المنصة مرة أخرى."
+    },
+    {
+      "sr_number": 7,
+      "notification_key": "volunteer_backup_needed",
+      "trigger_reason": "When a volunteer opportunity needs backup volunteers (3 days before start)",
+      "title_en": "Volunteer Backup Needed: {opp.title_en}",
+      "message_en": "Volunteer opportunity '{opp.title_en}' scheduled for {opp.start_date} (3 days from now) needs {volunteers_needed} more volunteers. As a Forsa Friend, your support is requested regardless of skills or interests.",
+      "title_ar": "مطلوب دعم تطوعي: {opp.title_ar}",
+      "message_ar": "الفرصة التطوعية '{opp.title_ar}' المقررة في {opp.start_date} (بعد 3 أيام) تحتاج إلى {volunteers_needed} متطوعين إضافيين. كصديق فرصة، نطلب دعمك بغض النظر عن المهارات أو الاهتمامات."
+    },
+    {
+      "sr_number": 8,
+      "notification_key": "upcoming_volunteer_opportunity",
+      "trigger_reason": "3-day reminder for upcoming volunteer opportunity",
+      "title_en": "Upcoming Volunteer Opportunity: {opp.title_en}",
+      "message_en": "Reminder: Your opportunity '{opp.title_en}' starts in 3 days.",
+      "title_ar": "فرصة تطوعية قادمة: {opp.title_ar}",
+      "message_ar": "تذكير: فرصتك التطوعية '{opp.title_ar}' تبدأ بعد 3 أيام."
+    },
+    {
+      "sr_number": 9,
+      "notification_key": "upcoming_learn_share",
+      "trigger_reason": "3-day reminder for upcoming Learn & Share opportunity",
+      "title_en": "Upcoming Learn & Share: {opp.title_en}",
+      "message_en": "Reminder: Your Learn & Share opportunity '{opp.title_en}' starts in 3 days.",
+      "title_ar": "فرصة \"تعلم و شارك\" قادمة: {opp.title_ar}",
+      "message_ar": "تذكير: فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام."
+    },
+    {
+      "sr_number": 10,
+      "notification_key": "upcoming_event",
+      "trigger_reason": "3-day reminder for upcoming event",
+      "title_en": "Upcoming Event: {event.title_en}",
+      "message_en": "Reminder: Your event '{event.title_en}' starts in 3 days.",
+      "title_ar": "فعالية قادمة: {event.title_ar}",
+      "message_ar": "تذكير: الفعالية الخاصة بك '{event.title_ar}' يبدأ بعد 3 أيام."
+    },
+    {
+      "sr_number": 11,
+      "notification_key": "today_volunteer_opportunity",
+      "trigger_reason": "Same-day notification for volunteer opportunity starting today",
+      "title_en": "Today: Volunteer Opportunity - {opp.title_en}",
+      "message_en": "Your volunteer opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
+      "title_ar": "اليوم: فرصة تطوعية - {opp.title_ar}",
+      "message_ar": "فرصتك التطوعية '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك."
+    },
+    {
+      "sr_number": 12,
+      "notification_key": "today_learn_share_opportunity",
+      "trigger_reason": "Same-day notification for Learn & Share opportunity starting today",
+      "title_en": "Today: Learn & Share Opportunity - {opp.title_en}",
+      "message_en": "Your Learn & Share opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
+      "title_ar": "اليوم: فرصة \"تعلم و شارك\" - {opp.title_ar}",
+      "message_ar": "فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك."
+    },
+    {
+      "sr_number": 13,
+      "notification_key": "today_event",
+      "trigger_reason": "Same-day notification for event starting today",
+      "title_en": "Today: Event - {event.title_en}",
+      "message_en": "Your event '{event.title_en}' starts today at {event.start_time}! We look forward to your participation.",
+      "title_ar": "اليوم: فعالية - {event.title_ar}",
+      "message_ar": "الفعالية الخاصة بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك."
+    },
+    {
+      "sr_number": 14,
+      "notification_key": "thank_you_volunteer_opportunity_completed",
+      "trigger_reason": "Thank you notification after volunteer opportunity completion",
+      "title_en": "Thank You: Volunteer Opportunity Completed - {opp.title_en}",
+      "message_en": "Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
+      "title_ar": "شكرًا: اكتملت الفرصة التطوعية - {opp.title_ar}",
+      "message_ar": "شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!"
+    },
+    {
+      "sr_number": 15,
+      "notification_key": "thank_you_learn_share_opportunity_completed",
+      "trigger_reason": "Thank you notification after Learn & Share opportunity completion",
+      "title_en": "Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
+      "message_en": "Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
+      "title_ar": "شكرًا: اكتملت فرصة \"تعلم و شارك\" - {opp.title_ar}",
+      "message_ar": "شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!"
+    },
+    {
+      "sr_number": 16,
+      "notification_key": "thank_you_event_completed",
+      "trigger_reason": "Thank you notification after event completion",
+      "title_en": "Thank You: Event Completed - {event.title_en}",
+      "message_en": "Thank you for participating in '{event.title_en}' which completed on {event.end_date}. We appreciate your attendance!",
+      "title_ar": "شكرًا: اكتملت الفعالية - {event.title_ar}",
+      "message_ar": "شكرًا لمشاركتك في '{event.title_ar}' الذي اكتمل في {event.end_date}. نحن نقدر حضورك!"
+    },
+    {
+      "sr_number": 17,
+      "notification_key": "youve_successfully_registered_for_on",
+      "trigger_reason": "When user successfully registers for an event",
+      "title_en": "You've successfully registered for '{event.title_en}' on {date}",
+      "message_en": "Your registration is confirmed. The event is scheduled to begin at {event.start_time} on {event.start_date}. Please arrive 15 minutes early. We look forward to your participation!",
+      "title_ar": "لقد سجلت بنجاح في '{event.title_ar}' في {date}",
+      "message_ar": "تم تأكيد تسجيلك. من المقرر أن تبدأ الفعالية في الساعة {event.start_time} في {event.start_date}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!"
+    },
+    {
+      "sr_number": 18,
+      "notification_key": "new_registration_for_your_event",
+      "trigger_reason": "When someone registers for an event created by the user",
+      "title_en": "New registration for your '{event.title_en}' event",
+      "message_en": "{user.get_full_name()} has registered for your event on {registration_time}.",
+      "title_ar": "تسجيل جديد في فعالية '{event.title_ar}' الخاص بك",
+      "message_ar": "قام {user.get_full_name()} بالتسجيل في الفعالية الخاصة بك في {registration_time}."
+    },
+    {
+      "sr_number": 19,
+      "notification_key": "registration_cancelled_for",
+      "trigger_reason": "When a user cancels their event registration (notification to event creator)",
+      "title_en": "Registration cancelled for '{event.title_en}'",
+      "message_en": "{user.get_full_name()} has cancelled their registration for the event on {unregistration_time}.",
+      "title_ar": "تم إلغاء التسجيل في '{event.title_ar}'",
+      "message_ar": "قام {user.get_full_name()} بإلغاء التسجيل في الفعالية ب {unregistration_time}."
+    },
+    {
+      "sr_number": 20,
+      "notification_key": "youve_cancelled_your_registration_for",
+      "trigger_reason": "When a user cancels their event registration (notification to user)",
+      "title_en": "You've cancelled your registration for '{event.title_en}'",
+      "message_en": "You have successfully cancelled your registration for the event on {unregistration_time}. Thank you for letting us know.",
+      "title_ar": "لقد ألغيت تسجيلك في '{event.title_ar}'",
+      "message_ar": "لقد ألغيت تسجيلك بنجاح في الفعالية ب {unregistration_time}. شكرا لإعلامنا."
+    },
+    {
+      "sr_number": 21,
+      "notification_key": "event_approved",
+      "trigger_reason": "When admin approves an event",
+      "title_en": "Event Approved",
+      "message_en": "Your event '{event.title_en}' has been approved.",
+      "title_ar": "تمت الموافقة على الفعالية",
+      "message_ar": "تمت الموافقة على فعاليتك '{event.title_ar}'."
+    },
+    {
+      "sr_number": 22,
+      "notification_key": "event_rejected",
+      "trigger_reason": "When admin rejects an event",
+      "title_en": "Event Rejected",
+      "message_en": "Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
+      "title_ar": "تم رفض الفعالية",
+      "message_ar": "تم رفض فعاليتك '{event.title_ar}'. السبب: {rejection_reason}"
+    },
+    {
+      "sr_number": 23,
+      "notification_key": "volunteer_opportunity_approved",
+      "trigger_reason": "When admin approves a volunteer opportunity",
+      "title_en": "Volunteer Opportunity Approved",
+      "message_en": "Your volunteer opportunity '{opportunity.title_en}' has been approved.",
+      "title_ar": "تمت الموافقة على الفرصة التطوعية",
+      "message_ar": "تمت الموافقة على فرصتك التطوعية '{opportunity.title_ar}'."
+    },
+    {
+      "sr_number": 24,
+      "notification_key": "volunteer_opportunity_rejected",
+      "trigger_reason": "When admin rejects a volunteer opportunity",
+      "title_en": "Volunteer Opportunity Rejected",
+      "message_en": "Your volunteer opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
+      "title_ar": "تم رفض الفرصة التطوعية",
+      "message_ar": "تم رفض فرصتك التطوعية '{opportunity.title_ar}'. السبب: {rejection_reason}"
+    },
+    {
+      "sr_number": 25,
+      "notification_key": "learn_share_opportunity_approved",
+      "trigger_reason": "When admin approves a Learn & Share opportunity",
+      "title_en": "Learn & Share Opportunity Approved",
+      "message_en": "Your Learn & Share opportunity '{opportunity.title_en}' has been approved.",
+      "title_ar": "تمت الموافقة على فرصة \"تعلم و شارك\"",
+      "message_ar": "تمت الموافقة على فرصة \"تعلم و شارك\" '{opportunity.title_ar}'."
+    },
+    {
+      "sr_number": 26,
+      "notification_key": "learn_share_opportunity_rejected",
+      "trigger_reason": "When admin rejects a Learn & Share opportunity",
+      "title_en": "Learn & Share Opportunity Rejected",
+      "message_en": "Your Learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
+      "title_ar": "تم رفض فرصة \"تعلم و شارك\"",
+      "message_ar": "تم رفض فرصة \"تعلم و شارك\" '{opportunity.title_ar}'. السبب: {rejection_reason}"
+    },
+    {
+      "sr_number": 27,
+      "notification_key": "role_updated_for",
+      "trigger_reason": "When organizer updates a volunteer's role in an opportunity",
+      "title_en": "Role updated for '{opportunity.title_en}'",
+      "message_en": "Your role has been updated to '{new_role}' for the opportunity '{opportunity.title_en}'.",
+      "title_ar": "تم تحديث الدور في '{opportunity.title_ar}'",
+      "message_ar": "تم تحديث دورك إلى '{new_role}' للفرصة '{opportunity.title_ar}'."
+    },
+    {
+      "sr_number": 28,
+      "notification_key": "youve_successfully_registered_for_opportunity_on",
+      "trigger_reason": "When user successfully registers for a volunteer opportunity",
+      "title_en": "You've successfully registered for '{opportunity.title_en}' on {date}",
+      "message_en": "Your registration is confirmed. The opportunity is scheduled to begin at {opportunity.start_time} on {opportunity.start_date}. Please arrive 15 minutes early. We look forward to your participation!",
+      "title_ar": "لقد سجلت بنجاح في '{opportunity.title_ar}' في {date}",
+      "message_ar": "تم تأكيد تسجيلك. من المقرر أن تبدأ الفرصة في الساعة {opportunity.start_time} في {opportunity.start_date}. يرجى الحضور قبل 15 دقيقة. نتطلع إلى مشاركتك!"
+    },
+    {
+      "sr_number": 29,
+      "notification_key": "new_registration_for_your_opportunity",
+      "trigger_reason": "When someone registers for an opportunity created by the user",
+      "title_en": "New registration for your '{opportunity.title_en}' opportunity",
+      "message_en": "{user.get_full_name()} has registered for your opportunity on {registration_time}.",
+      "title_ar": "تسجيل جديد في فرصة '{opportunity.title_ar}' الخاصة بك",
+      "message_ar": "قام {user.get_full_name()} بالتسجيل في الفرصة الخاصة بك في {registration_time}."
+    },
+    {
+      "sr_number": 30,
+      "notification_key": "youve_been_registered_for_by_the_organizer_on",
+      "trigger_reason": "When organizer manually registers a user for an opportunity",
+      "title_en": "You've been registered for '{opportunity.title_en}' by the organizer on {date}",
+      "message_en": "The organizer has registered you for '{opportunity.title_en}'. The opportunity is scheduled to begin at {opportunity.start_time} on {opportunity.start_date}. Please arrive 15 minutes early.",
+      "title_ar": "تم تسجيلك في '{opportunity.title_ar}' من قبل المنظم في {date}",
+      "message_ar": "قام المنظم بتسجيلك في '{opportunity.title_ar}'. من المقرر أن تبدأ الفرصة في الساعة {opportunity.start_time} في {opportunity.start_date}. يرجى الحضور قبل 15 دقيقة."
+    },
+    {
+      "sr_number": 31,
+      "notification_key": "youve_been_unregistered_from_by_the_organizer",
+      "trigger_reason": "When organizer manually unregisters a user from an opportunity",
+      "title_en": "You've been unregistered from '{opportunity.title_en}' by the organizer",
+      "message_en": "The organizer has removed your registration from '{opportunity.title_en}'.",
+      "title_ar": "تم إلغاء تسجيلك من '{opportunity.title_ar}' من قبل المنظم",
+      "message_ar": "قام المنظم بإزالة تسجيلك من '{opportunity.title_ar}'."
+    },
+    {
+      "sr_number": 32,
+      "notification_key": "registration_cancelled_for_opportunity",
+      "trigger_reason": "When a user cancels their opportunity registration (notification to opportunity creator)",
+      "title_en": "Registration cancelled for '{opportunity.title_en}'",
+      "message_en": "{user.get_full_name()} has cancelled their registration for the opportunity on {unregistration_time}.",
+      "title_ar": "تم إلغاء التسجيل في '{opportunity.title_ar}'",
+      "message_ar": "قام {user.get_full_name()} بإلغاء التسجيل في الفرصة في {unregistration_time}."
+    },
+    {
+      "sr_number": 33,
+      "notification_key": "youve_cancelled_your_registration_for_opportunity",
+      "trigger_reason": "When a user cancels their opportunity registration (notification to user)",
+      "title_en": "You've cancelled your registration for '{opportunity.title_en}'",
+      "message_en": "You have successfully cancelled your registration for the opportunity on {unregistration_time}. Thank you for letting us know.",
+      "title_ar": "لقد ألغيت تسجيلك في '{opportunity.title_ar}'",
+      "message_ar": "لقد ألغيت تسجيلك بنجاح في الفرصة في {unregistration_time}. شكرا لإعلامنا."
+    },
+    {
+      "sr_number": 34,
+      "notification_key": "scan_permission_for",
+      "trigger_reason": "When organizer grants scan permission to a user for an opportunity",
+      "title_en": "Scan permission granted for '{opportunity.title_en}'",
+      "message_en": "You have been granted scan permission for '{opportunity.title_en}'. You can now scan QR codes for volunteer.",
+      "title_ar": "تم منح إذن المسح لـ '{opportunity.title_ar}'",
+      "message_ar": "تم منحك إذن المسح لـ '{opportunity.title_ar}'. يمكنك الآن مسح رموز QR للمتطوعين."
+    },
+    {
+      "sr_number": 35,
+      "notification_key": "you_have_been_removed_from",
+      "trigger_reason": "When a volunteer is removed from an opportunity by the organizer",
+      "title_en": "You have been removed from '{opportunity.title_en}'",
+      "message_en": "The organizer has removed you from the opportunity '{opportunity.title_en}'.",
+      "title_ar": "تم إزالتك من '{opportunity.title_ar}'",
+      "message_ar": "قام المنظم بإزالتك من الفرصة '{opportunity.title_ar}'."
+    },
+    {
+      "sr_number": 36,
+      "notification_key": "new_message_regarding_your_post",
+      "trigger_reason": "When someone sends a message regarding a community post",
+      "title_en": "New message regarding your post '{post.title_en}'",
+      "message_en": "{sender.get_full_name()} has sent you a message: \"{message}\"",
+      "title_ar": "رسالة جديدة بخصوص مشاركتك  '{post.title_ar}'",
+      "message_ar": "أرسل لك {sender.get_full_name()} رسالة: \"{message}\""
+    },
+    {
+      "sr_number": 37,
+      "notification_key": "event_update_notification",
+      "trigger_reason": "When an event is updated by the organizer",
+      "title_en": "Event Update: {event.title_en}",
+      "message_en": "Your registered event '{event.title_en}' has been updated.",
+      "title_ar": "تحديث الفعالية: {event.title_ar}",
+      "message_ar": "تم تحديث الفعالية المسجل لديك '{event.title_ar}'."
+    },
+    {
+      "sr_number": 38,
+      "notification_key": "opportunity_update_notification",
+      "trigger_reason": "When an opportunity is updated by the organizer",
+      "title_en": "Opportunity Update: {opportunity.title_en}",
+      "message_en": "Your registered opportunity '{opportunity.title_en}' has been updated.",
+      "title_ar": "تحديث الفرصة: {opportunity.title_ar}",
+      "message_ar": "تم تحديث الفرصة المسجلة لديك '{opportunity.title_ar}'."
+    }
+  ],
+  "metadata": {
+    "total_notifications": 38,
+    "generated_date": "2026-01-12",
+    "platform": "Fursa Backend",
+    "description": "Complete list of all notification messages used in the Fursa platform for client review and translation management"
+  }
+}

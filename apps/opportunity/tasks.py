@@ -10,11 +10,11 @@ import uuid
 from datetime import timedelta
 from io import BytesIO
 
-import numpy as np
 from celery import shared_task
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db.models import F
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -31,12 +31,15 @@ from .models import LearnServeOpportunity
 from .models import LearnServeOpportunityRegistration
 from .models import VolunteerOpportunity
 from .models import VolunteerOpportunityRegistration
+from apps.authentication.constants import UserType
 from apps.authentication.tasks import send_dynamic_email
 from apps.event.models import Event
 from apps.event.models import EventRegistration
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationStatistics
+from apps.volunteerprofile.tasks import sync_user_task
 
 
 # Volunteer Opportunity Tasks
@@ -49,7 +52,9 @@ def update_opportunity_status():
     today = timezone.now().date()
 
     # Update Volunteer Opportunities
-    opportunities = VolunteerOpportunity.objects.all()
+    opportunities = VolunteerOpportunity.objects.select_related("created_by").prefetch_related(
+        "opportunity_sponsor_images__organization__user"
+    )
     for opp in opportunities:
         if opp.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -59,6 +64,7 @@ def update_opportunity_status():
             new_status = OpportunityStatusChoices.COMPLETED
 
         if opp.opportunity_status != new_status:
+            old_status = opp.opportunity_status
             opp.opportunity_status = new_status
 
             # Change private volunteer opportunities to public when completed
@@ -70,8 +76,19 @@ def update_opportunity_status():
 
             opp.save()
 
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                # Trigger sync for the opportunity owner
+                sync_user_task.delay(opp.created_by_id)
+
+                # Trigger sync for all sponsor organizations
+                for sponsor_image in opp.opportunity_sponsor_images.all():
+                    if sponsor_image.organization:
+                        sync_user_task.delay(sponsor_image.organization.user_id)
+
     # Update LearnServe Opportunities
-    learn_serve_opportunities = LearnServeOpportunity.objects.all()
+    learn_serve_opportunities = LearnServeOpportunity.objects.select_related(
+        "created_by"
+    ).prefetch_related("opportunity_sponsor_images__organization__user")
     for opp in learn_serve_opportunities:
         if opp.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -91,8 +108,16 @@ def update_opportunity_status():
                 )
                 generate_certificates_for_completed_learnserve_opportunities.delay()
 
+                # Trigger sync for the opportunity owner
+                sync_user_task.delay(opp.created_by_id)
+
+                # Trigger sync for all sponsor organizations
+                for sponsor_image in opp.opportunity_sponsor_images.all():
+                    if sponsor_image.organization:
+                        sync_user_task.delay(sponsor_image.organization.user_id)
+
     # Update Events
-    events = Event.objects.all()
+    events = Event.objects.prefetch_related("event_sponsor_images__organization__user")
     for event in events:
         if event.start_date > today:
             new_status = OpportunityStatusChoices.UPCOMING
@@ -106,6 +131,12 @@ def update_opportunity_status():
         if hasattr(event, "event_status") and event.event_status != new_status:
             event.event_status = new_status
             event.save()
+
+            if new_status == OpportunityStatusChoices.COMPLETED:
+                # Trigger sync for all sponsor organizations
+                for sponsor_image in event.event_sponsor_images.all():
+                    if sponsor_image.organization:
+                        sync_user_task.delay(sponsor_image.organization.user_id)
 
 
 @shared_task
@@ -122,6 +153,7 @@ def send_three_day_reminder():
     )
     for opp in volunteer_opps:
         for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: UPCOMING_VOLUNTEER_OPPORTUNITY
             Notification.objects.create(
                 title_en=f"Upcoming Volunteer Opportunity: {opp.title_en}",
                 title_ar=f"فرصة تطوعية قادمة: {opp.title_ar}",
@@ -152,11 +184,12 @@ def send_three_day_reminder():
             logger.info(
                 f"Sending 3-day reminder for Learn & Serve opportunity {opp.id} to user {reg.user.id}"
             )
+            # NOTIFICATION_KEY: UPCOMING_LEARN_SHARE
             Notification.objects.create(
                 title_en=f"Upcoming Learn & Share: {opp.title_en}",
-                title_ar=f"فرصة تعلم وخدمة قادمة: {opp.title_ar}",
+                title_ar=f'فرصة "تعلم و شارك" قادمة: {opp.title_ar}',
                 message_en=f"Reminder: Your Learn & Share opportunity '{opp.title_en}' starts in 3 days.",
-                message_ar=f"تذكير: فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
+                message_ar=f"تذكير: فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ بعد 3 أيام.",
             )
             send_dynamic_email(
                 template_name="learnserve_three_day_reminder",
@@ -175,11 +208,12 @@ def send_three_day_reminder():
     )
     for event in events:
         for reg in EventRegistration.objects.filter(event=event):
+            # NOTIFICATION_KEY: UPCOMING_EVENT
             Notification.objects.create(
                 title_en=f"Upcoming Event: {event.title_en}",
-                title_ar=f"حدث قادم: {event.title_ar}",
+                title_ar=f"فعالية قادمة: {event.title_ar}",
                 message_en=f"Reminder: Your event '{event.title_en}' starts in 3 days.",
-                message_ar=f"تذكير: الحدث الخاص بك '{event.title_ar}' يبدأ بعد 3 أيام.",
+                message_ar=f"تذكير: الفعالية الخاصة بك '{event.title_ar}' يبدأ بعد 3 أيام.",
             )
             send_dynamic_email(
                 template_name="event_three_day_reminder",
@@ -202,6 +236,7 @@ def send_day_of_notification():
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
     ):
         for reg in VolunteerOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: TODAY_VOLUNTEER_OPPORTUNITY
             notification = Notification.objects.create(
                 title_en=f"Today: Volunteer Opportunity - {opp.title_en}",
                 title_ar=f"اليوم: فرصة تطوعية - {opp.title_ar}",
@@ -221,11 +256,12 @@ def send_day_of_notification():
         start_date=today, opportunity_status=OpportunityStatusChoices.INPROGRESS
     ):
         for reg in LearnServeOpportunityRegistration.objects.filter(opportunity=opp):
+            # NOTIFICATION_KEY: TODAY_LEARN_SHARE_OPPORTUNITY
             notification = Notification.objects.create(
                 title_en=f"Today: Learn & Share Opportunity - {opp.title_en}",
-                title_ar=f"اليوم: فرصة تعلم وخدمة - {opp.title_ar}",
+                title_ar=f'اليوم: فرصة "تعلم و شارك" - {opp.title_ar}',
                 message_en=f"Your Learn & Share opportunity '{opp.title_en}' starts today at {opp.start_time}! We look forward to your participation.",
-                message_ar=f"فرصة التعلم والخدمة الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك.",
+                message_ar=f"فرصة \"تعلم و شارك\" الخاصة بك '{opp.title_ar}' تبدأ اليوم في {opp.start_time}! نتطلع إلى مشاركتك.",
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
@@ -240,11 +276,12 @@ def send_day_of_notification():
         start_date=today, approval_status=OrganizationStatusChoices.APPROVED
     ):
         for reg in EventRegistration.objects.filter(event=event):
+            # NOTIFICATION_KEY: TODAY_EVENT
             notification = Notification.objects.create(
                 title_en=f"Today: Event - {event.title_en}",
-                title_ar=f"اليوم: حدث - {event.title_ar}",
+                title_ar=f"اليوم: فعالية - {event.title_ar}",
                 message_en=f"Your event '{event.title_en}' starts today at {event.start_time}! We look forward to your participation.",
-                message_ar=f"الحدث الخاص بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك.",
+                message_ar=f"الفعالية الخاصة بك '{event.title_ar}' يبدأ اليوم في {event.start_time}! نتطلع إلى مشاركتك.",
             )
             UserNotification.objects.create(user=reg.user, notification=notification)
 
@@ -270,6 +307,7 @@ def send_completion_notification():
         registrations = VolunteerOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_VOLUNTEER_OPPORTUNITY_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Volunteer Opportunity Completed - {opp.title_en}",
                 title_ar=f"شكرًا: اكتملت الفرصة التطوعية - {opp.title_ar}",
@@ -293,9 +331,10 @@ def send_completion_notification():
         registrations = LearnServeOpportunityRegistration.objects.filter(opportunity=opp)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_LEARN_SHARE_OPPORTUNITY_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Learn & Share Opportunity Completed - {opp.title_en}",
-                title_ar=f"شكرًا: اكتملت فرصة التعلم والخدمة - {opp.title_ar}",
+                title_ar=f'شكرًا: اكتملت فرصة "تعلم و شارك" - {opp.title_ar}',
                 message_en=f"Thank you for participating in '{opp.title_en}' which completed on {opp.end_date}. We appreciate your contribution!",
                 message_ar=f"شكرًا لمشاركتك في '{opp.title_ar}' التي اكتملت في {opp.end_date}. نحن نقدر مساهمتك!",
             )
@@ -316,9 +355,10 @@ def send_completion_notification():
         registrations = EventRegistration.objects.filter(event=event)
 
         for reg in registrations:
+            # NOTIFICATION_KEY: THANK_YOU_EVENT_COMPLETED
             notification = Notification.objects.create(
                 title_en=f"Thank You: Event Completed - {event.title_en}",
-                title_ar=f"شكرًا: اكتمل الحدث - {event.title_ar}",
+                title_ar=f"شكرًا: اكتملت الفعالية - {event.title_ar}",
                 message_en=f"Thank you for participating in '{event.title_en}' which completed on {event.end_date}. We appreciate your attendance!",
                 message_ar=f"شكرًا لمشاركتك في '{event.title_ar}' الذي اكتمل في {event.end_date}. نحن نقدر حضورك!",
             )
@@ -365,6 +405,19 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     organizer_profile = getattr(
                         opportunity.created_by, "organizer_profile", None
                     )
+
+                    if (
+                        opportunity.created_by.user_type == UserType.ORGANIZATIONS
+                        and organizer_profile
+                    ):
+                        instructor_name = (  # noqa
+                            organizer_profile.company_name or "Organization"
+                        )
+                    else:
+                        instructor_name = (  # noqa
+                            opportunity.created_by.get_full_name() or "Instructor"
+                        )
+
                     context = {
                         "name": registration.user.get_full_name(),
                         "course": opportunity.title_en,
@@ -387,24 +440,52 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         temp_html_path = temp_html.name
 
                     chrome_options = Options()
-                    chrome_options.add_argument("--headless")
+                    chrome_options.add_argument("--headless=new")
                     chrome_options.add_argument("--disable-gpu")
-                    chrome_options.add_argument("--window-size=1200,990")
+                    # Print-quality viewport: 3300×2550px (11×8.5 inches @ 300 DPI)
+                    chrome_options.add_argument("--window-size=3300,2315")
+                    # Device scale factor 2 = 600 DPI equivalent for ultra-crisp output
                     chrome_options.add_argument("--force-device-scale-factor=2")
                     chrome_options.add_argument("--no-sandbox")
                     chrome_options.add_argument("--disable-dev-shm-usage")
                     chrome_options.add_argument("--disable-web-security")
                     chrome_options.add_argument("--allow-running-insecure-content")
+                    # Enhanced rendering options for maximum quality
+                    chrome_options.add_argument("--high-dpi-support=1")
+                    chrome_options.add_argument("--force-color-profile=srgb")
+                    chrome_options.add_argument("--disable-software-rasterizer")
+                    chrome_options.add_argument(
+                        "--enable-features=NetworkService,NetworkServiceInProcess"
+                    )
+                    chrome_options.add_argument("--disable-features=VizDisplayCompositor")
+                    # Set preferences for better image rendering
+                    prefs = {
+                        "profile.default_content_setting_values.images": 1,
+                        "profile.managed_default_content_settings.images": 1,
+                    }
+                    chrome_options.add_experimental_option("prefs", prefs)
 
                     service = Service("/usr/bin/chromedriver")
                     driver = webdriver.Chrome(service=service, options=chrome_options)
 
+                    # Set viewport for high-DPI rendering via Chrome DevTools Protocol
+                    driver.execute_cdp_cmd(
+                        "Emulation.setDeviceMetricsOverride",
+                        {
+                            "width": 3300,
+                            "height": 2315,
+                            "deviceScaleFactor": 2,  # 2x scale = 600 DPI equivalent
+                            "mobile": False,
+                        },
+                    )
+
                     url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
                     driver.get(url)
-                    WebDriverWait(driver, 10).until(
+                    WebDriverWait(driver, 15).until(
                         lambda d: d.execute_script("return document.readyState") == "complete"
                     )
-                    time.sleep(2)
+                    # Extended wait time to ensure SVG and all resources are fully rendered
+                    time.sleep(5)
 
                     driver.execute_script(
                         """
@@ -413,7 +494,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         document.body.style.overflow = 'hidden';
                         document.documentElement.style.margin = '0';
                         document.documentElement.style.padding = '0';
-                        var certificates = document.querySelectorAll('.certificate, [class*="certificate"], [id*="certificate"]');
+                        var certificates = document.querySelectorAll('.certificate-container, .certificate, [class*="certificate"], [id*="certificate"]');
                         certificates.forEach(function(cert) {
                             cert.style.margin = '0';
                             cert.style.padding = '0';
@@ -421,40 +502,25 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     """
                     )
 
-                    certificate_element = driver.find_element(By.TAG_NAME, "body")
+                    # Capture high-resolution screenshot of certificate container only (not body)
+                    certificate_element = driver.find_element(
+                        By.CLASS_NAME, "certificate-container"
+                    )
                     png_data = certificate_element.screenshot_as_png
                     driver.quit()
                     os.remove(temp_html_path)
 
-                    image = Image.open(BytesIO(png_data)).convert("RGBA")
-                    img_array = np.array(image)
-                    mask = ~(
-                        (img_array[:, :, 0] >= 200)
-                        & (img_array[:, :, 1] >= 200)
-                        & (img_array[:, :, 2] >= 200)
-                    )
-                    height, width = mask.shape
-                    top_boundary, bottom_boundary = 0, height - 1
+                    # Open image and save at maximum quality with DPI metadata
+                    image = Image.open(BytesIO(png_data))
 
-                    for y in range(height):
-                        if np.any(mask[y, :]):
-                            top_boundary = y
-                            break
-                    for y in range(height - 1, -1, -1):
-                        if np.any(mask[y, :]):
-                            bottom_boundary = y
-                            break
-
-                    if top_boundary < bottom_boundary:
-                        cropped_image = image.crop(
-                            (0, top_boundary, width, bottom_boundary + 1)
-                        )
-                    else:
-                        cropped_image = image
-
+                    # Save as PNG with maximum quality, no compression, with 300 DPI metadata
                     buffer = BytesIO()
-                    cropped_image.convert("RGB").save(
-                        buffer, format="PNG", optimize=True, quality=95
+                    image.save(
+                        buffer,
+                        format="PNG",
+                        compress_level=0,  # No compression for maximum quality
+                        optimize=False,  # Skip optimization to preserve quality
+                        dpi=(300, 300),  # Embed 300 DPI metadata for print
                     )
                     image_data = buffer.getvalue()
 
@@ -496,7 +562,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                         pass
 
         # Case 2: Organization Certificates
-        elif certificate_type == "organization certificate":
+        elif certificate_type == "organizer’s certificate":
             registrations = LearnServeOpportunityRegistration.objects.filter(
                 opportunity=opportunity, is_attended=True, is_certified=False
             )
@@ -509,7 +575,7 @@ def generate_certificates_for_completed_learnserve_opportunities():
                     # Update volunteer statistics
                     volunteer_profile = getattr(registration.user, "volunteer_profile", None)
                     if volunteer_profile:
-                        volunteer_profile.total_certificates += 0
+                        volunteer_profile.total_certificates += 1
                         volunteer_profile.save(update_fields=["total_certificates"])
 
                     logger.info(

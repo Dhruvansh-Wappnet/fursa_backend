@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -13,8 +14,54 @@ from .models import Event
 from .models import EventImage
 from .models import EventSponsorImage
 from apps.authentication.tasks import send_dynamic_email
+from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationProfile
+
+
+class EventAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.all(), required=True, label="Created by"
+    )
+    gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    event_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_type"),
+        required=False,
+        label="Event type",
+    )
+    participation_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_participation_type"),
+        required=False,
+        label="Participation type",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="event_interest"),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = Event
+        fields = "__all__"
+
+
+class EventSponsorImageInlineForm(forms.ModelForm):
+    """Custom form to remove icons from organization field in inline."""
+
+    organization = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.all(), required=False, label="Organization"
+    )
+
+    class Meta:
+        model = EventSponsorImage
+        fields = "__all__"
 
 
 class EventImageInline(admin.TabularInline):
@@ -24,11 +71,13 @@ class EventImageInline(admin.TabularInline):
 
 class EventSponsorImageInline(admin.TabularInline):
     model = EventSponsorImage
+    form = EventSponsorImageInlineForm
     extra = 1
 
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
+    form = EventAdminForm
     list_display = [
         "id",
         "title_en",
@@ -51,6 +100,19 @@ class EventAdmin(admin.ModelAdmin):
     ]
     search_fields = ["title_en", "title_ar", "description_en", "description_ar"]
     inlines = [EventImageInline, EventSponsorImageInline]
+
+    # Exclude fields that are not needed for events
+    exclude = [
+        "attendance_type",
+        "due_date",
+        "registration_required",
+        "participants_needed",
+        "paid_registration",
+        "registration_fee",
+        "license_image",
+        "interests",  # Exclude old interests field, use _interests instead
+    ]
+
     readonly_fields = [
         "approval_status",
         "rejected_reason",
@@ -141,11 +203,12 @@ class EventAdmin(admin.ModelAdmin):
         )
 
         # Create notification
+        # NOTIFICATION_KEY: EVENT_APPROVED
         create_notification_for_users(
             title_en="Event Approved",
-            title_ar="تمت الموافقة على الحدث",
+            title_ar="تمت الموافقة على الفعالية",
             message_en=f"Your event '{event.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على حدثك '{event.title_ar}'.",
+            message_ar=f"تمت الموافقة على فعاليتك '{event.title_ar}'.",
             user_ids=[event.created_by.user.id],
         )
 
@@ -178,11 +241,12 @@ class EventAdmin(admin.ModelAdmin):
                 )
 
                 # Create notification
+                # NOTIFICATION_KEY: EVENT_REJECTED
                 create_notification_for_users(
                     title_en="Event Rejected",
-                    title_ar="تم رفض الحدث",
+                    title_ar="تم رفض الفعالية",
                     message_en=f"Your event '{event.title_en}' has been rejected. Reason: {rejection_reason}",
-                    message_ar=f"تم رفض حدثك '{event.title_ar}'. السبب: {rejection_reason}",
+                    message_ar=f"تم رفض فعاليتك '{event.title_ar}'. السبب: {rejection_reason}",
                     user_ids=[event.created_by.user.id],
                 )
 
@@ -464,6 +528,10 @@ class EventAdmin(admin.ModelAdmin):
             )
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
     class Media:
         js = ("admin/js/approve_reject_event.js", "admin/js/handle_deletion_requests.js")

@@ -25,13 +25,13 @@ from .serializers import PostSerializer
 from .serializers import ReplySerializer
 from .serializers import TagSerializer
 from apps.authentication.models import CustomUser as User
-from apps.authentication.tasks import render_email_template_with_base
 from apps.authentication.tasks import send_advanced_email_task
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.email_template.models import EmailTemplate
 from apps.email_template.utils import render_email_template_string
+from apps.email_template.utils import render_email_template_with_base
 from apps.notification.models import Notification
 from apps.notification.models import UserNotification
 from apps.notification.utils import create_notification_for_users
@@ -236,7 +236,9 @@ class PostViewSet(viewsets.ModelViewSet):
         # Boolean filters - convert string to boolean
         if proposing_idea:
             proposing_idea_bool = proposing_idea.lower() == "true"
-            queryset = queryset.filter(proposing_idea=proposing_idea_bool)
+            queryset = queryset.filter(
+                proposing_idea=proposing_idea_bool, is_funding_required=False
+            )
 
         # if needs_support:
         #     needs_support_bool = needs_support.lower() == "true"
@@ -561,14 +563,21 @@ class PostViewSet(viewsets.ModelViewSet):
                     raise EmailTemplate.DoesNotExist()
 
                 subject = render_email_template_string(template.subject, context)
-                html_message = render_email_template_with_base(template.content, context)
+                html_message = render_email_template_with_base(
+                    template.content, context, language=recipient_language
+                )
                 plain_message = strip_tags(html_message)
 
             except EmailTemplate.DoesNotExist:
                 # Fallback to static template
                 subject = f"Message regarding your post: {post.title_en or post.title_ar}"
                 html_message = render_to_string(
-                    "community/contact_post_creator_email.html", context
+                    "community/contact_post_creator_email.html",
+                    {
+                        **context,
+                        "language": recipient_language,
+                        "is_rtl": recipient_language == "ar",
+                    },
                 )
                 plain_message = strip_tags(html_message)
 
@@ -582,9 +591,10 @@ class PostViewSet(viewsets.ModelViewSet):
             )
 
             # Optional: Create internal notification for recipient
+            # NOTIFICATION_KEY: NEW_MESSAGE_REGARDING_YOUR_POST
             create_notification_for_users(
                 title_en=f"New message regarding your post '{post.title_en}'",
-                title_ar=f"رسالة جديدة بخصوص منشورك '{post.title_ar}'",
+                title_ar=f"رسالة جديدة بخصوص مشاركتك  '{post.title_ar}'",
                 message_en=f'{request.user.get_full_name()} has sent you a message: "{message}"',
                 message_ar=f'أرسل لك {request.user.get_full_name()} رسالة: "{message}"',
                 user_ids=[recipient.id],

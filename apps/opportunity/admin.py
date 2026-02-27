@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
+from django.contrib.admin.widgets import AdminFileWidget
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import path
@@ -11,15 +13,87 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
+from .models import OpportunityImage
 from .models import VolunteerOpportunity
 from apps.authentication.tasks import send_dynamic_email
+from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerStatistics
 
 
+class TruncatedAdminFileWidget(AdminFileWidget):
+    """Custom widget to truncate long file paths in the admin interface."""
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        if context["widget"]["is_initial"]:
+            original_value = context["widget"]["value"]
+
+            class TruncatedFile:
+                def __init__(self, file):
+                    self.file = file
+
+                def __str__(self):
+                    # Return only the filename instead of full path
+                    import os
+
+                    return os.path.basename(str(self.file))
+
+                @property
+                def url(self):
+                    return self.file.url
+
+            context["widget"]["value"] = TruncatedFile(original_value)
+        return context
+
+
+class OpportunityImageInline(admin.TabularInline):
+    model = OpportunityImage
+    extra = 1
+    fields = ("image", "is_after_completed")
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
+
+
+class VolunteerOpportunityAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey and ManyToMany fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=None, required=True, label="Created by"  # Will be set in __init__
+    )
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="volunteer_opportunity_interest"
+        ),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = VolunteerOpportunity
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Import here to avoid circular import
+        from apps.authentication.models import CustomUser
+
+        # Set queryset for created_by to all users
+        self.fields["created_by"].queryset = CustomUser.objects.all()
+
+
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
+    form = VolunteerOpportunityAdminForm
     list_display = (
         "id",
         "title_en",
@@ -28,7 +102,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests",)
+    exclude = ("interests", "is_interview_needed", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
@@ -37,6 +111,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         "created_by",
     )
+    inlines = [OpportunityImageInline]
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "license_image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -143,11 +223,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="volunteer_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
 
+        # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Volunteer Opportunity Approved",
             title_ar="تمت الموافقة على فرصة التطوع",
@@ -184,6 +265,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     context=context,
                 )
 
+                # NOTIFICATION_KEY: VOLUNTEER_OPPORTUNITY_REJECTED
                 create_notification_for_users(
                     title_en="Volunteer Opportunity Rejected",
                     title_ar="تم رفض فرصة التطوع",
@@ -212,23 +294,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -375,23 +457,23 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 1
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,
@@ -537,11 +619,63 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
 
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
+
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
 
 
+class LearnServeOpportunityAdminForm(forms.ModelForm):
+    """Custom form to remove icons from ForeignKey and ManyToMany fields."""
+
+    created_by = forms.ModelChoiceField(
+        queryset=None, required=True, label="Created by"  # Will be set in __init__
+    )
+    _learning_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learning_type"),
+        required=False,
+        label="Learning type",
+    )
+    _gender = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
+        required=False,
+        label="Gender",
+    )
+    _format = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_format"),
+        required=False,
+        label="Format",
+    )
+    _certificate_type = forms.ModelChoiceField(
+        queryset=MasterChoice.objects.filter(choice_type__name="learn_serve_certificate_type"),
+        required=False,
+        label="Certificate type",
+    )
+    _interests = forms.ModelMultipleChoiceField(
+        queryset=MasterChoice.objects.filter(
+            choice_type__name="learnserve_opportunity_interest"
+        ),
+        required=False,
+        label="Interests",
+    )
+
+    class Meta:
+        model = LearnServeOpportunity
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Import here to avoid circular import
+        from apps.authentication.models import CustomUser
+
+        # Set queryset for created_by to all users
+        self.fields["created_by"].queryset = CustomUser.objects.all()
+
+
 class LearnServeOpportunityAdmin(admin.ModelAdmin):
+    form = LearnServeOpportunityAdminForm
     list_display = (
         "id",
         "title_en",
@@ -550,7 +684,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "deletion_status_display",
         "deletion_button",
     )
-    exclude = ("interests",)
+    exclude = ("interests", "opportunity_nationality")
     list_filter = (
         "opportunity_status",
         "approval_status",
@@ -559,6 +693,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         "created_by",
     )
+    inlines = [OpportunityImageInline]
+
+    def formfield_for_dbfield(self, db_field, **kwargs):
+        if db_field.name == "license_image":
+            kwargs["widget"] = TruncatedAdminFileWidget
+        return super().formfield_for_dbfield(db_field, **kwargs)
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -665,16 +805,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         }
 
         send_dynamic_email(
-            template_name="opportunity_approval_email",
+            template_name="learn_share_opportunity_approval_email",
             user=opportunity.created_by,
             context=context,
         )
 
+        # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_APPROVED
         create_notification_for_users(
             title_en="Learn & Share Opportunity Approved",
-            title_ar="تمت الموافقة على فرصة التعلم والخدمة",
+            title_ar='تمت الموافقة على فرصة "تعلم و شارك"',
             message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been approved.",
-            message_ar=f"تمت الموافقة على فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'.",
+            message_ar=f"تمت الموافقة على فرصة \"تعلم و شارك\" '{opportunity.title_ar}'.",
             user_ids=[opportunity.created_by.id],
         )
 
@@ -705,11 +846,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 context=context,
             )
 
+            # NOTIFICATION_KEY: LEARN_SHARE_OPPORTUNITY_REJECTED
             create_notification_for_users(
                 title_en="Learn & Share Opportunity Rejected",
-                title_ar="تم رفض فرصة التعلم والخدمة",
+                title_ar='تم رفض فرصة "تعلم و شارك"',
                 message_en=f"Your learn & Share opportunity '{opportunity.title_en}' has been rejected. Reason: {rejection_reason}",
-                message_ar=f"تم رفض فرصة التعلم والخدمة الخاصة بك '{opportunity.title_ar}'. السبب: {rejection_reason}",
+                message_ar=f"تم رفض فرصة \"تعلم و شارك\" '{opportunity.title_ar}'. السبب: {rejection_reason}",
                 user_ids=[opportunity.created_by.id],
             )
 
@@ -730,23 +872,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             opportunity.created_by.volunteer_profile.opportunities_organized -= 0
             opportunity.created_by.volunteer_profile.save()
 
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = VolunteerStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
-                defaults={
-                    "opportunities_organized": 0,
-                },
+                year=event_date.year,
+                month=event_date.month,
+                defaults={"opportunities_organized": 0},
             )
             if not created:
                 stats.opportunities_organized -= 0
                 stats.save()
 
         if opportunity.created_by.user_type == "organization":
-            current_year = timezone.now().year
+            event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
             stats, created = OrganizationStatistics.objects.get_or_create(
                 user=opportunity.created_by,
-                year=current_year,
+                year=event_date.year,
+                month=event_date.month,
                 defaults={
                     "organization_hours": 0,
                     "vol_opportunity_organized": 0,
@@ -893,23 +1035,23 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 opportunity.created_by.volunteer_profile.opportunities_organized -= 0
                 opportunity.created_by.volunteer_profile.save()
 
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = VolunteerStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
-                    defaults={
-                        "opportunities_organized": 0,
-                    },
+                    year=event_date.year,
+                    month=event_date.month,
+                    defaults={"opportunities_organized": 0},
                 )
                 if not created:
                     stats.opportunities_organized -= 0
                     stats.save()
 
             if opportunity.created_by.user_type == "organization":
-                current_year = timezone.now().year
+                event_date = getattr(opportunity, "start_date", None) or timezone.now().date()
                 stats, created = OrganizationStatistics.objects.get_or_create(
                     user=opportunity.created_by,
-                    year=current_year,
+                    year=event_date.year,
+                    month=event_date.month,
                     defaults={
                         "organization_hours": 0,
                         "vol_opportunity_organized": 0,
@@ -1054,6 +1196,10 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             )
 
     reject_deletion_requests.short_description = "Reject selected deletion requests"
+
+    def has_delete_permission(self, request, obj=None):
+        # Allow deletion
+        return False
 
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")

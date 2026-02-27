@@ -85,9 +85,9 @@ def send_event_update_notification(event, updated_fields):
 
         # Notification
         title_en = f"Event Update: {event.title_en}"
-        title_ar = f"تحديث الحدث: {event.title_ar}"
+        title_ar = (f"تحديث الفعالية: {event.title_ar}",)
         message_en = f"Your registered event '{event.title_en}' has been updated."
-        message_ar = f"تم تحديث الحدث المسجل لديك '{event.title_ar}'."
+        message_ar = f"تم تحديث الفعالية المسجل لديك '{event.title_ar}'."
 
         notification = Notification.objects.create(
             title_en=title_en,

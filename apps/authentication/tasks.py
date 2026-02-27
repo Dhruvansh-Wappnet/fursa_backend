@@ -14,7 +14,6 @@ from django.template import Template
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
-from django.utils.safestring import mark_safe
 
 from apps.authentication.models import CustomUser
 from apps.base.models import Config
@@ -185,7 +184,14 @@ def send_dynamic_email(template_name, user, context, language=None):
 
         # Final HTML (wrapped in base layout)
         html_content = str(
-            render_to_string("authentication/base.html", {"email_body": raw_html_body})
+            render_to_string(
+                "authentication/base.html",
+                {
+                    "email_body": raw_html_body,
+                    "language": email_template.language,
+                    "is_rtl": email_template.language == "ar",
+                },
+            )
         )
         plain_content = strip_tags(html_content)
 
@@ -214,6 +220,8 @@ def check_and_ban_non_attending_users():
         users = CustomUser.objects.filter(is_banned=False, user_type="volunteer")
 
         for user in users:
+            # Count registrations for completed opportunities WITHOUT any attendance record
+            # This correctly identifies users who registered but never showed up
             non_attended_count = (
                 VolunteerOpportunityRegistration.objects.filter(
                     user=user,
@@ -224,7 +232,6 @@ def check_and_ban_non_attending_users():
                 .exclude(
                     id__in=VolunteerOpportunityAttendance.objects.filter(
                         registration__user=user,
-                        is_attended=False,
                         is_deleted=False,
                     ).values("registration_id")
                 )
@@ -250,6 +257,7 @@ def check_and_ban_non_attending_users():
                 send_dynamic_email("user_ban_notification_low_attendance", user, user_context)
 
                 # 2. Notification to Banned User
+                # NOTIFICATION_KEY: ACCOUNT_TEMPORARILY_BANNED
                 create_notification_for_users(
                     title_en="Account Temporarily Banned",
                     title_ar="تم تعليق الحساب مؤقتًا",
@@ -273,6 +281,7 @@ def check_and_ban_non_attending_users():
                     )
 
                 # 4. Notification to Admins
+                # NOTIFICATION_KEY: USER_TEMPORARILY_BANNED
                 create_notification_for_users(
                     title_en=f"User {user.email} Temporarily Banned",
                     title_ar=f"تم تعليق المستخدم {user.email} مؤقتًا",
@@ -328,6 +337,7 @@ def unban_users_after_one_month():
             send_dynamic_email("user_unban_email", user, user_context)
 
             # Notification
+            # NOTIFICATION_KEY: ACCOUNT_UNBANNED
             create_notification_for_users(
                 title_en="Account Unbanned",
                 title_ar="تم رفع الحظر عن الحساب",
@@ -349,11 +359,3 @@ def render_email_template_string(template_string, context):  # noqa
     """
     template = Template(template_string)
     return template.render(Context(context))
-
-
-def render_email_template_with_base(template_content, context):  # noqa
-    """
-    Renders the email content within a base template.
-    """
-    content = render_email_template_string(template_content, context)
-    return render_to_string("authentication/base.html", {"email_body": mark_safe(content)})

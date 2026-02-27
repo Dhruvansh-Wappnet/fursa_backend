@@ -50,7 +50,7 @@ body {
 }
 
 /* Logo Styling */
-.brand-image.img-circle {
+/* .brand-image.img-circle {
     width: 36px !important;
     height: 36px !important;
     margin-right: 12px;
@@ -59,7 +59,7 @@ body {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     position: relative;
     flex-shrink: 0;
-}
+} */
 
 /* Brand Text */
 .brand-text {
@@ -154,7 +154,6 @@ a.nav-link.active p {
 }
 
 
-
 /* .nav-item:nth-of-type(4) .fa-circle:before {
     content: "\f0b0";
     font-family: "Font Awesome 5 Free";
@@ -167,14 +166,134 @@ a.nav-link.active p {
     font-weight: 900;
 }
 
+/* liecnese required icon  */
+.nav-item:nth-of-type(5) .fa-circle:before {
+    content: "\f56c";
+    /* Unicode for Config icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+}
+/* tags */
+.nav-item:nth-of-type(6) .fa-circle:before {
+    content: "\f02c";
+    /* Unicode for Image icon */
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+}
+
 /* .nav-item:nth-of-type(6) .fa-circle:before {
     content: "\f0ce";
     font-family: "Font Awesome 5 Free";
     font-weight: 900;
 } */
 
+/* Opportunity icon */
+.nav-item:nth-of-type(8) .fa-circle:before {
+    content: "\f19d";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+.nav-item:nth-of-type(9) .fa-circle:before {
+    content: "\f4c2";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Event icon */
+.nav-item:nth-of-type(11) .fa-circle:before {
+    content: "\f073";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+/* User icon */
+.nav-item:nth-of-type(13) .fa-circle:before {
+    content: "\f0c0";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+.nav-item:nth-of-type(14) .fa-circle:before {
+    content: "\f509";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+
+
+/* Volunteer icon */
+.nav-item:nth-of-type(16) .fa-circle:before {
+    content: "\f4c0";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+/* badge icon */
+.nav-item:nth-of-type(17) .fa-circle:before {
+    content: "\f559";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+/* Organization icon */
+.nav-item:nth-of-type(19) .fa-circle:before {
+    content: "\f0e8";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Sponsor icon */
+.nav-item:nth-of-type(21) .fa-circle:before {
+    content: "\f4c6";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
+/* Fursa Friend icon */
+.nav-item:nth-of-type(23) .fa-circle:before {
+    content: "\f500";
+    /* Unicode for Home icon */
+    font-family: "Font Awesome 5 Free";
+    /* Ensure the font is correctly loaded */
+    font-weight: 900;
+    /* Use solid icons */
+}
+
+
 /* forbidden icon */
-.nav-item:nth-of-type(6) .fa-circle:before {
+.nav-item:nth-of-type(25) .fa-circle:before {
     content: "\f05e";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -185,7 +304,7 @@ a.nav-link.active p {
 
 
 /* Event Template icon */
-.nav-item:nth-of-type(8) .fa-circle:before {
+.nav-item:nth-of-type(27) .fa-circle:before {
     content: "\f0e0";
     /* Unicode for gear icon */
     font-family: "Font Awesome 5 Free";
@@ -194,19 +313,8 @@ a.nav-link.active p {
 }
 
 
-
-/* Event icon */
-.nav-item:nth-of-type(10) .fa-circle:before {
-    content: "\f073";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
 /* Faq icon */
-.nav-item:nth-of-type(12) .fa-circle:before {
+.nav-item:nth-of-type(29) .fa-circle:before {
     content: "\f059";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -215,23 +323,13 @@ a.nav-link.active p {
     /* Use solid icons */
 }
 
-/* Fursa Friend icon */
-.nav-item:nth-of-type(14) .fa-circle:before {
-    content: "\f500";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
 
-
-ul.nav-sidebar>li:nth-child(15) {
+ul.nav-sidebar>li:nth-child(30) {
     display: none !important;
 }
 
 /* Notification Icon */
-.nav-item:nth-of-type(16) {
+.nav-item:nth-of-type(31) {
     content: "\f0f3";
     /* Unicode for Home icon */
     font-family: "Font Awesome 5 Free";
@@ -239,84 +337,6 @@ ul.nav-sidebar>li:nth-child(15) {
     font-weight: 900;
     /* Use solid icons */
     display: none;
-}
-
-/* Opportunity icon */
-.nav-item:nth-of-type(18) .fa-circle:before {
-    content: "\f19d";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-.nav-item:nth-of-type(19) .fa-circle:before {
-    content: "\f4c2";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Organization icon */
-.nav-item:nth-of-type(21) .fa-circle:before {
-    content: "\f0e8";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Sponsor icon */
-.nav-item:nth-of-type(23) .fa-circle:before {
-    content: "\f4c6";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* User icon */
-.nav-item:nth-of-type(25) .fa-circle:before {
-    content: "\f509";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-.nav-item:nth-of-type(26) .fa-circle:before {
-    content: "\f0c0";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* badge icon */
-.nav-item:nth-of-type(28) .fa-circle:before {
-    content: "\f559";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
-}
-
-/* Volunteer icon */
-.nav-item:nth-of-type(29) .fa-circle:before {
-    content: "\f4c0";
-    /* Unicode for Home icon */
-    font-family: "Font Awesome 5 Free";
-    /* Ensure the font is correctly loaded */
-    font-weight: 900;
-    /* Use solid icons */
 }
 
 /* Buttons */
@@ -336,6 +356,13 @@ ul.nav-sidebar>li:nth-child(15) {
     background-color: var(--forsa-sidebar) !important;
     color: var(--forsa-light_text) !important;
 }
+
+/* Hide Jazzmin version in footer */
+.main-footer .float-right,
+.main-footer .d-none.d-sm-inline-block {
+    display: none !important;
+}
+
 
 /* Content Area */
 .content-wrapper {
@@ -373,4 +400,35 @@ h4,
 h5,
 h6 {
     color: var(--forsa-purple) !important;
+}
+
+/* User Avatar - Make it circular */
+.navbar-nav .user-panel .image img,
+.navbar .user-panel .image img,
+.user-panel .image img,
+img.user-image,
+.navbar-nav img.user-image {
+    border-radius: 50% !important;
+    width: 33px !important;
+    height: 33px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+}
+
+/* User avatar in dropdown */
+.navbar-nav .dropdown-menu img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+}
+
+/* User panel in sidebar */
+.user-panel img {
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    object-fit: cover !important;
+    border: 1px solid var(--forsa-white) !important;
 }

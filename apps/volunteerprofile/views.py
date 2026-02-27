@@ -5,12 +5,16 @@ from mimetypes import guess_type
 
 from django.core.files.storage import default_storage
 from django.db.models import CharField
+from django.db.models import FloatField
+from django.db.models import Min
 from django.db.models import Q
 from django.db.models import Sum
 from django.db.models import Value
+from django.db.models.functions import Coalesce
 from django.db.models.functions import Concat
 from django.http import HttpResponse
 from django.http import JsonResponse
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -19,9 +23,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.base.models import Config
 from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
+from apps.base.utils import build_stats_q_from_date_range
+from apps.base.utils import calculate_fixed_cycle_dates
 from apps.opportunity.models import LearnServeOpportunity
 from apps.opportunity.models import LearnServeOpportunityRegistration
 from apps.opportunity.models import ScanPermission
@@ -243,6 +250,19 @@ class AvailableVolunteersListView(generics.ListAPIView):
                     "error": {
                         "en": "Both opportunity_id and type parameters are required",
                         "ar": "كل من معرف الفرصة ونوع الفرصة مطلوبان",
+                    }
+                }
+            )
+
+        # Validate that opportunity_id is a valid integer
+        try:
+            opportunity_id = int(opportunity_id)
+        except (ValueError, TypeError):
+            raise ValidationError(
+                {
+                    "error": {
+                        "en": "opportunity_id must be a valid integer",
+                        "ar": "يجب أن يكون معرف الفرصة رقمًا صحيحًا",
                     }
                 }
             )
@@ -551,9 +571,11 @@ class VolunteerStatisticsListView(generics.ListAPIView):
         # Generate list of the next 7 years (current year and future 6 years)
         years = list(range(current_year, current_year + 7))
 
-        # Get year-wise total volunteer hours
+        # Get year-wise total volunteer hours from MONTHLY records only
+        # Exclude year-level records (month=NULL) to avoid double-counting
         yearly_totals = (
-            VolunteerStatistics.objects.values("year")
+            VolunteerStatistics.objects.filter(month__isnull=False)  # Only monthly records
+            .values("year")
             .annotate(total_hours=Sum("volunteer_hours"))
             .order_by("year")
         )
@@ -566,19 +588,44 @@ class VolunteerStatisticsListView(generics.ListAPIView):
             {"year": year, "total_hours": yearly_totals_dict.get(year, 0)} for year in years
         ]
 
-        # Grand total hours
-        grand_total = sum(y["total_hours"] for y in year_list)
+        # Grand total hours across all monthly records (exclude year-level records)
+        grand_agg = VolunteerStatistics.objects.filter(
+            month__isnull=False  # Only monthly records
+        ).aggregate(
+            total_hours=Coalesce(Sum("volunteer_hours"), Value(0), output_field=FloatField())
+        )
+        grand_total = int(grand_agg.get("total_hours") or 0)
 
-        # sum of all volunteer opportunities with status completed
-        volunteer_opportunities_completed = VolunteerOpportunity.objects.filter(
-            opportunity_status="completed", is_deleted=False
-        ).count()
+        # Volunteer Opportunities Completed: all opportunities where at least one volunteer
+        # attended AND their attendance was explicitly marked as "attend" (is_attended=True)
+        volunteer_opportunities_completed = (
+            VolunteerOpportunity.objects.filter(
+                opportunity_status="completed",
+                registrations__attendances__is_attended=True,
+                registrations__attendances__is_deleted=False,
+                registrations__is_deleted=False,
+                is_deleted=False,
+            )
+            .distinct()
+            .count()
+        )
 
-        # sum of all learn and serve opportunities with status completed
-        learn_serve_opportunities_completed = LearnServeOpportunity.objects.filter(
-            opportunity_status="completed", is_deleted=False
-        ).count()
+        # Learn & Share Opportunities Completed: all "Learn & Share" opportunities
+        # (Course and Internship only) where at least one participant attended AND
+        # their attendance was explicitly marked as "attend" (is_attended=True)
+        learn_serve_opportunities_completed = (
+            LearnServeOpportunity.objects.filter(
+                opportunity_status="completed",
+                learn_serve_registrations__is_attended=True,
+                learn_serve_registrations__is_deleted=False,
+                is_deleted=False,
+                _learning_type__value_en__in=["Course", "Internship"],
+            )
+            .distinct()
+            .count()
+        )
 
+        # Relief Trips: all Relief Trips where is_relief=True
         relief_trips = VolunteerOpportunity.objects.filter(
             is_relief=True, is_deleted=False
         ).count()
@@ -607,49 +654,121 @@ class TopVolunteersView(generics.ListAPIView):
 
     def get_badge_info(self, user):
         """
-        Returns badge info for a given user.
+        Returns badge info for a given user from their statistics table.
+        For volunteers: checks VolunteerStatistics
+        For organizations: checks OrganizationStatistics
         """
+
+        current_year = timezone.now().year
+
+        # Check if user is volunteer or organization
+        if user.user_type == "volunteer":
+            # Get from VolunteerStatistics year-level record
+            year_stats = user.volunteer_statistics.filter(
+                year=current_year, month__isnull=True  # Year-level record contains the badge
+            ).first()
+
+            if year_stats and year_stats.badge:
+                return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        elif user.user_type == "organization":
+            # Get from OrganizationStatistics year-level record
+            year_stats = user.organization_statistics.filter(
+                year=current_year, month__isnull=True  # Year-level record contains the badge
+            ).first()
+
+            if year_stats and year_stats.badge:
+                return {"id": year_stats.badge.id, "name": year_stats.badge.name}
+
+        # Fallback to user.badge if no year-level record exists yet
         badge = getattr(user, "badge", None)
         if badge:
-            return {
-                "id": badge.id,
-                "name": badge.name,
-            }
+            return {"id": badge.id, "name": badge.name}
+
         return None
 
     def get(self, request, *args, **kwargs):
-        current_year = datetime.now().year
+        # Read admin-configured period settings
+        cfg = Config.objects.first()
 
-        # 1. Top Individuals (volunteers)
-        volunteer_qs = VolunteerStatistics.objects.filter(
-            year=current_year, user__user_type="volunteer"
-        ).select_related("user")
-        # Top 10 by volunteering hours
-        top_volunteers_by_hours = sorted(
-            volunteer_qs, key=lambda v: v.volunteer_hours or 0, reverse=True
-        )[:10]
-        # Top 10 by organizing hours
-        top_volunteers_by_organizing = sorted(
-            volunteer_qs, key=lambda v: v.opportunities_organized or 0, reverse=True
-        )[:10]
-        individuals_data = [
-            {
-                "user_id": v.user.id,
-                "name": v.user.get_full_name() or v.user.email,
-                "nickname": v.user.volunteer_profile.nickname,
-                "volunteer_hours": int(v.volunteer_hours or 0.0),
-                "organizing_hours": int(v.opportunities_organized or 0),
-                "total_hours": int(
-                    (v.volunteer_hours or 0.0) + (v.opportunities_organized or 0)
+        # Get cycle configuration with defaults
+        cycle_type = cfg.cycle_type if cfg else "monthly"
+        cycle_scope = cfg.cycle_scope if cfg else "current"
+        cycle_year = cfg.cycle_year if cfg else None
+        cycle_index = cfg.cycle_index if cfg else None
+
+        # Calculate deterministic date range for the fixed calendar cycle
+        start_date, end_date = calculate_fixed_cycle_dates(
+            cycle_type=cycle_type,
+            cycle_scope=cycle_scope,
+            cycle_year=cycle_year,
+            cycle_index=cycle_index,
+        )
+
+        # Build Q filter from the date range
+        period_q = build_stats_q_from_date_range(start_date, end_date)
+
+        # Prepare cycle information for response
+        cycle_info = {
+            "cycle_type": cycle_type,
+            "cycle_scope": cycle_scope,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+
+        # Add cycle_year and cycle_index to response if they were used
+        if cycle_scope == "custom":
+            cycle_info["cycle_year"] = start_date.year
+            cycle_info["cycle_index"] = cycle_index
+
+        # Aggregate per user across matching statistic rows (MONTHLY records only)
+        # Exclude year-level records (month=NULL) to avoid double-counting
+        volunteer_agg = (
+            VolunteerStatistics.objects.filter(
+                period_q,
+                user__user_type="volunteer",
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
+            )
+            .values("user")
+            .annotate(
+                total_hours=Coalesce(
+                    Sum("volunteer_hours"), Value(0), output_field=FloatField()
                 ),
-                "user": v.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(v.user),
-            }
-            for v in set(top_volunteers_by_hours + top_volunteers_by_organizing)
-        ]
-        individuals_data = sorted(
-            individuals_data, key=lambda x: x["total_hours"], reverse=True
-        )[:10]
+                total_organizing=Coalesce(
+                    Sum("opportunities_organized"), Value(0), output_field=FloatField()
+                ),
+                earliest_created=Min("created_at"),
+            )
+            .order_by("-total_hours", "earliest_created")[:10]
+        )
+
+        user_ids = [a["user"] for a in volunteer_agg]
+        profiles_map = {
+            vp.user.id: vp
+            for vp in VolunteerProfile.objects.filter(user_id__in=user_ids).select_related(
+                "user"
+            )
+        }
+
+        individuals_data = []
+        for a in volunteer_agg:
+            uid = a["user"]
+            vp = profiles_map.get(uid)
+            user_obj = vp.user if vp else None
+            individuals_data.append(
+                {
+                    "user_id": uid,
+                    "name": user_obj.get_full_name() if user_obj else None,
+                    "nickname": vp.nickname if vp else None,
+                    "volunteer_hours": int(a["total_hours"] or 0),
+                    "organizing_hours": int(a["total_organizing"] or 0),
+                    "total_hours": int((a["total_hours"] or 0) + (a["total_organizing"] or 0)),
+                    "user": user_obj,
+                    "badge_info": self.get_badge_info(user_obj) if user_obj else None,
+                    "created_at": a.get("earliest_created"),
+                }
+            )
 
         # 2. Volunteer Teams (org_type = Volunteer Team)
         team_type = MasterChoice.objects.filter(
@@ -660,26 +779,54 @@ class TopVolunteersView(generics.ListAPIView):
             team_profiles = OrganizationProfile.objects.filter(
                 _organizer_type=team_type, organization_status="approved"
             ).select_related("user")
-        team_stats = OrganizationStatistics.objects.filter(
-            year=current_year, user__in=[t.user for t in team_profiles]
+
+        # Aggregate statistics per user (not per record!)
+        team_stats_aggregated = (
+            OrganizationStatistics.objects.filter(
+                period_q,
+                user__in=[t.user for t in team_profiles],
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
+            )
+            .values("user")
+            .annotate(  # Group by user!
+                total_vol=Coalesce(Sum("vol_opportunity_organized"), Value(0)),
+                total_learn=Coalesce(Sum("learn_opportunity_organized"), Value(0)),
+                earliest=Min("created_at"),
+            )
         )
-        team_data = [
-            {
-                "organization_id": t.user.id,
-                "organization_name": t.company_name or t.user.get_full_name() or t.user.email,
-                "executed_opportunities": int(
-                    (s.vol_opportunity_organized or 0) + (s.learn_opportunity_organized or 0)
-                ),
-                "user": t.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(t.user),
+
+        # Create dictionary for quick lookup
+        team_stats_dict = {
+            stat["user"]: {
+                "total_vol": stat["total_vol"],
+                "total_learn": stat["total_learn"],
+                "earliest": stat["earliest"],
             }
-            for t in team_profiles
-            for s in team_stats
-            if s.user_id == t.user.id
-        ]
-        team_data = sorted(team_data, key=lambda x: x["executed_opportunities"], reverse=True)[
-            :10
-        ]
+            for stat in team_stats_aggregated
+        }
+
+        team_data = []
+        for t in team_profiles:
+            stats = team_stats_dict.get(t.user.id)
+            if stats:
+                total_opps = int(stats["total_vol"] + stats["total_learn"])
+                team_data.append(
+                    {
+                        "organization_id": t.user.id,
+                        "organization_name": t.company_name
+                        or t.user.get_full_name()
+                        or t.user.email,
+                        "executed_opportunities": total_opps,
+                        "user": t.user,
+                        "badge_info": self.get_badge_info(t.user),
+                        "created_at": stats["earliest"],
+                    }
+                )
+
+        team_data = sorted(
+            team_data, key=lambda x: (-x["executed_opportunities"], x["created_at"])
+        )[:10]
 
         # 3. Companies and Government Entities (org_type = Private or Public)
         company_type = MasterChoice.objects.filter(
@@ -696,26 +843,58 @@ class TopVolunteersView(generics.ListAPIView):
             ).select_related("user")
 
             print(f"Found {org_profiles.count()} organization profiles.")
-        org_stats = OrganizationStatistics.objects.filter(
-            year=current_year, user__in=[o.user for o in org_profiles]
+
+        # Aggregate statistics per user (not per record!)
+        org_stats_aggregated = (
+            OrganizationStatistics.objects.filter(
+                period_q,
+                user__in=[o.user for o in org_profiles],
+                is_deleted=False,
+                month__isnull=False,  # Only monthly records
+            )
+            .values("user")
+            .annotate(  # Group by user!
+                total_vol=Coalesce(Sum("vol_opportunity_organized"), Value(0)),
+                total_learn=Coalesce(Sum("learn_opportunity_organized"), Value(0)),
+                total_sponsored=Coalesce(Sum("sponsored"), Value(0)),
+                earliest=Min("created_at"),
+            )
         )
-        org_data = [
-            {
-                "organization_id": o.user.id,
-                "organization_name": o.company_name or o.user.get_full_name() or o.user.email,
-                "sponsored_count": int(
-                    (s.sponsored or 0)
-                    + (s.vol_opportunity_organized or 0)
-                    + (s.learn_opportunity_organized or 0)
-                ),
-                "user": o.user,  # Include user object for profile_pic
-                "badge_info": self.get_badge_info(o.user),
+
+        # Create dictionary for quick lookup
+        org_stats_dict = {
+            stat["user"]: {
+                "total_vol": stat["total_vol"],
+                "total_learn": stat["total_learn"],
+                "total_sponsored": stat["total_sponsored"],
+                "earliest": stat["earliest"],
             }
-            for o in org_profiles
-            for s in org_stats
-            if s.user_id == o.user.id
+            for stat in org_stats_aggregated
+        }
+
+        org_data = []
+        for o in org_profiles:
+            stats = org_stats_dict.get(o.user.id)
+            if stats:
+                total_impact = int(
+                    stats["total_vol"] + stats["total_learn"] + stats["total_sponsored"]
+                )
+                org_data.append(
+                    {
+                        "organization_id": o.user.id,
+                        "organization_name": o.company_name
+                        or o.user.get_full_name()
+                        or o.user.email,
+                        "sponsored_count": total_impact,
+                        "user": o.user,
+                        "badge_info": self.get_badge_info(o.user),
+                        "created_at": stats["earliest"],
+                    }
+                )
+
+        org_data = sorted(org_data, key=lambda x: (-x["sponsored_count"], x["created_at"]))[
+            :10
         ]
-        org_data = sorted(org_data, key=lambda x: x["sponsored_count"], reverse=True)[:10]
 
         # Handle pagination or return full data if no pagination parameters are provided
         paginated_individuals = self.paginate_queryset(individuals_data)
@@ -743,6 +922,7 @@ class TopVolunteersView(generics.ListAPIView):
                 ).data
                 if paginated_orgs is not None
                 else [],
+                **cycle_info,  # Include cycle_type or unit/duration dynamically
             }
             return self.get_paginated_response(response_data)
         else:
@@ -754,6 +934,7 @@ class TopVolunteersView(generics.ListAPIView):
                 "top_companies_and_government": TopCompanyGovernmentSerializer(
                     org_data, many=True
                 ).data,
+                **cycle_info,  # Include cycle_type or unit/duration dynamically
             }
             return CustomResponse(
                 data=response_data,
@@ -982,4 +1163,22 @@ class AllVolunteersListView(generics.ListAPIView):
             message_en="Volunteers retrieved successfully.",
             message_ar="تم استرجاع المتطوعين بنجاح.",
             status_code=200,
+        )
+
+
+class SyncUserStatisticsView(APIView):
+    """
+    API to manually trigger a statistics and badge sync for the authenticated user.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        from .tasks import sync_user_task
+
+        sync_user_task.delay(request.user.id)
+        return CustomResponse(
+            message_en="Statistics sync triggered successfully.",
+            message_ar="تم تفعيل مزامنة الإحصائيات بنجاح.",
+            status_code=status.HTTP_200_OK,
         )
