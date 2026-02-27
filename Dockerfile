@@ -1,5 +1,5 @@
 # Multi-stage build for production
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -18,13 +18,15 @@ RUN apt-get update && apt-get install -y \
 
 # Copy and build Python dependencies
 COPY requirements.txt /app/
+
+RUN pip install --upgrade pip setuptools wheel
 RUN pip wheel --no-cache-dir --no-deps --wheel-dir /app/wheels -r requirements.txt
 
 # Final stage
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # Create non-root user
-RUN groupadd -r fursa && useradd -r -g fursa fursa
+RUN groupadd -r fursa && useradd -r -s /bin/bash -g fursa fursa
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -35,7 +37,7 @@ ENV PYTHONUNBUFFERED=1 \
 # Set work directory
 WORKDIR /app
 
-# Install system dependencies including wkhtmltopdf requirements
+# Install system dependencies and wkhtmltopdf in one layer
 RUN apt-get update && apt-get install -y \
     build-essential \
     libpq-dev \
@@ -57,39 +59,40 @@ RUN apt-get update && apt-get install -y \
     libproxy1-plugin-networkmanager \
     supervisor \
     netcat-openbsd \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install wkhtmltopdf - using Debian bookworm build which is compatible
-RUN wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
-    && apt-get update \
+    gosu \
+    && wget -q https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && apt-get install -y ./wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
     && rm wkhtmltox_0.12.6.1-3.bookworm_amd64.deb \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Copy Python dependencies from builder
 COPY --from=builder /app/wheels /wheels
-RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 
-# Copy application files
-COPY --chown=fursa:fursa . /app/
+# Install dependencies and setup tools
+RUN pip install --no-cache-dir --upgrade pip wheel \
+    && pip install --no-cache-dir /wheels/* \
+    && pip install --no-cache-dir "setuptools<75" \
+    && rm -rf /wheels
 
-# Create necessary directories with proper permissions
+# Create necessary directories with proper permissions before copying code
 RUN mkdir -p /app/staticfiles /app/media /app/logs /var/log/supervisor /var/run/supervisor \
     && chown -R fursa:fursa /app /var/log/supervisor /var/run/supervisor
 
-# Copy configuration files
+# Copy configuration files (rarely change)
 COPY --chown=fursa:fursa supervisor.conf /etc/supervisor/supervisord.conf
 COPY --chown=fursa:fursa --chmod=755 entrypoint.sh /app/entrypoint.sh
 
-# Note: Running as root for now to avoid port binding issues
-# In production, use a reverse proxy (nginx) and run app on high port as non-root user
+# Copy application files (changes frequently)
+COPY --chown=fursa:fursa . /app/
 
-# Expose port
+# Ensure entrypoint is executable even if overwritten by COPY .
+RUN chmod +x /app/entrypoint.sh
+
+# Expose port (8008 is a high port)
 EXPOSE 8008
-
-# Health check - use dedicated health endpoint
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8008/health/ || exit 1
 
 # Set entrypoint
 ENTRYPOINT ["/app/entrypoint.sh"]
+
+# Default command starts the web service via supervisor
+CMD []
