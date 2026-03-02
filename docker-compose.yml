@@ -108,7 +108,11 @@ services:
       - fursa_network
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1" ]
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1",
+        ]
       interval: 30s
       timeout: 10s
       start_period: 40s
@@ -141,7 +145,7 @@ services:
       - fursa_network
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1" ]
+      test: ["CMD-SHELL", "ps aux | grep 'celery .* beat' || exit 1"]
       interval: 30s
       timeout: 10s
       start_period: 40s
