@@ -158,6 +158,7 @@ services:
 
 volumes:
   postgres_data:
+    name: fursa_postgres_data
     driver: local
   redis_data:
     driver: local
