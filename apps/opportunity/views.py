@@ -2889,7 +2889,7 @@ class ListAllOpportunities(APIView):
         if user_id:
             volunteer_opportunities = volunteer_opportunities.exclude(
                 approval_status=OrganizationStatusChoices.PENDING
-            )
+            ).filter(is_public=True)
             learn_serve_opportunities = learn_serve_opportunities.exclude(
                 approval_status=OrganizationStatusChoices.PENDING
             )
