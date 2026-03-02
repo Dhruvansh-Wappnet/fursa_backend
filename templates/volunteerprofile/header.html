@@ -1,3 +1,4 @@
+{% load custom_tags %}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -57,8 +58,7 @@
                 <h1>Achievement Report</h1>
             </td>
             <td class="right">
-                <img src="https://storage.googleapis.com/forsa/public/report_logo.png"
-                    alt="Logo" class="logo" />
+                <img src="{% storage_base_url %}/public/report_logo.png" alt="Forsa" class="logo" />
             </td>
         </tr>
     </table>

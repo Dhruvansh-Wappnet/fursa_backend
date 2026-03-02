@@ -1,4 +1,4 @@
-{% load static %}
+{% load static custom_tags %}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -56,7 +56,7 @@
         }
 
         .certificate-container {
-            background-image: url('https://storage.googleapis.com/forsa/public/certificate_background_svg.svg');
+            background-image: url('{% storage_base_url %}/public/certificate_background_svg.svg');
             background-size: 100% 100%;
             background-position: center center;
             background-repeat: no-repeat;
@@ -227,7 +227,7 @@
                 {{ start_date }} - {{ end_date }}
             </p>
             <div class="instructor-section">
-                <div class="" style="width:40%"><img src="https://storage.googleapis.com/forsa/public/logo.svg" />
+                <div class="" style="width:40%"><img src="{% storage_base_url %}/public/logo.svg" />
                 </div>
                 <div class="text-center provided-by" style="width:60%">
                     <span>Provided by</span>

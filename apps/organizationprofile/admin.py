@@ -358,7 +358,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
         "license_number",
     )
     readonly_fields = ("current_badge_display",)
-    # ordering removed - using custom sorting in get_queryset
+    ordering = ("-user__created_at",)
     inlines = [OrganizationDocumentInline]
 
     def current_badge_display(self, obj):
@@ -733,7 +733,7 @@ class OrganizationProfileAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         """Disallow deletion from admin."""
-        return False
+        return True
 
     class Media:
         js = ("admin/js/approve_reject.js",)

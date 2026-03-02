@@ -1,3 +1,4 @@
+{% load custom_tags %}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -115,7 +116,7 @@
             object-fit: contain;
         }
 
-        .achievement-icon-hours{
+        .achievement-icon-hours {
             height: 45px;
             width: 45px;
             margin: 0 auto 8px;
@@ -137,7 +138,7 @@
             margin-bottom: 8px;
         }
 
-         .achievement-number-hours {
+        .achievement-number-hours {
             font-size: 22px;
             font-weight: bold;
             padding-top: 5px;
@@ -205,14 +206,15 @@
         .courses-table {
             width: 100%;
             border-collapse: collapse;
-              page-break-inside: auto;
+            page-break-inside: auto;
             margin: 0;
 
         }
 
         .courses-table tr {
-        page-break-inside: avoid; /* prevents row split */
-        page-break-after: auto;
+            page-break-inside: avoid;
+            /* prevents row split */
+            page-break-after: auto;
         }
 
 
@@ -239,11 +241,9 @@
         }
 
         .courses-table thead {
-        display: table-header-group; /* repeat header on each page */
+            display: table-header-group;
+            /* repeat header on each page */
         }
-
-
-
     </style>
 </head>
 
@@ -260,32 +260,29 @@
             <tr>
                 <td class="achievement-card blue">
                     <div class="achievement-icon">
-                        <img src="https://storage.googleapis.com/forsa/public/volunteer_hours.png"
-                            alt="">
+                        <img src="{% storage_base_url %}/public/volunteer_hours.png" alt="Forsa">
                     </div>
                     <h3 class="achievement-number blue">{{ statistics.total_volunteer_hours }}</h3>
                     <p class="achievement-text blue">Volunteer hours</p>
                 </td>
                 <td class="achievement-card purple">
                     <div class="achievement-icon-hours">
-                        <img src="https://storage.googleapis.com/forsa/public/Volunteer_Opportunities.png"
-                            alt="">
+                        <img src="{% storage_base_url %}/public/Volunteer_Opportunities.png" alt="Forsa">
                     </div>
                     <h3 class="achievement-number-hours purple">{{ statistics.total_opportunities }}</h3>
                     <p class="achievement-text-hours purple">Volunteer Opportunities</p>
                 </td>
                 <td class="achievement-card teal">
                     <div class="achievement-icon">
-                        <img src="https://storage.googleapis.com/forsa/public/Certificate.png"
-                            alt="">
+                        <img src="{% storage_base_url %}/public/Certificate.png" alt="Forsa">
                     </div>
                     <h3 class="achievement-number teal">{{ statistics.total_certificates }}</h3>
                     <p class="achievement-text teal">Certificates</p>
                 </td>
                 <!-- <td class="achievement-card orange">
                     <div class="achievement-icon">
-                        <img src="https://storage.googleapis.com/forsa/public/organized_by_me.png"
-                            alt="">
+                        <img src="{% storage_base_url %}/public/organized_by_me.png"
+                            alt="Forsa">
                     </div>
                     <h3 class="achievement-number orange">{{ statistics.opportunities_organized }}</h3>
                     <p class="achievement-text orange">Organized by me</p>
