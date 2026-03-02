@@ -416,6 +416,7 @@ class VolunteerProfileAdmin(admin.ModelAdmin):
         "qr_code_preview",
         "current_badge_display",
     )  # Keep uuid, qr_code, preview, and current_badge_display read-only
+    ordering = ("-user__created_at",)
     raw_id_fields = ()
 
     def get_fieldsets(self, request, obj=None):

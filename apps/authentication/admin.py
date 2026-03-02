@@ -77,7 +77,7 @@ class CustomUserAdmin(UserAdmin):
     form = CustomUserAdminForm
     list_display = (
         "email_link",
-        "username",
+        "get_nickname",
         "phone_number",
         "user_type_label",
         "is_banned",  # Added field
@@ -85,6 +85,7 @@ class CustomUserAdmin(UserAdmin):
         "is_active",
         "is_staff",
         "is_superuser",
+        "created_at",
     )
     list_display_links = ("email_link",)
     list_filter = (
@@ -95,7 +96,7 @@ class CustomUserAdmin(UserAdmin):
         "is_superuser",
     )  # Added filter
     search_fields = ("email", "username", "phone_number")
-    ordering = ("email",)
+    ordering = ("-created_at",)
     filter_horizontal = ("interests",)
     # actions = ["ban_user", "unban_user"]  # Added actions
 
@@ -176,6 +177,21 @@ class CustomUserAdmin(UserAdmin):
         """
         qs = super().get_queryset(request)
         return qs.filter(is_deleted=False)
+
+    def get_nickname(self, obj):
+        """Return the nickname from the user's profile, falling back to username."""
+        try:
+            if hasattr(obj, "volunteer_profile") and getattr(obj, "volunteer_profile"):
+                if obj.volunteer_profile.nickname:
+                    return obj.volunteer_profile.nickname
+            elif hasattr(obj, "organizer_profile") and getattr(obj, "organizer_profile"):
+                if obj.organizer_profile.nickname:
+                    return obj.organizer_profile.nickname
+        except Exception:
+            pass
+        return "-"
+
+    get_nickname.short_description = "Username"
 
     def email_link(self, obj):
         """Render email as a link to the specific profile change page (volunteer or organization)."""

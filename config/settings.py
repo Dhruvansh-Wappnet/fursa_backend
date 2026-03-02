@@ -297,10 +297,6 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.volunteerprofile.tasks.update_all_statistics",
         "schedule": crontab(hour=1, minute=0),  # Run daily at 1 AM
     },
-    "cleanup-old-statistics": {
-        "task": "apps.volunteerprofile.tasks.cleanup_old_statistics",
-        "schedule": crontab(hour=0, minute=30),  # Run daily at 12:30 AM
-    },
     "recalculate-badges": {
         "task": "apps.volunteerprofile.tasks.recalculate_badges",
         "schedule": crontab(hour=1, minute=30),  # Run daily at 1:30 AM
@@ -346,6 +342,7 @@ SWAGGER_SETTINGS = {
 # Determine storage type from environment variable
 STORAGE_TYPE = env("STORAGE_TYPE").lower()
 STORAGE_PATH = env("STORAGE_PATH")
+STORAGE_BASE_URL = env("STORAGE_BASE_URL", default="https://storage.googleapis.com/forsa")
 
 
 # Signed URL Configuration
