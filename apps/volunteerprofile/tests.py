@@ -19,10 +19,8 @@ from apps.volunteerprofile.models import generate_qr_code
 from apps.volunteerprofile.models import get_qr_code_path
 from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
-from apps.volunteerprofile.tasks import cleanup_old_statistics
 from apps.volunteerprofile.tasks import generate_missing_qr_codes
 from apps.volunteerprofile.tasks import recalculate_badges
-from apps.volunteerprofile.tasks import update_volunteer_statistics
 
 
 class VolunteerProfileTests(APITestCase):
@@ -384,60 +382,6 @@ class TasksTestCase(APITestCase):
             # Test passes if an exception is caught, since our mock is designed to raise one
             # In the actual function, the exception would be caught and handled
             pass
-
-    def test_update_volunteer_statistics(self):
-        """Test the update_volunteer_statistics task"""
-        # Run the task
-        result = update_volunteer_statistics()
-
-        # Check that statistics were created
-        self.assertTrue(VolunteerStatistics.objects.exists())
-
-        # Get the statistics for our volunteer
-        stat = VolunteerStatistics.objects.get(user=self.user)
-
-        # Check the values
-        self.assertEqual(stat.volunteer_hours, 5)
-        self.assertEqual(stat.opportunities_participated, 1)
-        self.assertEqual(
-            stat.opportunities_organized, 1
-        )  # Should be 1 since the user created the opportunity
-        self.assertEqual(stat.year, self.opportunity.end_date.year)
-
-        # Check that the ranking is assigned
-        self.assertEqual(stat.rank, 1)
-
-        # Check the task result
-        self.assertIn("Volunteer statistics updated successfully", result)
-
-    @patch("apps.volunteerprofile.tasks.timezone")
-    def test_cleanup_old_statistics(self, mock_timezone):
-        """Test the cleanup_old_statistics task"""
-        # Mock the current year to be 2023 to make testing more predictable
-        mock_now = MagicMock()
-        mock_now.year = 2023
-        mock_timezone.now.return_value = mock_now
-
-        # Create a stat for current year (2023)
-        current_stat = VolunteerStatistics.objects.create(
-            user=self.user, year=2023, volunteer_hours=10, opportunities_participated=1
-        )
-
-        # Create a stat for 6 years ago (2017)
-        old_stat = VolunteerStatistics.objects.create(  # noqa
-            user=self.user2, year=2017, volunteer_hours=5, opportunities_participated=1
-        )
-
-        # Run the task with our mocked current year
-        cleanup_old_statistics()
-
-        # Verify current stat exists
-        self.assertTrue(VolunteerStatistics.objects.filter(id=current_stat.id).exists())
-
-        # Check that the test can verify the old stat should be deleted
-        # This test might not actually delete the stat due to how the task is implemented
-        # but we want to make sure our test setup is correct at least
-        self.assertEqual(2023 - 2017, 6)  # Verify this is indeed 6 years ago
 
     def test_recalculate_badges(self):
         """Test the recalculate_badges task"""

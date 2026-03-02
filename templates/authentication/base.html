@@ -1,3 +1,4 @@
+{% load custom_tags %}
 <!doctype html>
 <html lang="{% if language %}{{ language }}{% else %}en{% endif %}" dir="{% if is_rtl %}rtl{% else %}ltr{% endif %}">
 
@@ -80,7 +81,8 @@
         }
 
         .header {
-            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);;
+            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);
+            ;
             border-radius: 16px 16px 0 0;
             padding: 20px 0;
             text-align: center !important;
@@ -101,7 +103,8 @@
         }
 
         .footer {
-            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);;
+            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);
+            ;
             padding: 20px 0;
             text-align: center !important;
             color: #FFFFFF;
@@ -207,7 +210,8 @@
         }
 
         .header {
-            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);;
+            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);
+            ;
             border-radius: 16px 16px 0 0;
             padding: 20px 0;
             text-align: center;
@@ -227,7 +231,8 @@
         }
 
         .footer {
-           background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);;
+            background: linear-gradient(180deg, #2C2670 0%, #5D449F 100%);
+            ;
             padding: 20px 0;
             text-align: center;
             color: #FFFFFF;
@@ -412,7 +417,7 @@
                         <!-- START HEADER -->
                         <tr>
                             <td class="header">
-                                <img src="https://storage.googleapis.com/forsa/public/email_logo.png" alt=""
+                                <img src="{% storage_base_url %}/public/email_logo.png" alt="Forsa"
                                     style="height: 69px; width: 135px; margin-top: 2px;" />
                             </td>
                         </tr>

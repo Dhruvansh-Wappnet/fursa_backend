@@ -1,3 +1,4 @@
+{% load custom_tags %}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -69,17 +70,14 @@
     <table style="padding-top: 20px;">
         <tr class="footer">
             <td style="width: 0%; text-align: left;">
-                <img class="qr-code"
-                    src="{{ qr_code_url|default:'#' }}"
-                    alt="QR Code">
+                <img class="qr-code" src="{{ qr_code_url|default:'#' }}" alt="QR Code">
             </td>
             <td style="width: 100%; text-align: center;">
                 <span class="footer-title">"Thank you - you made the difference."</span>
             </td>
             <td style="width: 1%; text-align: right;">
                 <div class="trophy">
-                    <img src="https://storage.googleapis.com/forsa/public/report-trophy.png"
-                        alt="Trophy">
+                    <img src="{% storage_base_url %}/public/report-trophy.png" alt="Forsa">
                 </div>
             </td>
         </tr>
