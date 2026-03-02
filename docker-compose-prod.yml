@@ -107,6 +107,12 @@ services:
     networks:
       - fursa_network
     restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
     logging:
       driver: "json-file"
       options:
@@ -134,6 +140,12 @@ services:
     networks:
       - fursa_network
     restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
     logging:
       driver: "json-file"
       options:
