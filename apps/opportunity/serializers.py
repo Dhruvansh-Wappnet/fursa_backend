@@ -42,6 +42,7 @@ from apps.my_calendar.models import MyCalendar
 from apps.notification.utils import create_notification_for_users
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
+from apps.opportunity.utils import get_volunteer_emergency_contact_row
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
@@ -2877,6 +2878,36 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
         except Exception:
             return None
 
+    def get_export_row(self, obj, mark_attendance=False, attendance_date=None):
+        user = obj.user
+        assignment = getattr(obj, "assignments", None)
+        team_name = (
+            assignment.team.team_name_en if assignment and assignment.team else "Not Assigned"
+        )
+        role_name = (
+            assignment.role.role_name_en if assignment and assignment.role else "Not Assigned"
+        )
+
+        row = [
+            user.get_full_name() or user.username,
+            user.email,
+            (user.country_code or "") + " " + (user.phone_number or ""),
+            team_name,
+            role_name,
+        ] + get_volunteer_emergency_contact_row(user, obj)
+
+        if mark_attendance:
+            attendance_qs = VolunteerOpportunityAttendance.objects.filter(
+                registration=obj,
+                is_deleted=False,
+            )
+            is_attended = attendance_qs.filter(
+                attended_date=attendance_date,
+                is_attended=True,
+            ).exists()
+            row.append("Attended" if is_attended else "Not Attended")
+        return row
+
     def to_representation(self, instance):
         representation = super().to_representation(instance)
         request = self.context.get("request")
@@ -3976,6 +4007,21 @@ class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerialize
                 "participants_needed": assignment.time_slot.participants_needed,
             }
         return None
+
+    def get_export_row(self, obj, all_data=False):
+        user = obj.user
+        if all_data:
+            row = [
+                user.get_full_name() or user.username,
+                (user.country_code or "") + " " + (user.phone_number or ""),
+                user.email,
+            ]
+        else:
+            row = [
+                user.get_full_name() or user.username,
+                "Attended" if obj.is_attended else "Not Attended",
+            ]
+        return row + get_volunteer_emergency_contact_row(user, obj)
 
 
 class UpdateAttendanceSerializer(serializers.Serializer):
