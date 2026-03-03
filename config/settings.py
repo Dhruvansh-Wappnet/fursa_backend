@@ -270,6 +270,7 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")  # Stores task results in t
 CELERY_CACHE_BACKEND = env(
     "CELERY_CACHE_BACKEND"
 )  # Uses Django cache framework for task state
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 CELERY_BEAT_SCHEDULE = {
     "generate_missing_qr_codes": {
