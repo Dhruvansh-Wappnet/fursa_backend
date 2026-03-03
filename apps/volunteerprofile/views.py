@@ -756,19 +756,22 @@ class TopVolunteersView(generics.ListAPIView):
             uid = a["user"]
             vp = profiles_map.get(uid)
             user_obj = vp.user if vp else None
-            individuals_data.append(
-                {
-                    "user_id": uid,
-                    "name": user_obj.get_full_name() if user_obj else None,
-                    "nickname": vp.nickname if vp else None,
-                    "volunteer_hours": int(a["total_hours"] or 0),
-                    "organizing_hours": int(a["total_organizing"] or 0),
-                    "total_hours": int((a["total_hours"] or 0) + (a["total_organizing"] or 0)),
-                    "user": user_obj,
-                    "badge_info": self.get_badge_info(user_obj) if user_obj else None,
-                    "created_at": a.get("earliest_created"),
-                }
-            )
+            
+            total_hours = int((a["total_hours"] or 0) + (a["total_organizing"] or 0))
+            if total_hours > 0:
+                individuals_data.append(
+                    {
+                        "user_id": uid,
+                        "name": user_obj.get_full_name() if user_obj else None,
+                        "nickname": vp.nickname if vp else None,
+                        "volunteer_hours": int(a["total_hours"] or 0),
+                        "organizing_hours": int(a["total_organizing"] or 0),
+                        "total_hours": total_hours,
+                        "user": user_obj,
+                        "badge_info": self.get_badge_info(user_obj) if user_obj else None,
+                        "created_at": a.get("earliest_created"),
+                    }
+                )
 
         # 2. Volunteer Teams (org_type = Volunteer Team)
         team_type = MasterChoice.objects.filter(
@@ -811,18 +814,19 @@ class TopVolunteersView(generics.ListAPIView):
             stats = team_stats_dict.get(t.user.id)
             if stats:
                 total_opps = int(stats["total_vol"] + stats["total_learn"])
-                team_data.append(
-                    {
-                        "organization_id": t.user.id,
-                        "organization_name": t.company_name
-                        or t.user.get_full_name()
-                        or t.user.email,
-                        "executed_opportunities": total_opps,
-                        "user": t.user,
-                        "badge_info": self.get_badge_info(t.user),
-                        "created_at": stats["earliest"],
-                    }
-                )
+                if total_opps > 0:
+                    team_data.append(
+                        {
+                            "organization_id": t.user.id,
+                            "organization_name": t.company_name
+                            or t.user.get_full_name()
+                            or t.user.email,
+                            "executed_opportunities": total_opps,
+                            "user": t.user,
+                            "badge_info": self.get_badge_info(t.user),
+                            "created_at": stats["earliest"],
+                        }
+                    )
 
         team_data = sorted(
             team_data, key=lambda x: (-x["executed_opportunities"], x["created_at"])
@@ -879,18 +883,19 @@ class TopVolunteersView(generics.ListAPIView):
                 total_impact = int(
                     stats["total_vol"] + stats["total_learn"] + stats["total_sponsored"]
                 )
-                org_data.append(
-                    {
-                        "organization_id": o.user.id,
-                        "organization_name": o.company_name
-                        or o.user.get_full_name()
-                        or o.user.email,
-                        "sponsored_count": total_impact,
-                        "user": o.user,
-                        "badge_info": self.get_badge_info(o.user),
-                        "created_at": stats["earliest"],
-                    }
-                )
+                if total_impact > 0:
+                    org_data.append(
+                        {
+                            "organization_id": o.user.id,
+                            "organization_name": o.company_name
+                            or o.user.get_full_name()
+                            or o.user.email,
+                            "sponsored_count": total_impact,
+                            "user": o.user,
+                            "badge_info": self.get_badge_info(o.user),
+                            "created_at": stats["earliest"],
+                        }
+                    )
 
         org_data = sorted(org_data, key=lambda x: (-x["sponsored_count"], x["created_at"]))[
             :10

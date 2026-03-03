@@ -20,11 +20,21 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
 
+class OrganizationEmailModelChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        try:
+            return obj.user.email
+        except AttributeError:
+            return str(obj)
+
+
 class EventAdminForm(forms.ModelForm):
     """Custom form to remove icons from ForeignKey fields."""
 
-    created_by = forms.ModelChoiceField(
-        queryset=OrganizationProfile.objects.all(), required=True, label="Created by"
+    created_by = OrganizationEmailModelChoiceField(
+        queryset=OrganizationProfile.objects.filter(user__user_type__in=["organization", "volunteer_team"]),
+        required=True,
+        label="Created by"
     )
     gender = forms.ModelChoiceField(
         queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
@@ -55,8 +65,8 @@ class EventAdminForm(forms.ModelForm):
 class EventSponsorImageInlineForm(forms.ModelForm):
     """Custom form to remove icons from organization field in inline."""
 
-    organization = forms.ModelChoiceField(
-        queryset=OrganizationProfile.objects.all(), required=False, label="Organization"
+    organization = OrganizationEmailModelChoiceField(
+        queryset=OrganizationProfile.objects.filter(user__user_type__in=["organization", "volunteer_team"]), required=False, label="Organization"
     )
 
     class Meta:

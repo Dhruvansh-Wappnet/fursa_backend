@@ -9,6 +9,7 @@ from io import BytesIO
 from mimetypes import guess_type
 
 import openpyxl
+from datetime import datetime
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.base import ContentFile
@@ -258,29 +259,82 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Multi-tier ordering logic:
-        # Priority 1: Urgent (is_urgent=True)
-        # Priority 2: Upcoming (status='upcoming')
-        # Priority 3: In-Progress (status='inprogress')
-        # Priority 4: Ended (status='completed'), sorted DESC by end_date within this group
+        # Multi-tier ordering logic with registration capacity consideration:
+        # We need to ensure that "Closed" (past due date) and "Full" are pushed down.
+        # Priority 1: Upcoming + Not Full (has available slots) + Not Closed
+        # Priority 2: In-Progress + Not Full + Not Closed
+        # Priority 3: Full (Upcoming or In-Progress, but not closed)
+        # Priority 4: Ended/Completed OR Past Due Date (Closed)
+
+        # Subquery to count current registrations for each opportunity
+        registration_count = (
+            LearnServeOpportunityRegistration.objects.filter(
+                opportunity=OuterRef("pk"), is_deleted=False
+            )
+            .values("opportunity")
+            .annotate(count=Count("id"))
+            .values("count")
+        )
+
+        current_date_time = timezone.now()
 
         queryset = queryset.annotate(
+            current_registrations=Subquery(registration_count),
+            # Determine if opportunity is full
+            is_full=Case(
+                When(
+                    Q(participants_needed__gt=0)
+                    & Q(current_registrations__gte=F("participants_needed")),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Determine if opportunity is closed based on due_date
+            is_closed=Case(
+                When(
+                    Q(due_date__lt=current_date_time) | Q(opportunity_status=OpportunityStatusChoices.COMPLETED),
+                    then=Value(True)
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Complex priority calculation
             status_priority=Case(
-                # Upcoming opportunities get priority 1
-                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(1)),
-                # In-Progress opportunities get priority 2
-                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(2)),
-                # Ended/Completed opportunities get priority 3
-                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(3)),
-                # Default priority 4 for any other status
-                default=Value(4),
+                # Priority 1: Upcoming + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(1),
+                ),
+                # Priority 2: In-Progress + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.INPROGRESS)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(2),
+                ),
+                # Priority 3: Full (But not closed)
+                When(
+                    Q(is_full=True)
+                    & Q(is_closed=False),
+                    then=Value(3),
+                ),
+                # Priority 4: Closed or Completed
+                When(
+                    Q(is_closed=True),
+                    then=Value(4),
+                ),
+                # Default priority 5 for any other status
+                default=Value(5),
                 output_field=IntegerField(),
-            )
+            ),
         ).order_by(
             "status_priority",  # First by status priority
             Case(
-                # For ended opportunities (priority 3), sort by end_date DESC
-                When(status_priority=3, then=F("end_date")),
+                # For ended/closed opportunities (priority 4), sort by end_date DESC
+                When(status_priority=4, then=F("end_date")),
                 default=Value(None),
             ).desc(nulls_last=True),
             "start_date",  # Then by start_date for other statuses
@@ -892,11 +946,12 @@ class ListOpportunities(APIView):
         #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         # Multi-tier ordering logic with registration capacity consideration:
+        # We need to ensure that "Closed" (past due date) and "Full" are pushed down.
         # Priority 0: Urgent + Upcoming + Not Full (has available slots)
-        # Priority 1: Urgent + Upcoming (regardless of slots)
-        # Priority 2: Upcoming (not urgent)
-        # Priority 3: In-Progress
-        # Priority 4: Ended/Completed (sorted DESC by end_date within this group)
+        # Priority 1: Upcoming + Not Full (has available slots)
+        # Priority 2: In-Progress + Not Full
+        # Priority 3: Full (Upcoming or In-Progress)
+        # Priority 4: Ended/Completed OR Past Due Date (Closed)
 
         # Subquery to count current registrations for each opportunity
         registration_count = (
@@ -907,6 +962,8 @@ class ListOpportunities(APIView):
             .annotate(count=Count("id"))
             .values("count")
         )
+        
+        current_date_time = timezone.now()
 
         opportunities = opportunities.annotate(
             current_registrations=Subquery(registration_count),
@@ -920,27 +977,50 @@ class ListOpportunities(APIView):
                 default=Value(False),
                 output_field=models.BooleanField(),
             ),
+            # Determine if opportunity is closed based on due_date
+            is_closed=Case(
+                When(
+                    Q(due_date__lt=current_date_time) | Q(opportunity_status=OpportunityStatusChoices.COMPLETED),
+                    then=Value(True)
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
             # Complex priority calculation
             status_priority=Case(
-                # Priority 0: Urgent + Upcoming + Not Full
+                # Priority 0: Urgent + Upcoming + Not Full + Not Closed
                 When(
                     Q(is_urgent=True)
                     & Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
-                    & Q(is_full=False),
+                & Q(is_full=False)
+                    & Q(is_closed=False),
                     then=Value(0),
                 ),
-                # Priority 1: Urgent + Upcoming (full or no limit)
+                # Priority 1: Upcoming + Not Full + Not Closed
                 When(
-                    Q(is_urgent=True)
-                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING),
+                    Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
                     then=Value(1),
                 ),
-                # Priority 2: Upcoming (not urgent)
-                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(2)),
-                # Priority 3: In-Progress
-                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(3)),
-                # Priority 4: Ended/Completed
-                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(4)),
+                # Priority 2: In-Progress + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.INPROGRESS)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(2),
+                ),
+                # Priority 3: Full (But not closed)
+                When(
+                    Q(is_full=True)
+                    & Q(is_closed=False),
+                    then=Value(3),
+                ),
+                # Priority 4: Closed or Completed
+                When(
+                    Q(is_closed=True),
+                    then=Value(4),
+                ),
                 # Default priority 5 for any other status
                 default=Value(5),
                 output_field=IntegerField(),
@@ -948,7 +1028,7 @@ class ListOpportunities(APIView):
         ).order_by(
             "status_priority",  # First by status priority
             Case(
-                # For ended opportunities (priority 4), sort by end_date DESC
+                # For ended/closed opportunities (priority 4), sort by end_date DESC
                 When(status_priority=4, then=F("end_date")),
                 default=Value(None),
             ).desc(nulls_last=True),
@@ -969,7 +1049,6 @@ class ListOpportunities(APIView):
                 message_ar=f"تم استرداد البيانات بنجاح (تم تخطي الترقيم بسبب: {str(e)})",
                 status_code=status.HTTP_200_OK,
             )
-
 
 class GetOpportunityDetails(APIView):
     permission_classes = [AllowAny]
