@@ -2463,50 +2463,123 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
             if download:
+                # Parse the selected date for attendance filtering (default to today)
+                attendance_date_str = self.request.query_params.get("date", None)
+                if attendance_date_str:
+                    try:
+                        attendance_date = date.fromisoformat(attendance_date_str)
+                    except ValueError:
+                        raise ValidationError(
+                            {
+                                "date": {
+                                    "en": "Invalid date format. Please use YYYY-MM-DD.",
+                                    "ar": "تنسيق التاريخ غير صالح. يرجى استخدام YYYY-MM-DD.",
+                                }
+                            }
+                        )
+                else:
+                    attendance_date = date.today()
+
                 # Generate Excel file using the filtered queryset
                 workbook = openpyxl.Workbook()
                 worksheet = workbook.active
                 worksheet.title = "Volunteers"
 
                 # Define headers for the Excel file
-                headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
+                headers = [
+                    "Volunteer Name",
+                    "Email",
+                    "Contact Number",
+                    "Team",
+                    "Role",
+                    "Civil ID",
+                    "Emergency Contact Name",
+                    "Emergency Contact Phone",
+                    "Emergency Contact Civil ID",
+                    "Relationship",
+                ]
                 if mark_attendance:
                     headers.append("Attendance Status")
                 worksheet.append(headers)
 
                 # Set column widths for readability
-                column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
+                column_widths = {
+                    "A": 20,
+                    "B": 30,
+                    "C": 30,
+                    "D": 25,
+                    "E": 25,
+                    "F": 15,
+                    "G": 25,
+                    "H": 25,
+                    "I": 25,
+                    "J": 20,
+                }
                 if mark_attendance:
-                    column_widths["F"] = 20
+                    column_widths["K"] = 20
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
 
                 # Populate Excel with data from the filtered queryset
                 for registration in queryset:
+                    assignment = getattr(registration, "assignments", None)
                     team_name = (
-                        registration.assignments.team.team_name_en
-                        if registration.assignments and registration.assignments.team
+                        assignment.team.team_name_en
+                        if assignment and assignment.team
                         else "Not Assigned"
                     )
                     role_name = (
-                        registration.assignments.role.role_name_en
-                        if registration.assignments and registration.assignments.role
+                        assignment.role.role_name_en
+                        if assignment and assignment.role
                         else "Not Assigned"
                     )
+
+                    user = registration.user
+                    # Check if volunteer was under 18 at registration
+                    is_minor = False
+                    if user.dob and registration.registration_date:
+                        reg_date = registration.registration_date.date()
+                        age_at_reg = (
+                            reg_date.year
+                            - user.dob.year
+                            - ((reg_date.month, reg_date.day) < (user.dob.month, user.dob.day))
+                        )
+                        is_minor = age_at_reg < 18
+
                     row = [
-                        registration.user.get_full_name() or registration.user.username,
-                        registration.user.email,
-                        registration.user.country_code + " " + registration.user.phone_number
-                        if registration.user.country_code
-                        else "" + registration.user.phone_number,
+                        user.get_full_name() or user.username,
+                        user.email,
+                        (user.country_code or "") + " " + (user.phone_number or ""),
                         team_name,
                         role_name,
+                        user.civil_id or "-",
+                        user.emergency_contact_name or "-" if is_minor else "-",
+                        (
+                            (user.emergency_contact_country_code or "")
+                            + " "
+                            + (user.emergency_contact_phone or "")
+                            if user.emergency_contact_phone
+                            else "-"
+                        )
+                        if is_minor
+                        else "-",
+                        user.emergency_contact_civil_id or "-" if is_minor else "-",
+                        (
+                            user.emergency_contact_relationship.value_en
+                            if user.emergency_contact_relationship
+                            else "-"
+                        )
+                        if is_minor
+                        else "-",
                     ]
                     if mark_attendance:
-                        # Check if user has attended today for this opportunity
-                        is_attended = VolunteerOpportunityAttendance.objects.filter(
+                        # Check if user has attended on the selected date for this opportunity
+                        attendance_qs = VolunteerOpportunityAttendance.objects.filter(
                             registration=registration,
-                            attended_date=date.today(),
+                            is_deleted=False,
+                        )
+                        is_attended = attendance_qs.filter(
+                            attended_date=attendance_date,
                             is_attended=True,
                         ).exists()
                         row.append("Attended" if is_attended else "Not Attended")
@@ -2518,13 +2591,16 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 buffer.seek(0)
 
                 # Define file path and name
-                filename = "List of Registered Volunteers.xlsx"
+                filename = f"List of Registered Volunteers - {attendance_date}.xlsx"
                 file_path = os.path.join(
                     settings.STORAGE_PATH,
                     "volunteer_opportunity_sheets",
                     str(opportunity_id),
                     filename,
                 )
+                # Delete existing file to avoid stale cache
+                if default_storage.exists(file_path):
+                    default_storage.delete(file_path)
                 default_storage.save(file_path, ContentFile(buffer.getvalue()))
                 download_url = default_storage.url(file_path)
 
@@ -3833,25 +3909,73 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
                 if all_data:
                     # Define headers for all data
-                    headers = ["Volunteer Name", "Contact Number", "Email"]
+                    headers = [
+                        "Volunteer Name",
+                        "Contact Number",
+                        "Email",
+                        "Civil ID",
+                        "Emergency Contact Name",
+                        "Emergency Contact Phone",
+                        "Emergency Contact Civil ID",
+                        "Relationship",
+                    ]
 
                     worksheet.append(headers)
 
                     # Set column widths
-                    column_widths = {"A": 20, "B": 20, "C": 25}
+                    column_widths = {
+                        "A": 20,
+                        "B": 20,
+                        "C": 25,
+                        "D": 15,
+                        "E": 25,
+                        "F": 25,
+                        "G": 25,
+                        "H": 20,
+                    }
                     for col, width in column_widths.items():
                         worksheet.column_dimensions[col].width = width
 
                     # Populate Excel with data from the filtered queryset
                     for registration in queryset:
+                        user = registration.user
+                        # Check if volunteer was under 18 at registration
+                        is_minor = False
+                        if user.dob and registration.registration_date:
+                            reg_date = registration.registration_date.date()
+                            age_at_reg = (
+                                reg_date.year
+                                - user.dob.year
+                                - (
+                                    (reg_date.month, reg_date.day)
+                                    < (user.dob.month, user.dob.day)
+                                )
+                            )
+                            is_minor = age_at_reg < 18
+
                         row = [
-                            registration.user.get_full_name(),
-                            registration.user.country_code
-                            + " "
-                            + registration.user.phone_number
-                            if registration.user.country_code
-                            else "" + registration.user.phone_number,
-                            registration.user.email,
+                            user.get_full_name() or user.username,
+                            (user.country_code or "") + " " + (user.phone_number or ""),
+                            user.email,
+                            user.civil_id or "-",
+                            user.emergency_contact_name or "-" if is_minor else "-",
+                            (
+                                (user.emergency_contact_country_code or "")
+                                + " "
+                                + (user.emergency_contact_phone or "")
+                                if user.emergency_contact_phone
+                                else "-"
+                            )
+                            if is_minor
+                            else "-",
+                            user.emergency_contact_civil_id or "-" if is_minor else "-",
+                            (
+                                user.emergency_contact_relationship.value_en
+                                if user.emergency_contact_relationship
+                                else "-"
+                            )
+                            if is_minor
+                            else "-",
                         ]
                         worksheet.append(row)
 
@@ -3872,6 +3996,9 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                     )
                     # Updated lines end here
 
+                    # Delete existing file to avoid stale cache
+                    if default_storage.exists(file_path):
+                        default_storage.delete(file_path)
                     # Save to storage (e.g., S3/MinIO)
                     default_storage.save(file_path, ContentFile(buffer.getvalue()))
                     download_url = default_storage.url(file_path)
@@ -3880,19 +4007,69 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
                 else:
                     # Define headers for learn_serve
-                    headers = ["Volunteer Name", "Attendance"]
+                    headers = [
+                        "Volunteer Name",
+                        "Attendance",
+                        "Civil ID",
+                        "Emergency Contact Name",
+                        "Emergency Contact Phone",
+                        "Emergency Contact Civil ID",
+                        "Relationship",
+                    ]
                     worksheet.append(headers)
 
                     # Set column widths
-                    column_widths = {"A": 20, "B": 15}
+                    column_widths = {
+                        "A": 20,
+                        "B": 15,
+                        "C": 15,
+                        "D": 25,
+                        "E": 25,
+                        "F": 25,
+                        "G": 20,
+                    }
                     for col, width in column_widths.items():
                         worksheet.column_dimensions[col].width = width
 
                     # Populate Excel with data from the filtered queryset
                     for registration in queryset:
+                        user = registration.user
+                        # Check if volunteer was under 18 at registration
+                        is_minor = False
+                        if user.dob and registration.registration_date:
+                            reg_date = registration.registration_date.date()
+                            age_at_reg = (
+                                reg_date.year
+                                - user.dob.year
+                                - (
+                                    (reg_date.month, reg_date.day)
+                                    < (user.dob.month, user.dob.day)
+                                )
+                            )
+                            is_minor = age_at_reg < 18
+
                         row = [
-                            registration.user.get_full_name() or registration.user.username,
+                            user.get_full_name() or user.username,
                             "Attended" if registration.is_attended else "Not Attended",
+                            user.civil_id or "-",
+                            user.emergency_contact_name or "-" if is_minor else "-",
+                            (
+                                (user.emergency_contact_country_code or "")
+                                + " "
+                                + (user.emergency_contact_phone or "")
+                                if user.emergency_contact_phone
+                                else "-"
+                            )
+                            if is_minor
+                            else "-",
+                            user.emergency_contact_civil_id or "-" if is_minor else "-",
+                            (
+                                user.emergency_contact_relationship.value_en
+                                if user.emergency_contact_relationship
+                                else "-"
+                            )
+                            if is_minor
+                            else "-",
                         ]
                         worksheet.append(row)
 
@@ -3913,6 +4090,9 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                     )
                     # Updated lines end here
 
+                    # Delete existing file to avoid stale cache
+                    if default_storage.exists(file_path):
+                        default_storage.delete(file_path)
                     # Save to storage (e.g., S3/MinIO)
                     default_storage.save(file_path, ContentFile(buffer.getvalue()))
                     download_url = default_storage.url(file_path)
