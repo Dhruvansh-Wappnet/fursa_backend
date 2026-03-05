@@ -2480,74 +2480,13 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 else:
                     attendance_date = date.today()
 
-                # Generate Excel file using the filtered queryset
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
-
-                # Define headers for the Excel file
-                headers = [
-                    "Volunteer Name",
-                    "Email",
-                    "Contact Number",
-                    "Team",
-                    "Role",
-                    "Civil ID",
-                    "Emergency Contact Name",
-                    "Emergency Contact Phone",
-                    "Emergency Contact Civil ID",
-                    "Relationship",
-                ]
-                if mark_attendance:
-                    headers.append("Attendance Status")
-                worksheet.append(headers)
-
-                # Set column widths for readability
-                column_widths = {
-                    "A": 20,
-                    "B": 30,
-                    "C": 30,
-                    "D": 25,
-                    "E": 25,
-                    "F": 15,
-                    "G": 25,
-                    "H": 25,
-                    "I": 25,
-                    "J": 20,
-                }
-                if mark_attendance:
-                    column_widths["K"] = 20
-                for col, width in column_widths.items():
-                    worksheet.column_dimensions[col].width = width
-
-                # Populate Excel with data from the filtered queryset
-                for registration in queryset:
-                    serializer = self.get_serializer()
-                    row = serializer.get_export_row(
-                        registration,
-                        mark_attendance=mark_attendance,
-                        attendance_date=attendance_date if mark_attendance else None,
-                    )
-                    worksheet.append(row)
-
-                # Save the workbook to a buffer
-                buffer = BytesIO()
-                workbook.save(buffer)
-                buffer.seek(0)
-
-                # Define file path and name
-                filename = f"List of Registered Volunteers - {attendance_date}.xlsx"
-                file_path = os.path.join(
-                    settings.STORAGE_PATH,
-                    "volunteer_opportunity_sheets",
-                    str(opportunity_id),
-                    filename,
+                # Generate Excel file using the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    mark_attendance=mark_attendance,
+                    attendance_date=attendance_date,
                 )
-                # Delete existing file to avoid stale cache
-                if default_storage.exists(file_path):
-                    default_storage.delete(file_path)
-                default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                download_url = default_storage.url(file_path)
 
                 return JsonResponse({"downloadUrl": download_url})
 
@@ -3847,129 +3786,14 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                         status_code=status.HTTP_403_FORBIDDEN,
                     )
 
-                # Generate Excel file
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
+                # Generate Excel file via the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    all_data=all_data,
+                )
 
-                if all_data:
-                    # Define headers for all data
-                    headers = [
-                        "Volunteer Name",
-                        "Contact Number",
-                        "Email",
-                        "Civil ID",
-                        "Emergency Contact Name",
-                        "Emergency Contact Phone",
-                        "Emergency Contact Civil ID",
-                        "Relationship",
-                    ]
-
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {
-                        "A": 20,
-                        "B": 20,
-                        "C": 25,
-                        "D": 15,
-                        "E": 25,
-                        "F": 25,
-                        "G": 25,
-                        "H": 20,
-                    }
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = self.get_serializer().get_export_row(registration, all_data=True)
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Delete existing file to avoid stale cache
-                    if default_storage.exists(file_path):
-                        default_storage.delete(file_path)
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
-
-                else:
-                    # Define headers for learn_serve
-                    headers = [
-                        "Volunteer Name",
-                        "Attendance",
-                        "Civil ID",
-                        "Emergency Contact Name",
-                        "Emergency Contact Phone",
-                        "Emergency Contact Civil ID",
-                        "Relationship",
-                    ]
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {
-                        "A": 20,
-                        "B": 15,
-                        "C": 15,
-                        "D": 25,
-                        "E": 25,
-                        "F": 25,
-                        "G": 20,
-                    }
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = self.get_serializer().get_export_row(
-                            registration, all_data=False
-                        )
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Delete existing file to avoid stale cache
-                    if default_storage.exists(file_path):
-                        default_storage.delete(file_path)
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
+                return JsonResponse({"downloadUrl": download_url})
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(
