@@ -2522,67 +2522,12 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
 
                 # Populate Excel with data from the filtered queryset
                 for registration in queryset:
-                    assignment = getattr(registration, "assignments", None)
-                    team_name = (
-                        assignment.team.team_name_en
-                        if assignment and assignment.team
-                        else "Not Assigned"
+                    serializer = self.get_serializer()
+                    row = serializer.get_export_row(
+                        registration,
+                        mark_attendance=mark_attendance,
+                        attendance_date=attendance_date if mark_attendance else None,
                     )
-                    role_name = (
-                        assignment.role.role_name_en
-                        if assignment and assignment.role
-                        else "Not Assigned"
-                    )
-
-                    user = registration.user
-                    # Check if volunteer was under 18 at registration
-                    is_minor = False
-                    if user.dob and registration.registration_date:
-                        reg_date = registration.registration_date.date()
-                        age_at_reg = (
-                            reg_date.year
-                            - user.dob.year
-                            - ((reg_date.month, reg_date.day) < (user.dob.month, user.dob.day))
-                        )
-                        is_minor = age_at_reg < 18
-
-                    row = [
-                        user.get_full_name() or user.username,
-                        user.email,
-                        (user.country_code or "") + " " + (user.phone_number or ""),
-                        team_name,
-                        role_name,
-                        user.civil_id or "-",
-                        user.emergency_contact_name or "-" if is_minor else "-",
-                        (
-                            (user.emergency_contact_country_code or "")
-                            + " "
-                            + (user.emergency_contact_phone or "")
-                            if user.emergency_contact_phone
-                            else "-"
-                        )
-                        if is_minor
-                        else "-",
-                        user.emergency_contact_civil_id or "-" if is_minor else "-",
-                        (
-                            user.emergency_contact_relationship.value_en
-                            if user.emergency_contact_relationship
-                            else "-"
-                        )
-                        if is_minor
-                        else "-",
-                    ]
-                    if mark_attendance:
-                        # Check if user has attended on the selected date for this opportunity
-                        attendance_qs = VolunteerOpportunityAttendance.objects.filter(
-                            registration=registration,
-                            is_deleted=False,
-                        )
-                        is_attended = attendance_qs.filter(
-                            attended_date=attendance_date,
-                            is_attended=True,
-                        ).exists()
-                        row.append("Attended" if is_attended else "Not Attended")
                     worksheet.append(row)
 
                 # Save the workbook to a buffer
@@ -3938,45 +3883,7 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
                     # Populate Excel with data from the filtered queryset
                     for registration in queryset:
-                        user = registration.user
-                        # Check if volunteer was under 18 at registration
-                        is_minor = False
-                        if user.dob and registration.registration_date:
-                            reg_date = registration.registration_date.date()
-                            age_at_reg = (
-                                reg_date.year
-                                - user.dob.year
-                                - (
-                                    (reg_date.month, reg_date.day)
-                                    < (user.dob.month, user.dob.day)
-                                )
-                            )
-                            is_minor = age_at_reg < 18
-
-                        row = [
-                            user.get_full_name() or user.username,
-                            (user.country_code or "") + " " + (user.phone_number or ""),
-                            user.email,
-                            user.civil_id or "-",
-                            user.emergency_contact_name or "-" if is_minor else "-",
-                            (
-                                (user.emergency_contact_country_code or "")
-                                + " "
-                                + (user.emergency_contact_phone or "")
-                                if user.emergency_contact_phone
-                                else "-"
-                            )
-                            if is_minor
-                            else "-",
-                            user.emergency_contact_civil_id or "-" if is_minor else "-",
-                            (
-                                user.emergency_contact_relationship.value_en
-                                if user.emergency_contact_relationship
-                                else "-"
-                            )
-                            if is_minor
-                            else "-",
-                        ]
+                        row = self.get_serializer().get_export_row(registration, all_data=True)
                         worksheet.append(row)
 
                     # Save to BytesIO buffer
@@ -4033,44 +3940,9 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
 
                     # Populate Excel with data from the filtered queryset
                     for registration in queryset:
-                        user = registration.user
-                        # Check if volunteer was under 18 at registration
-                        is_minor = False
-                        if user.dob and registration.registration_date:
-                            reg_date = registration.registration_date.date()
-                            age_at_reg = (
-                                reg_date.year
-                                - user.dob.year
-                                - (
-                                    (reg_date.month, reg_date.day)
-                                    < (user.dob.month, user.dob.day)
-                                )
-                            )
-                            is_minor = age_at_reg < 18
-
-                        row = [
-                            user.get_full_name() or user.username,
-                            "Attended" if registration.is_attended else "Not Attended",
-                            user.civil_id or "-",
-                            user.emergency_contact_name or "-" if is_minor else "-",
-                            (
-                                (user.emergency_contact_country_code or "")
-                                + " "
-                                + (user.emergency_contact_phone or "")
-                                if user.emergency_contact_phone
-                                else "-"
-                            )
-                            if is_minor
-                            else "-",
-                            user.emergency_contact_civil_id or "-" if is_minor else "-",
-                            (
-                                user.emergency_contact_relationship.value_en
-                                if user.emergency_contact_relationship
-                                else "-"
-                            )
-                            if is_minor
-                            else "-",
-                        ]
+                        row = self.get_serializer().get_export_row(
+                            registration, all_data=False
+                        )
                         worksheet.append(row)
 
                     # Save to BytesIO buffer
