@@ -28,6 +28,7 @@ from apps.opportunity.models import VolunteerOpportunityRole
 from apps.opportunity.models import VolunteerOpportunityTeam
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.volunteerprofile.models import VolunteerProfile
+from apps.opportunity.utils import get_volunteer_emergency_contact_row
 
 
 class VolunteerOpportunityTests(APITestCase):
@@ -378,6 +379,16 @@ class VolunteerOpportunityRegistrationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         registration.refresh_from_db()
         self.assertTrue(registration.is_deleted)
+
+    def test_download_registered_users(self):
+        registration = VolunteerOpportunityRegistration.objects.create(
+            user=self.volunteer_user, opportunity=self.opportunity, status="approved"
+        )
+        self.client.force_authenticate(user=self.opportunity_creator)
+        url = reverse("volunteer-opportunity-registrations-list")
+        response = self.client.get(url, {"opportunity_id": self.opportunity.id, "download": "true"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("downloadUrl", response.data)
 
 
 class VolunteerOpportunityTeamTests(APITestCase):
@@ -2308,6 +2319,18 @@ class LearnServeOpportunityRegistrationListViewTests(APITestCase):
         self.assertIn("data", response.data)
         self.assertEqual(len(response.data["data"]), 0)
 
+    def test_download_users_all_data_true(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.url, {"download": "true", "all_data": "true"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("downloadUrl", response.data)
+
+    def test_download_users_all_data_false(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.url, {"download": "true", "all_data": "false"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("downloadUrl", response.data)
+
 
 class UpdateAttendanceViewTests(APITestCase):
     def setUp(self):
@@ -2614,3 +2637,63 @@ class VolunteerAttendanceViewTests(APITestCase):
         self.client.force_authenticate(user=self.non_volunteer)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+
+class VolunteerEmergencyContactRowTests(APITestCase):
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            username="test_emergency_user",
+            email="emergency@example.com",
+            password="testpassword123",
+            user_type="volunteer",
+            dob=timezone.now().date() - timedelta(days=20*365), # Adult by default
+            civil_id="123456789012",
+            emergency_contact_name="Emergency Name",
+            emergency_contact_phone="12345678",
+            emergency_contact_country_code="+965",
+            emergency_contact_civil_id="098765432109"
+        )
+        ChoiceType.objects.get_or_create(name="relationship")
+        self.rel_choice, _ = MasterChoice.objects.get_or_create(
+            choice_type=ChoiceType.objects.get(name="relationship"),
+            value_en="Parent",
+            value_ar="Original"
+        )
+        self.user.emergency_contact_relationship = self.rel_choice
+        self.user.save()
+        self.registration = MagicMock()
+        self.registration.registration_date = timezone.now()
+
+    def test_adult_user(self):
+        # User is 20 years old
+        self.user.dob = timezone.now().date() - timedelta(days=20*365)
+        self.user.save()
+        
+        row = get_volunteer_emergency_contact_row(self.user, self.registration)
+        # For adults, it returns civil_id, but emergency fields are "-"
+        self.assertEqual(row, ["123456789012", "-", "-", "-", "-"])
+
+    def test_minor_user(self):
+        # User is 16 years old
+        self.user.dob = timezone.now().date() - timedelta(days=16*365)
+        self.user.save()
+        
+        row = get_volunteer_emergency_contact_row(self.user, self.registration)
+        # For minors, it returns all fields
+        self.assertEqual(row, [
+            "123456789012", 
+            "Emergency Name", 
+            "+965 12345678", 
+            "098765432109", 
+            "Parent"
+        ])
+        
+    def test_missing_data(self):
+        self.user.dob = None
+        self.user.save()
+        row = get_volunteer_emergency_contact_row(self.user, self.registration)
+        self.assertEqual(row[1:], ["-", "-", "-", "-"])
+        
+        # Test completely missing user
+        row2 = get_volunteer_emergency_contact_row(None, self.registration)
+        self.assertEqual(row2, ["-", "-", "-", "-", "-"])
