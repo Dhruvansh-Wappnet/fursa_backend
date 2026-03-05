@@ -92,7 +92,7 @@ services:
       args:
         - BUILDKIT_INLINE_CACHE=1
     container_name: fursa_celery_worker
-    command: celery -A config worker -l info --concurrency=4 --max-tasks-per-child=1000
+    command: celery -A config worker -l info --concurrency=2 --max-tasks-per-child=50 --prefetch-multiplier=1 --time-limit=300 --soft-time-limit=240
     volumes:
       - static_volume:/app/staticfiles
       - media_volume:/app/media

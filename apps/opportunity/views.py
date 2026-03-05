@@ -2463,70 +2463,30 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
             if download:
-                # Generate Excel file using the filtered queryset
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
+                # Parse the selected date for attendance filtering (default to today)
+                attendance_date_str = self.request.query_params.get("date", None)
+                if attendance_date_str:
+                    try:
+                        attendance_date = date.fromisoformat(attendance_date_str)
+                    except ValueError:
+                        raise ValidationError(
+                            {
+                                "date": {
+                                    "en": "Invalid date format. Please use YYYY-MM-DD.",
+                                    "ar": "تنسيق التاريخ غير صالح. يرجى استخدام YYYY-MM-DD.",
+                                }
+                            }
+                        )
+                else:
+                    attendance_date = date.today()
 
-                # Define headers for the Excel file
-                headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
-                if mark_attendance:
-                    headers.append("Attendance Status")
-                worksheet.append(headers)
-
-                # Set column widths for readability
-                column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
-                if mark_attendance:
-                    column_widths["F"] = 20
-                for col, width in column_widths.items():
-                    worksheet.column_dimensions[col].width = width
-
-                # Populate Excel with data from the filtered queryset
-                for registration in queryset:
-                    team_name = (
-                        registration.assignments.team.team_name_en
-                        if registration.assignments and registration.assignments.team
-                        else "Not Assigned"
-                    )
-                    role_name = (
-                        registration.assignments.role.role_name_en
-                        if registration.assignments and registration.assignments.role
-                        else "Not Assigned"
-                    )
-                    row = [
-                        registration.user.get_full_name() or registration.user.username,
-                        registration.user.email,
-                        registration.user.country_code + " " + registration.user.phone_number
-                        if registration.user.country_code
-                        else "" + registration.user.phone_number,
-                        team_name,
-                        role_name,
-                    ]
-                    if mark_attendance:
-                        # Check if user has attended today for this opportunity
-                        is_attended = VolunteerOpportunityAttendance.objects.filter(
-                            registration=registration,
-                            attended_date=date.today(),
-                            is_attended=True,
-                        ).exists()
-                        row.append("Attended" if is_attended else "Not Attended")
-                    worksheet.append(row)
-
-                # Save the workbook to a buffer
-                buffer = BytesIO()
-                workbook.save(buffer)
-                buffer.seek(0)
-
-                # Define file path and name
-                filename = "List of Registered Volunteers.xlsx"
-                file_path = os.path.join(
-                    settings.STORAGE_PATH,
-                    "volunteer_opportunity_sheets",
-                    str(opportunity_id),
-                    filename,
+                # Generate Excel file using the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    mark_attendance=mark_attendance,
+                    attendance_date=attendance_date,
                 )
-                default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                download_url = default_storage.url(file_path)
 
                 return JsonResponse({"downloadUrl": download_url})
 
@@ -3826,98 +3786,14 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                         status_code=status.HTTP_403_FORBIDDEN,
                     )
 
-                # Generate Excel file
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
+                # Generate Excel file via the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    all_data=all_data,
+                )
 
-                if all_data:
-                    # Define headers for all data
-                    headers = ["Volunteer Name", "Contact Number", "Email"]
-
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {"A": 20, "B": 20, "C": 25}
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = [
-                            registration.user.get_full_name(),
-                            registration.user.country_code
-                            + " "
-                            + registration.user.phone_number
-                            if registration.user.country_code
-                            else "" + registration.user.phone_number,
-                            registration.user.email,
-                        ]
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
-
-                else:
-                    # Define headers for learn_serve
-                    headers = ["Volunteer Name", "Attendance"]
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {"A": 20, "B": 15}
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = [
-                            registration.user.get_full_name() or registration.user.username,
-                            "Attended" if registration.is_attended else "Not Attended",
-                        ]
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
+                return JsonResponse({"downloadUrl": download_url})
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(
