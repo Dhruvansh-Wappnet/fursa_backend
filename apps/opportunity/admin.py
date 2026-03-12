@@ -67,17 +67,26 @@ class UserEmailModelChoiceField(forms.ModelChoiceField):
 
 
 class CreatedByListFilter(admin.SimpleListFilter):
-    title = 'Created by'
-    parameter_name = 'created_by'
+    title = "Created by"
+    parameter_name = "created_by_type"
 
     def lookups(self, request, model_admin):
-        from apps.authentication.models import CustomUser
-        users = CustomUser.objects.filter(user_type__in=["organization", "volunteer_team"])
-        return [(user.id, user.email) for user in users]
+        return [
+            ("entity", "Entity"),
+            ("volunteer_team", "Volunteer Team"),
+        ]
 
     def queryset(self, request, queryset):
-        if self.value():
-            return queryset.filter(created_by_id=self.value())
+        if self.value() == "volunteer_team":
+            return queryset.filter(
+                created_by__user_type="organization",
+                created_by__organizer_profile___organizer_type__value_en="Volunteer Team",
+            )
+        if self.value() == "entity":
+            return queryset.exclude(
+                created_by__user_type="organization",
+                created_by__organizer_profile___organizer_type__value_en="Volunteer Team",
+            )
         return queryset
 
 
@@ -109,9 +118,9 @@ class VolunteerOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to organization and volunteer team users
+        # Set queryset for created_by to organization users
         self.fields["created_by"].queryset = CustomUser.objects.filter(
-            user_type__in=["organization", "volunteer_team"]
+            user_type="organization"
         )
 
 
@@ -120,7 +129,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
-        "created_by_email",
+        "created_by_type_display",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -142,9 +151,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
 
-    def created_by_email(self, obj):
-        return obj.created_by.email if obj.created_by else "-"
-    created_by_email.short_description = "Created by"
+    def created_by_type_display(self, obj):
+        if (
+            obj.created_by
+            and hasattr(obj.created_by, "organizer_profile")
+            and obj.created_by.organizer_profile._organizer_type
+            and obj.created_by.organizer_profile._organizer_type.value_en == "Volunteer Team"
+        ):
+            return "Volunteer Team"
+        return "Entity"
+
+    created_by_type_display.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -698,9 +715,9 @@ class LearnServeOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to organization and volunteer team users
+        # Set queryset for created_by to organization users
         self.fields["created_by"].queryset = CustomUser.objects.filter(
-            user_type__in=["organization", "volunteer_team"]
+            user_type="organization"
         )
 
 
@@ -709,7 +726,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
-        "created_by_email",
+        "created_by_type_display",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -731,9 +748,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
 
-    def created_by_email(self, obj):
-        return obj.created_by.email if obj.created_by else "-"
-    created_by_email.short_description = "Created by"
+    def created_by_type_display(self, obj):
+        if (
+            obj.created_by
+            and hasattr(obj.created_by, "organizer_profile")
+            and obj.created_by.organizer_profile._organizer_type
+            and obj.created_by.organizer_profile._organizer_type.value_en == "Volunteer Team"
+        ):
+            return "Volunteer Team"
+        return "Entity"
+
+    created_by_type_display.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
