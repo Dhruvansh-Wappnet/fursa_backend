@@ -20,11 +20,21 @@ from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 
 
+class OrganizationEmailModelChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        try:
+            return obj.user.email
+        except AttributeError:
+            return str(obj)
+
+
 class EventAdminForm(forms.ModelForm):
     """Custom form to remove icons from ForeignKey fields."""
 
-    created_by = forms.ModelChoiceField(
-        queryset=OrganizationProfile.objects.all(), required=True, label="Created by"
+    created_by = OrganizationEmailModelChoiceField(
+        queryset=OrganizationProfile.objects.filter(user__user_type__in=["organization", "volunteer_team"]),
+        required=True,
+        label="Created by"
     )
     gender = forms.ModelChoiceField(
         queryset=MasterChoice.objects.filter(choice_type__name="opportunity_gender"),
@@ -55,13 +65,29 @@ class EventAdminForm(forms.ModelForm):
 class EventSponsorImageInlineForm(forms.ModelForm):
     """Custom form to remove icons from organization field in inline."""
 
-    organization = forms.ModelChoiceField(
-        queryset=OrganizationProfile.objects.all(), required=False, label="Organization"
+    organization = OrganizationEmailModelChoiceField(
+        queryset=OrganizationProfile.objects.filter(user__user_type__in=["organization", "volunteer_team"]), required=False, label="Organization"
     )
 
     class Meta:
         model = EventSponsorImage
         fields = "__all__"
+
+
+class CreatedByListFilter(admin.SimpleListFilter):
+    title = 'Created by'
+    parameter_name = 'created_by'
+
+    def lookups(self, request, model_admin):
+        orgs = OrganizationProfile.objects.filter(
+            user__user_type__in=["organization", "volunteer_team"]
+        ).select_related("user")
+        return [(org.id, org.user.email) for org in orgs]
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(created_by_id=self.value())
+        return queryset
 
 
 class EventImageInline(admin.TabularInline):
@@ -82,9 +108,8 @@ class EventAdmin(admin.ModelAdmin):
         "id",
         "title_en",
         "title_ar",
+        "created_by_email",
         "event_type",
-        "start_date",
-        "end_date",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -94,9 +119,8 @@ class EventAdmin(admin.ModelAdmin):
         "approval_status",
         "deletion_status",
         "event_type",
-        "start_date",
-        "end_date",
         "is_deleted",
+        CreatedByListFilter,
     ]
     search_fields = ["title_en", "title_ar", "description_en", "description_ar"]
     inlines = [EventImageInline, EventSponsorImageInline]
@@ -121,6 +145,14 @@ class EventAdmin(admin.ModelAdmin):
     ]
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
+
+    def created_by_email(self, obj):
+        return obj.created_by.user.email if obj.created_by else "-"
+
+    created_by_email.short_description = "Created by"
 
     def approval_status_display(self, obj):
         return obj.approval_status.capitalize()
