@@ -118,6 +118,7 @@ class CustomUser(BaseModel, AbstractUser):
         max_length=12,
         blank=True,
         null=True,
+        unique=True,
         verbose_name="Civil ID",
         help_text="User's civil identification number (max 12 characters)"
     )

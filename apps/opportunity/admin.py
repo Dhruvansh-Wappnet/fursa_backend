@@ -15,6 +15,7 @@ from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
 from .models import OpportunityImage
 from .models import VolunteerOpportunity
+from apps.authentication.models import CustomUser
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
@@ -60,10 +61,48 @@ class OpportunityImageInline(admin.TabularInline):
         return super().formfield_for_dbfield(db_field, **kwargs)
 
 
+class UserEmailModelChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return getattr(obj, "email", str(obj))
+
+
+class OpportunityStatusListFilter(admin.SimpleListFilter):
+    title = 'Opportunity status'
+    parameter_name = 'opportunity_status'
+
+    def lookups(self, request, model_admin):
+        from .constants import OpportunityStatusChoices
+        return [
+            (choice.value, choice.label)
+            for choice in OpportunityStatusChoices
+            if choice != OpportunityStatusChoices.CANCELLED
+        ]
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(opportunity_status=self.value())
+        return queryset
+
+
+class CreatedByListFilter(admin.SimpleListFilter):
+    title = 'Created by'
+    parameter_name = 'created_by'
+
+    def lookups(self, request, model_admin):
+        from apps.authentication.models import CustomUser
+        users = CustomUser.objects.filter(user_type__in=["organization", "volunteer_team"])
+        return [(user.id, user.email) for user in users]
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(created_by_id=self.value())
+        return queryset
+
+
 class VolunteerOpportunityAdminForm(forms.ModelForm):
     """Custom form to remove icons from ForeignKey and ManyToMany fields."""
 
-    created_by = forms.ModelChoiceField(
+    created_by = UserEmailModelChoiceField(
         queryset=None, required=True, label="Created by"  # Will be set in __init__
     )
     _gender = forms.ModelChoiceField(
@@ -88,8 +127,10 @@ class VolunteerOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to all users
-        self.fields["created_by"].queryset = CustomUser.objects.all()
+        # Set queryset for created_by to organization and volunteer team users
+        self.fields["created_by"].queryset = CustomUser.objects.filter(
+            user_type__in=["organization", "volunteer_team"]
+        )
 
 
 class VolunteerOpportunityAdmin(admin.ModelAdmin):
@@ -97,6 +138,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
+        "created_by_email",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -104,12 +146,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
     )
     exclude = ("interests", "is_interview_needed", "opportunity_nationality")
     list_filter = (
-        "opportunity_status",
+        OpportunityStatusListFilter,
         "approval_status",
         "deletion_status",
         "is_deleted",
         "created_at",
-        "created_by",
+        CreatedByListFilter,
     )
     inlines = [OpportunityImageInline]
 
@@ -117,6 +159,13 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         if db_field.name == "license_image":
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
+
+    def created_by_email(self, obj):
+        return obj.created_by.email if obj.created_by else "-"
+    created_by_email.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -630,7 +679,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 class LearnServeOpportunityAdminForm(forms.ModelForm):
     """Custom form to remove icons from ForeignKey and ManyToMany fields."""
 
-    created_by = forms.ModelChoiceField(
+    created_by = UserEmailModelChoiceField(
         queryset=None, required=True, label="Created by"  # Will be set in __init__
     )
     _learning_type = forms.ModelChoiceField(
@@ -670,8 +719,10 @@ class LearnServeOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to all users
-        self.fields["created_by"].queryset = CustomUser.objects.all()
+        # Set queryset for created_by to organization and volunteer team users
+        self.fields["created_by"].queryset = CustomUser.objects.filter(
+            user_type__in=["organization", "volunteer_team"]
+        )
 
 
 class LearnServeOpportunityAdmin(admin.ModelAdmin):
@@ -679,6 +730,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
+        "created_by_email",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -686,12 +738,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
     )
     exclude = ("interests", "opportunity_nationality")
     list_filter = (
-        "opportunity_status",
+        OpportunityStatusListFilter,
         "approval_status",
         "deletion_status",
         "is_deleted",
         "created_at",
-        "created_by",
+        CreatedByListFilter,
     )
     inlines = [OpportunityImageInline]
 
@@ -699,6 +751,13 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         if db_field.name == "license_image":
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
+
+    def created_by_email(self, obj):
+        return obj.created_by.email if obj.created_by else "-"
+    created_by_email.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 

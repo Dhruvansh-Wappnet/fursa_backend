@@ -216,6 +216,15 @@ class UserSerializer(serializers.ModelSerializer):
                         }
                     }
                 )
+            if User.objects.filter(civil_id=civil_id).exists():
+                raise ValidationError(
+                    {
+                        "civil_id": {
+                            "en": "This Civil ID is already registered.",
+                            "ar": "هذا الرقم المدني مسجل بالفعل.",
+                        }
+                    }
+                )
             attrs["civil_id"] = civil_id
         else:
             # For non-volunteer (e.g., organization) users, accept civil_id if provided but do not require it
@@ -230,6 +239,15 @@ class UserSerializer(serializers.ModelSerializer):
                                 "civil_id": {
                                     "en": "Civil ID must not exceed 12 characters",
                                     "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
+                            }
+                        )
+                    if User.objects.filter(civil_id=civil_id).exists():
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "This Civil ID is already registered.",
+                                    "ar": "هذا الرقم المدني مسجل بالفعل.",
                                 }
                             }
                         )
@@ -1131,6 +1149,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                             }
                         }
                     )
+                if User.objects.filter(civil_id=civil_id).exists():
+                    raise ValidationError(
+                        {
+                            "civil_id": {
+                                "en": "This Civil ID is already registered.",
+                                "ar": "هذا الرقم المدني مسجل بالفعل.",
+                            }
+                        }
+                    )
                 data["civil_id"] = civil_id
             else:
                 # New non-volunteer users: accept civil_id if provided but do not require it
@@ -1149,6 +1176,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                                     }
                                 }
                             )
+                        if User.objects.filter(civil_id=civil_id).exists():
+                            raise ValidationError(
+                                {
+                                    "civil_id": {
+                                        "en": "This Civil ID is already registered.",
+                                        "ar": "هذا الرقم المدني مسجل بالفعل.",
+                                    }
+                                }
+                            )
                         data["civil_id"] = civil_id
         else:
             # Existing users: do not enforce civil_id presence. If provided, normalize it.
@@ -1164,6 +1200,15 @@ class SocialAuthSerializer(serializers.ModelSerializer):
                                 "civil_id": {
                                     "en": "Civil ID must not exceed 12 characters",
                                     "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                                }
+                            }
+                        )
+                    if User.objects.filter(civil_id=civil_id).exclude(email__iexact=email).exists():
+                        raise ValidationError(
+                            {
+                                "civil_id": {
+                                    "en": "This Civil ID is already registered.",
+                                    "ar": "هذا الرقم المدني مسجل بالفعل.",
                                 }
                             }
                         )

@@ -545,7 +545,13 @@ class VolunteerOpportunityAttendance(BaseModel):
             start_dt = datetime.combine(date.today(), opportunity.start_time)
             end_dt = datetime.combine(date.today(), opportunity.end_time)
             duration = end_dt - start_dt
-            self.total_hours = round(duration.total_seconds() / 3600, 2)
+            
+            hours = duration.total_seconds() / 3600
+            # Handle overnight shifts where end_time is before start_time
+            if hours < 0:
+                hours += 24
+                
+            self.total_hours = round(hours, 2)
         else:
             self.total_hours = 0
 
