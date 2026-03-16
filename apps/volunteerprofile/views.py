@@ -340,10 +340,9 @@ class AvailableVolunteersListView(generics.ListAPIView):
                         last_name_term = search_terms[-1]
                         queryset = queryset.filter(
                             Q(user__email__icontains=search_query)
-                            | Q(nickname__icontains=search_query)  # Full email match
-                            |  # Full nickname match
-                            # Full name match (first word as first name, last word as last name)
-                            (
+                            | Q(nickname__icontains=search_query)
+                            | Q(user__civil_id__icontains=search_query)
+                            | (
                                 Q(user__first_name__icontains=first_name_term)
                                 & Q(user__last_name__icontains=last_name_term)
                             )
@@ -355,6 +354,7 @@ class AvailableVolunteersListView(generics.ListAPIView):
                             | Q(nickname__icontains=search_query)
                             | Q(user__first_name__icontains=search_query)
                             | Q(user__last_name__icontains=search_query)
+                            | Q(user__civil_id__icontains=search_query)
                         )
 
                 # Create temporary VolunteerOpportunityRegistration instances for the serializer
@@ -471,10 +471,9 @@ class AvailableVolunteersListView(generics.ListAPIView):
                         last_name_term = search_terms[-1]
                         queryset = queryset.filter(
                             Q(user__email__icontains=search_query)
-                            | Q(nickname__icontains=search_query)  # Full email match
-                            |  # Full nickname match
-                            # Full name match (first word as first name, last word as last name)
-                            (
+                            | Q(nickname__icontains=search_query)
+                            | Q(user__civil_id__icontains=search_query)
+                            | (
                                 Q(user__first_name__icontains=first_name_term)
                                 & Q(user__last_name__icontains=last_name_term)
                             )
@@ -486,6 +485,7 @@ class AvailableVolunteersListView(generics.ListAPIView):
                             | Q(nickname__icontains=search_query)
                             | Q(user__first_name__icontains=search_query)
                             | Q(user__last_name__icontains=search_query)
+                            | Q(user__civil_id__icontains=search_query)
                         )
 
                 # Since we're using VolunteerOpportunityRegistrationSerializer for both types,

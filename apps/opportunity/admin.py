@@ -66,27 +66,36 @@ class UserEmailModelChoiceField(forms.ModelChoiceField):
         return getattr(obj, "email", str(obj))
 
 
-class CreatedByListFilter(admin.SimpleListFilter):
-    title = "Created by"
-    parameter_name = "created_by_type"
+class OpportunityStatusListFilter(admin.SimpleListFilter):
+    title = 'Opportunity status'
+    parameter_name = 'opportunity_status'
 
     def lookups(self, request, model_admin):
+        from .constants import OpportunityStatusChoices
         return [
-            ("entity", "Entity"),
-            ("volunteer_team", "Volunteer Team"),
+            (choice.value, choice.label)
+            for choice in OpportunityStatusChoices
+            if choice != OpportunityStatusChoices.CANCELLED
         ]
 
     def queryset(self, request, queryset):
-        if self.value() == "volunteer_team":
-            return queryset.filter(
-                created_by__user_type="organization",
-                created_by__organizer_profile___organizer_type__value_en="Volunteer Team",
-            )
-        if self.value() == "entity":
-            return queryset.exclude(
-                created_by__user_type="organization",
-                created_by__organizer_profile___organizer_type__value_en="Volunteer Team",
-            )
+        if self.value():
+            return queryset.filter(opportunity_status=self.value())
+        return queryset
+
+
+class CreatedByListFilter(admin.SimpleListFilter):
+    title = 'Created by'
+    parameter_name = 'created_by'
+
+    def lookups(self, request, model_admin):
+        from apps.authentication.models import CustomUser
+        users = CustomUser.objects.filter(user_type__in=["organization", "volunteer_team"])
+        return [(user.id, user.email) for user in users]
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(created_by_id=self.value())
         return queryset
 
 
@@ -118,9 +127,9 @@ class VolunteerOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to organization users
+        # Set queryset for created_by to organization and volunteer team users
         self.fields["created_by"].queryset = CustomUser.objects.filter(
-            user_type="organization"
+            user_type__in=["organization", "volunteer_team"]
         )
 
 
@@ -129,7 +138,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
-        "created_by_type_display",
+        "created_by_email",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -137,7 +146,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
     )
     exclude = ("interests", "is_interview_needed", "opportunity_nationality")
     list_filter = (
-        "opportunity_status",
+        OpportunityStatusListFilter,
         "approval_status",
         "deletion_status",
         "is_deleted",
@@ -151,17 +160,12 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
 
-    def created_by_type_display(self, obj):
-        if (
-            obj.created_by
-            and hasattr(obj.created_by, "organizer_profile")
-            and obj.created_by.organizer_profile._organizer_type
-            and obj.created_by.organizer_profile._organizer_type.value_en == "Volunteer Team"
-        ):
-            return "Volunteer Team"
-        return "Entity"
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
 
-    created_by_type_display.short_description = "Created by"
+    def created_by_email(self, obj):
+        return obj.created_by.email if obj.created_by else "-"
+    created_by_email.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
@@ -715,9 +719,9 @@ class LearnServeOpportunityAdminForm(forms.ModelForm):
         # Import here to avoid circular import
         from apps.authentication.models import CustomUser
 
-        # Set queryset for created_by to organization users
+        # Set queryset for created_by to organization and volunteer team users
         self.fields["created_by"].queryset = CustomUser.objects.filter(
-            user_type="organization"
+            user_type__in=["organization", "volunteer_team"]
         )
 
 
@@ -726,7 +730,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "title_en",
-        "created_by_type_display",
+        "created_by_email",
         "approval_status_display",
         "approval_button",
         "deletion_status_display",
@@ -734,7 +738,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
     )
     exclude = ("interests", "opportunity_nationality")
     list_filter = (
-        "opportunity_status",
+        OpportunityStatusListFilter,
         "approval_status",
         "deletion_status",
         "is_deleted",
@@ -748,17 +752,12 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
 
-    def created_by_type_display(self, obj):
-        if (
-            obj.created_by
-            and hasattr(obj.created_by, "organizer_profile")
-            and obj.created_by.organizer_profile._organizer_type
-            and obj.created_by.organizer_profile._organizer_type.value_en == "Volunteer Team"
-        ):
-            return "Volunteer Team"
-        return "Entity"
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
 
-    created_by_type_display.short_description = "Created by"
+    def created_by_email(self, obj):
+        return obj.created_by.email if obj.created_by else "-"
+    created_by_email.short_description = "Created by"
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
