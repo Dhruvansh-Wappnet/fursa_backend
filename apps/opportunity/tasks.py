@@ -220,7 +220,7 @@ def send_three_day_reminder():
                 user=reg.user,
                 context={
                     "user_name": reg.user.get_full_name(),
-                    "opportunity_title": event.title_en,
+                    "event_title": event.title_en,
                     "start_date": event.start_date,
                 },
             )
@@ -248,7 +248,11 @@ def send_day_of_notification():
             send_dynamic_email(
                 template_name="volunteer_day_of_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": opp},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "start_date": opp.start_date,
+                },
             )
 
     # Learn & Serve Opportunities
@@ -268,7 +272,11 @@ def send_day_of_notification():
             send_dynamic_email(
                 template_name="learnserve_day_of_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": opp},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "start_date": opp.start_date,
+                },
             )
 
     # Events
@@ -288,7 +296,11 @@ def send_day_of_notification():
             send_dynamic_email(
                 template_name="event_day_of_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": event},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "event_title": event.title_en,
+                    "start_date": event.start_date,
+                },
             )
 
 
@@ -319,7 +331,11 @@ def send_completion_notification():
             send_dynamic_email(
                 template_name="volunteer_completion_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": opp},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "end_date": opp.end_date,
+                },
             )
 
     # Learn & Serve Opportunities
@@ -343,7 +359,11 @@ def send_completion_notification():
             send_dynamic_email(
                 template_name="learnserve_completion_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": opp},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "opportunity_title": opp.title_en,
+                    "end_date": opp.end_date,
+                },
             )
 
     # Events
@@ -367,7 +387,11 @@ def send_completion_notification():
             send_dynamic_email(
                 template_name="event_completion_notification",
                 user=reg.user,
-                context={"user": reg.user, "opportunity": event},
+                context={
+                    "user_name": reg.user.get_full_name(),
+                    "event_title": event.title_en,
+                    "end_date": event.end_date,
+                },
             )
 
 
