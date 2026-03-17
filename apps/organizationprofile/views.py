@@ -25,7 +25,10 @@ from apps.base.models import MasterChoice
 from apps.base.paginator import CustomPagination
 from apps.base.response import CustomResponse
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationDocument
 from apps.organizationprofile.models import OrganizationProfile
+from apps.organizationprofile.serializers import OrganizationDocumentSerializer
+from apps.organizationprofile.serializers import OrganizationDocumentsUpdateSerializer
 from apps.organizationprofile.serializers import OrganizationProfileListSerializer
 from apps.organizationprofile.serializers import OrganizerProfileSerializer
 from apps.volunteerprofile.models import VolunteerProfile
@@ -124,6 +127,84 @@ class OrganizerProfileView(generics.RetrieveUpdateAPIView):
                 status_code=response.status_code,
             )
         return super().handle_exception(exc)
+
+
+class OrganizationDocumentsView(APIView):
+    """
+    PUT /organization-profile/documents/
+
+    Accepts multipart/form-data with:
+      - existing_ids   (optional, repeated field or comma-separated)
+                       IDs of current documents the user wants to KEEP.
+      - new_documents  (optional, repeated file field)
+                       New files to upload and attach.
+
+    Logic:
+      1. Delete every stored document whose ID is NOT in existing_ids.
+      2. Upload and attach every file in new_documents.
+      3. If both are empty/absent → all documents are removed.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @swagger_auto_schema(
+        operation_description=(
+            "Update organization documents. "
+            "Pass existing_ids to keep those documents and new_documents to add new files. "
+            "Any stored document whose ID is not in existing_ids will be deleted."
+        ),
+        manual_parameters=[
+            openapi.Parameter(
+                "existing_ids",
+                openapi.IN_FORM,
+                description="IDs of documents to keep (repeat the field for multiple values)",
+                type=openapi.TYPE_ARRAY,
+                items=openapi.Items(type=openapi.TYPE_INTEGER),
+                required=False,
+                collection_format="multi",
+            ),
+            openapi.Parameter(
+                "new_documents",
+                openapi.IN_FORM,
+                description="New document files to upload (repeat the field for multiple files)",
+                type=openapi.TYPE_FILE,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OrganizationDocumentSerializer(many=True),
+            400: "Bad Request",
+            404: "Organizer profile not found",
+        },
+    )
+    def put(self, request, *args, **kwargs):
+        try:
+            profile = request.user.organizer_profile
+        except ObjectDoesNotExist:
+            return CustomResponse(
+                message_en="Organizer profile not found.",
+                message_ar="لم يتم العثور على ملف المنظم.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = OrganizationDocumentsUpdateSerializer(
+            data=request.data,
+            context={"request": request, "profile": profile},
+        )
+        if not serializer.is_valid():
+            return CustomResponse(
+                message_en="Validation error occurred.",
+                message_ar="حدث خطأ في التحقق.",
+                errors=serializer.errors,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        documents_data = serializer.save()
+        return CustomResponse(
+            data=documents_data,
+            message_en="Documents updated successfully.",
+            message_ar="تم تحديث المستندات بنجاح.",
+        )
 
 
 class AllProfilesListView(generics.ListAPIView):
