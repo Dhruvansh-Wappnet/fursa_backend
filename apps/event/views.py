@@ -347,6 +347,7 @@ class EventViewSet(viewsets.ModelViewSet):
         # Priority 1: Upcoming (event_status='upcoming')
         # Priority 2: In-Progress (event_status='inprogress')
         # Priority 3: Ended (event_status='completed'), sorted DESC by end_date within this group
+        # Within each group, newest created events appear first
 
         queryset = queryset.annotate(
             status_priority=Case(
@@ -367,7 +368,7 @@ class EventViewSet(viewsets.ModelViewSet):
                 When(status_priority=2, then=F("end_date")),
                 default=Value(None),
             ).desc(nulls_last=True),
-            "start_date",  # Then by start_date for other statuses
+            "-created_at",  # Within each group, newest created events first
         )
 
         return queryset
