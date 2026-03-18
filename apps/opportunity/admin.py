@@ -463,7 +463,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         context_creator = {
             "user": opportunity.created_by,
             "opportunity": opportunity,
-            # Note: request_date and approval_date are not included as they were approximations
+            "approval_date": timezone.now(),
         }
 
         send_dynamic_email(
@@ -500,16 +500,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            context_registered = {
-                "opportunity": opportunity,
-                # Note: deletion_date is not included as it was an approximation
-            }
-
+            deletion_date = timezone.now()
             for user in registered_users:
                 send_dynamic_email(
                     template_name="opportunity_deleted_notification",
                     user=user,
-                    context=context_registered,
+                    context={
+                        "user": user,
+                        "opportunity": opportunity,
+                        "deletion_date": deletion_date,
+                    },
                 )
 
         return JsonResponse(
@@ -552,7 +552,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
                 "rejection_reason": rejection_reason,
-                # Note: request_date and rejection_date are not included as they were approximations
+                "rejection_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -624,7 +624,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             context_creator = {
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
-                # Note: request_date and approval_date are not included as they were approximations
+                "approval_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -661,16 +661,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                context_registered = {
-                    "opportunity": opportunity,
-                    # Note: deletion_date is not included as it was an approximation
-                }
-
+                deletion_date = timezone.now()
                 for user in registered_users:
                     send_dynamic_email(
                         template_name="opportunity_deleted_notification",
                         user=user,
-                        context=context_registered,
+                        context={
+                            "user": user,
+                            "opportunity": opportunity,
+                            "deletion_date": deletion_date,
+                        },
                     )
 
         self.message_user(
@@ -713,7 +713,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     "user": opportunity.created_by,
                     "opportunity": opportunity,
                     "rejection_reason": rejection_reason,
-                    # Note: request_date and rejection_date are not included as they were approximations
+                    "rejection_date": timezone.now(),
                 }
 
                 send_dynamic_email(
@@ -1063,7 +1063,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         context_creator = {
             "user": opportunity.created_by,
             "opportunity": opportunity,
-            # Note: request_date and approval_date are not included as they were approximations
+            "approval_date": timezone.now(),
         }
 
         send_dynamic_email(
@@ -1100,16 +1100,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            context_registered = {
-                "opportunity": opportunity,
-                # Note: deletion_date is not included as it was an approximation
-            }
-
+            deletion_date = timezone.now()
             for user in registered_users:
                 send_dynamic_email(
                     template_name="opportunity_deleted_notification",
                     user=user,
-                    context=context_registered,
+                    context={
+                        "user": user,
+                        "opportunity": opportunity,
+                        "deletion_date": deletion_date,
+                    },
                 )
 
         return JsonResponse(
@@ -1152,7 +1152,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
                 "rejection_reason": rejection_reason,
-                # Note: request_date and rejection_date are not included as they were approximations
+                "rejection_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -1224,7 +1224,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             context_creator = {
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
-                # Note: request_date and approval_date are not included as they were approximations
+                "approval_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -1261,16 +1261,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                context_registered = {
-                    "opportunity": opportunity,
-                    # Note: deletion_date is not included as it was an approximation
-                }
-
+                deletion_date = timezone.now()
                 for user in registered_users:
                     send_dynamic_email(
                         template_name="opportunity_deleted_notification",
                         user=user,
-                        context=context_registered,
+                        context={
+                            "user": user,
+                            "opportunity": opportunity,
+                            "deletion_date": deletion_date,
+                        },
                     )
 
         self.message_user(
@@ -1313,7 +1313,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                     "user": opportunity.created_by,
                     "opportunity": opportunity,
                     "rejection_reason": rejection_reason,
-                    # Note: request_date and rejection_date are not included as they were approximations
+                    "rejection_date": timezone.now(),
                 }
 
                 send_dynamic_email(
