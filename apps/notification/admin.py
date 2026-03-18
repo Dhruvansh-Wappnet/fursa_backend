@@ -27,6 +27,7 @@ class UserNotificationAdmin(admin.ModelAdmin):
         "notification__message_ar",
     )
     list_filter = ("is_read",)
+    list_display_links = None
 
     def user_email(self, obj):
         return obj.user.email

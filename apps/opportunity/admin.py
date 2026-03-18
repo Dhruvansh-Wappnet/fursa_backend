@@ -14,14 +14,17 @@ from django.views.decorators.csrf import csrf_exempt
 from .constants import DeletionStatusChoices
 from .models import LearnServeOpportunity
 from .models import OpportunityImage
+from .models import OpportunitySponsorImage
 from .models import VolunteerOpportunity
 from apps.authentication.models import CustomUser
 from apps.authentication.tasks import send_dynamic_email
 from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
+from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
 from apps.volunteerprofile.models import VolunteerStatistics
+from apps.opportunity.serializers import fetch_location_from_google_api
 
 
 class TruncatedAdminFileWidget(AdminFileWidget):
@@ -59,6 +62,64 @@ class OpportunityImageInline(admin.TabularInline):
         if db_field.name == "image":
             kwargs["widget"] = TruncatedAdminFileWidget
         return super().formfield_for_dbfield(db_field, **kwargs)
+
+
+class OrganizationCompanyNameChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return obj.company_name or str(obj)
+
+
+_sponsor_org_queryset = (
+    OrganizationProfile.objects.filter(
+        is_deleted=False,
+        organization_status=OrganizationStatusChoices.APPROVED,
+    )
+    .exclude(_organizer_type__value_en="Volunteer Team")
+    .exclude(user__is_banned=True)
+    .select_related("user")
+)
+
+
+class SponsorInlineForm(forms.ModelForm):
+    organization = OrganizationCompanyNameChoiceField(
+        queryset=_sponsor_org_queryset,
+        required=False,
+        label="Organization",
+    )
+
+    class Meta:
+        model = OpportunitySponsorImage
+        fields = ("organization",)
+
+
+class VolunteerOpportunitySponsorInline(admin.TabularInline):
+    model = OpportunitySponsorImage
+    form = SponsorInlineForm
+    extra = 1
+    fields = ("organization",)
+    verbose_name = "Sponsor"
+    verbose_name_plural = "Opportunity Sponsors"
+    fk_name = "volunteer_opportunity"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(
+            volunteer_opportunity__isnull=False
+        )
+
+
+class LearnServeOpportunitySponsorInline(admin.TabularInline):
+    model = OpportunitySponsorImage
+    form = SponsorInlineForm
+    extra = 1
+    fields = ("organization",)
+    verbose_name = "Sponsor"
+    verbose_name_plural = "Opportunity Sponsors"
+    fk_name = "learn_serve_opportunity"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(
+            learn_serve_opportunity__isnull=False
+        )
 
 
 class UserEmailModelChoiceField(forms.ModelChoiceField):
@@ -117,6 +178,7 @@ class VolunteerOpportunityAdminForm(forms.ModelForm):
         required=False,
         label="Interests",
     )
+    link = forms.URLField(required=False, label="Whatsapp Link")
 
     class Meta:
         model = VolunteerOpportunity
@@ -145,6 +207,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "deletion_button",
     )
     exclude = ("interests", "is_interview_needed", "opportunity_nationality")
+    readonly_fields = ("location_en", "location_ar", "volunteer_hours_per_day")
     list_filter = (
         OpportunityStatusListFilter,
         "approval_status",
@@ -153,7 +216,17 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         CreatedByListFilter,
     )
-    inlines = [OpportunityImageInline]
+    inlines = [OpportunityImageInline, VolunteerOpportunitySponsorInline]
+
+    def save_model(self, request, obj, form, change):
+        if obj.latitude and obj.longitude:
+            try:
+                location_en, location_ar = fetch_location_from_google_api(obj.latitude, obj.longitude)
+                obj.location_en = location_en
+                obj.location_ar = location_ar
+            except Exception:
+                pass
+        super().save_model(request, obj, form, change)
 
     def formfield_for_dbfield(self, db_field, **kwargs):
         if db_field.name == "license_image":
@@ -390,7 +463,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
         context_creator = {
             "user": opportunity.created_by,
             "opportunity": opportunity,
-            # Note: request_date and approval_date are not included as they were approximations
+            "approval_date": timezone.now(),
         }
 
         send_dynamic_email(
@@ -427,16 +500,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            context_registered = {
-                "opportunity": opportunity,
-                # Note: deletion_date is not included as it was an approximation
-            }
-
+            deletion_date = timezone.now()
             for user in registered_users:
                 send_dynamic_email(
                     template_name="opportunity_deleted_notification",
                     user=user,
-                    context=context_registered,
+                    context={
+                        "user": user,
+                        "opportunity": opportunity,
+                        "deletion_date": deletion_date,
+                    },
                 )
 
         return JsonResponse(
@@ -479,7 +552,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
                 "rejection_reason": rejection_reason,
-                # Note: request_date and rejection_date are not included as they were approximations
+                "rejection_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -551,7 +624,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
             context_creator = {
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
-                # Note: request_date and approval_date are not included as they were approximations
+                "approval_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -588,16 +661,16 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                context_registered = {
-                    "opportunity": opportunity,
-                    # Note: deletion_date is not included as it was an approximation
-                }
-
+                deletion_date = timezone.now()
                 for user in registered_users:
                     send_dynamic_email(
                         template_name="opportunity_deleted_notification",
                         user=user,
-                        context=context_registered,
+                        context={
+                            "user": user,
+                            "opportunity": opportunity,
+                            "deletion_date": deletion_date,
+                        },
                     )
 
         self.message_user(
@@ -640,7 +713,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
                     "user": opportunity.created_by,
                     "opportunity": opportunity,
                     "rejection_reason": rejection_reason,
-                    # Note: request_date and rejection_date are not included as they were approximations
+                    "rejection_date": timezone.now(),
                 }
 
                 send_dynamic_email(
@@ -670,7 +743,7 @@ class VolunteerOpportunityAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
-        return False
+        return True
 
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")
@@ -709,6 +782,7 @@ class LearnServeOpportunityAdminForm(forms.ModelForm):
         required=False,
         label="Interests",
     )
+    link = forms.URLField(required=False, label="Meeting Link")
 
     class Meta:
         model = LearnServeOpportunity
@@ -737,6 +811,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "deletion_button",
     )
     exclude = ("interests", "opportunity_nationality")
+    readonly_fields = ("location_en", "location_ar")
     list_filter = (
         OpportunityStatusListFilter,
         "approval_status",
@@ -745,7 +820,17 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         "created_at",
         CreatedByListFilter,
     )
-    inlines = [OpportunityImageInline]
+    inlines = [OpportunityImageInline, LearnServeOpportunitySponsorInline]
+
+    def save_model(self, request, obj, form, change):
+        if obj.latitude and obj.longitude:
+            try:
+                location_en, location_ar = fetch_location_from_google_api(obj.latitude, obj.longitude)
+                obj.location_en = location_en
+                obj.location_ar = location_ar
+            except Exception:
+                pass
+        super().save_model(request, obj, form, change)
 
     def formfield_for_dbfield(self, db_field, **kwargs):
         if db_field.name == "license_image":
@@ -978,7 +1063,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
         context_creator = {
             "user": opportunity.created_by,
             "opportunity": opportunity,
-            # Note: request_date and approval_date are not included as they were approximations
+            "approval_date": timezone.now(),
         }
 
         send_dynamic_email(
@@ -1015,16 +1100,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             User = get_user_model()
             registered_users = User.objects.filter(id__in=registered_user_ids)
 
-            context_registered = {
-                "opportunity": opportunity,
-                # Note: deletion_date is not included as it was an approximation
-            }
-
+            deletion_date = timezone.now()
             for user in registered_users:
                 send_dynamic_email(
                     template_name="opportunity_deleted_notification",
                     user=user,
-                    context=context_registered,
+                    context={
+                        "user": user,
+                        "opportunity": opportunity,
+                        "deletion_date": deletion_date,
+                    },
                 )
 
         return JsonResponse(
@@ -1067,7 +1152,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
                 "rejection_reason": rejection_reason,
-                # Note: request_date and rejection_date are not included as they were approximations
+                "rejection_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -1139,7 +1224,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
             context_creator = {
                 "user": opportunity.created_by,
                 "opportunity": opportunity,
-                # Note: request_date and approval_date are not included as they were approximations
+                "approval_date": timezone.now(),
             }
 
             send_dynamic_email(
@@ -1176,16 +1261,16 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                 User = get_user_model()
                 registered_users = User.objects.filter(id__in=registered_user_ids)
 
-                context_registered = {
-                    "opportunity": opportunity,
-                    # Note: deletion_date is not included as it was an approximation
-                }
-
+                deletion_date = timezone.now()
                 for user in registered_users:
                     send_dynamic_email(
                         template_name="opportunity_deleted_notification",
                         user=user,
-                        context=context_registered,
+                        context={
+                            "user": user,
+                            "opportunity": opportunity,
+                            "deletion_date": deletion_date,
+                        },
                     )
 
         self.message_user(
@@ -1228,7 +1313,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
                     "user": opportunity.created_by,
                     "opportunity": opportunity,
                     "rejection_reason": rejection_reason,
-                    # Note: request_date and rejection_date are not included as they were approximations
+                    "rejection_date": timezone.now(),
                 }
 
                 send_dynamic_email(
@@ -1258,7 +1343,7 @@ class LearnServeOpportunityAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
-        return False
+        return True
 
     class Media:
         js = ("admin/js/approve_reject_opportunity.js", "admin/js/handle_deletion_requests.js")

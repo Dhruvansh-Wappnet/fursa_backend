@@ -18,6 +18,7 @@ from apps.base.models import MasterChoice
 from apps.notification.utils import create_notification_for_users
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
+from apps.opportunity.serializers import fetch_location_from_google_api
 
 
 class OrganizationEmailModelChoiceField(forms.ModelChoiceField):
@@ -65,13 +66,30 @@ class EventAdminForm(forms.ModelForm):
 class EventSponsorImageInlineForm(forms.ModelForm):
     """Custom form to remove icons from organization field in inline."""
 
-    organization = OrganizationEmailModelChoiceField(
-        queryset=OrganizationProfile.objects.filter(user__user_type__in=["organization", "volunteer_team"]), required=False, label="Organization"
+    organization = forms.ModelChoiceField(
+        queryset=OrganizationProfile.objects.filter(
+            is_deleted=False,
+            organization_status=OrganizationStatusChoices.APPROVED,
+        )
+        .exclude(_organizer_type__value_en="Volunteer Team")
+        .exclude(user__is_banned=True)
+        .select_related("user"),
+        required=False,
+        label="Organization",
     )
+
+    def label_from_instance(self, obj):
+        return obj.company_name or str(obj)
 
     class Meta:
         model = EventSponsorImage
-        fields = "__all__"
+        fields = ("organization",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].label_from_instance = (
+            lambda obj: obj.company_name or str(obj)
+        )
 
 
 class CreatedByListFilter(admin.SimpleListFilter):
@@ -93,12 +111,16 @@ class CreatedByListFilter(admin.SimpleListFilter):
 class EventImageInline(admin.TabularInline):
     model = EventImage
     extra = 1
+    fields = ("image",)
 
 
 class EventSponsorImageInline(admin.TabularInline):
     model = EventSponsorImage
     form = EventSponsorImageInlineForm
     extra = 1
+    fields = ("organization",)
+    verbose_name = "Sponsor"
+    verbose_name_plural = "Event Sponsors"
 
 
 @admin.register(Event)
@@ -142,12 +164,24 @@ class EventAdmin(admin.ModelAdmin):
         "rejected_reason",
         "deletion_status",
         "deletion_rejected_reason",
+        "location_en",
+        "location_ar",
     ]
 
     # actions = ["approve_deletion_requests", "reject_deletion_requests"]
 
     def get_queryset(self, request):
         return super().get_queryset(request).filter(is_deleted=False)
+
+    def save_model(self, request, obj, form, change):
+        if obj.latitude and obj.longitude:
+            try:
+                location_en, location_ar = fetch_location_from_google_api(obj.latitude, obj.longitude)
+                obj.location_en = location_en
+                obj.location_ar = location_ar
+            except Exception:
+                pass
+        super().save_model(request, obj, form, change)
 
     def created_by_email(self, obj):
         return obj.created_by.user.email if obj.created_by else "-"
@@ -563,7 +597,7 @@ class EventAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         # Allow deletion
-        return False
+        return True
 
     class Media:
         js = ("admin/js/approve_reject_event.js", "admin/js/handle_deletion_requests.js")
