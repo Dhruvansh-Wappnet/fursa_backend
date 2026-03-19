@@ -456,6 +456,7 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
+            chrome_options.binary_location = "/usr/bin/chromium"
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
