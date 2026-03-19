@@ -97,6 +97,8 @@ from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
 from apps.volunteerprofile.tasks import sync_user_task
 
+from .tasks import generate_certificate_for_registration
+
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
     """
@@ -3933,8 +3935,23 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         # Capture user IDs before update to trigger sync
         user_ids = list(registrations.values_list("user_id", flat=True))
 
+        # Capture registration IDs before the bulk update so we can dispatch
+        # certificate generation for newly-attended registrations.
+        if is_attended:
+            reg_ids_for_certs = list(
+                registrations.filter(is_certified=False).values_list("id", flat=True)
+            )
+        else:
+            reg_ids_for_certs = []
+
         # Update is_attended for the selected registrations
         updated_count = registrations.update(is_attended=is_attended)
+
+        # If attendance was marked True, trigger per-registration certificate generation.
+        # This handles the case where the organizer marks attendance after the opportunity
+        # is already COMPLETED (so the status-change path was missed).
+        for reg_id in reg_ids_for_certs:
+            generate_certificate_for_registration.delay(reg_id)
 
         # Trigger real-time sync for volunteers
         for u_id in user_ids:
