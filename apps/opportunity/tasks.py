@@ -101,13 +101,7 @@ def update_opportunity_status():
             opp.opportunity_status = new_status
             opp.save()
 
-            # Call certificate generation if status is COMPLETED
             if new_status == OpportunityStatusChoices.COMPLETED:
-                logger.info(
-                    f"Opportunity {opp.id} marked as COMPLETED, generating certificates."
-                )
-                generate_certificates_for_completed_learnserve_opportunities.delay()
-
                 # Trigger sync for the opportunity owner
                 sync_user_task.delay(opp.created_by_id)
 
@@ -396,16 +390,215 @@ def send_completion_notification():
 
 
 @shared_task
-def generate_certificates_for_completed_learnserve_opportunities():
-    completed_opportunities = LearnServeOpportunity.objects.filter(
-        opportunity_status=OpportunityStatusChoices.COMPLETED
+def generate_certificate_for_registration(registration_id):
+    """
+    Generate a certificate for a single LearnServeOpportunityRegistration.
+
+    Does NOT check opportunity completion status -- intended for on-demand
+    generation (e.g., when attendance is marked after the opportunity is
+    already completed).  Idempotent: skips silently if already certified or
+    not yet attended.
+    """
+    try:
+        registration = LearnServeOpportunityRegistration.objects.select_related(
+            "opportunity__created_by",
+            "user",
+        ).get(id=registration_id)
+    except LearnServeOpportunityRegistration.DoesNotExist:
+        logger.error(
+            f"generate_certificate_for_registration: registration {registration_id} not found."
+        )
+        return
+
+    # Idempotency guard
+    if not registration.is_attended or registration.is_certified:
+        logger.info(
+            f"generate_certificate_for_registration: skipping registration {registration_id} "
+            f"(is_attended={registration.is_attended}, is_certified={registration.is_certified})"
+        )
+        return
+
+    opportunity = registration.opportunity
+    certificate_type = (
+        opportunity._certificate_type.value_en.lower()
+        if opportunity._certificate_type
+        else None
+    )
+    learning_type = (
+        opportunity._learning_type.value_en.lower() if opportunity._learning_type else None
     )
 
-    logger.info(
-        f"Generating certificates for {completed_opportunities.count()} completed LearnServe opportunities."
-    )
+    # Case 1: Forsa Certificates
+    if certificate_type == "forsa certificate" and learning_type in ["internship", "course"]:
+        driver = None
+        try:
+            organizer_profile = getattr(opportunity.created_by, "organizer_profile", None)
 
-    for opportunity in completed_opportunities:
+            context = {
+                "name": registration.user.get_full_name(),
+                "course": opportunity.title_en,
+                "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
+                "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
+                "instructor": opportunity.created_by.get_full_name(),
+                "instructor_title": getattr(opportunity.created_by, "title", "Instructor"),
+                "organization_name": getattr(
+                    organizer_profile, "organization_name", "Organization"
+                ),
+            }
+
+            html_string = render_to_string("Certificate/certificate.html", context)
+            with tempfile.NamedTemporaryFile(
+                suffix=".html", delete=False, mode="w", encoding="utf-8"
+            ) as temp_html:
+                temp_html.write(html_string)
+                temp_html_path = temp_html.name
+
+            chrome_options = Options()
+            chrome_options.add_argument("--headless=new")
+            chrome_options.add_argument("--disable-gpu")
+            chrome_options.add_argument("--window-size=3300,2315")
+            chrome_options.add_argument("--force-device-scale-factor=2")
+            chrome_options.add_argument("--no-sandbox")
+            chrome_options.add_argument("--disable-dev-shm-usage")
+            chrome_options.add_argument("--disable-web-security")
+            chrome_options.add_argument("--allow-running-insecure-content")
+            chrome_options.add_argument("--high-dpi-support=1")
+            chrome_options.add_argument("--force-color-profile=srgb")
+            chrome_options.add_argument("--disable-software-rasterizer")
+            chrome_options.add_argument(
+                "--enable-features=NetworkService,NetworkServiceInProcess"
+            )
+            chrome_options.add_argument("--disable-features=VizDisplayCompositor")
+            prefs = {
+                "profile.default_content_setting_values.images": 1,
+                "profile.managed_default_content_settings.images": 1,
+            }
+            chrome_options.add_experimental_option("prefs", prefs)
+
+            service = Service("/usr/bin/chromedriver")
+            driver = webdriver.Chrome(service=service, options=chrome_options)
+
+            driver.execute_cdp_cmd(
+                "Emulation.setDeviceMetricsOverride",
+                {"width": 3300, "height": 2315, "deviceScaleFactor": 2, "mobile": False},
+            )
+
+            url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
+            driver.get(url)
+            WebDriverWait(driver, 15).until(
+                lambda d: d.execute_script("return document.readyState") == "complete"
+            )
+            time.sleep(5)
+
+            driver.execute_script(
+                """
+                document.body.style.margin = '0';
+                document.body.style.padding = '0';
+                document.body.style.overflow = 'hidden';
+                document.documentElement.style.margin = '0';
+                document.documentElement.style.padding = '0';
+                var certificates = document.querySelectorAll('.certificate-container, .certificate, [class*="certificate"], [id*="certificate"]');
+                certificates.forEach(function(cert) {
+                    cert.style.margin = '0';
+                    cert.style.padding = '0';
+                });
+            """
+            )
+
+            certificate_element = driver.find_element(By.CLASS_NAME, "certificate-container")
+            png_data = certificate_element.screenshot_as_png
+            driver.quit()
+            driver = None
+            os.remove(temp_html_path)
+
+            image = Image.open(BytesIO(png_data))
+            buffer = BytesIO()
+            image.save(buffer, format="PNG", compress_level=0, optimize=False, dpi=(300, 300))
+            image_data = buffer.getvalue()
+
+            filename = (
+                f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
+            )
+            relative_path = os.path.join(
+                "learn_serve_certificates", str(opportunity.id), filename
+            )
+            full_path = os.path.join(settings.STORAGE_PATH, relative_path)
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+
+            image_file = ContentFile(image_data)
+            default_storage.save(full_path, image_file)
+
+            if hasattr(registration._meta.get_field("certificate_image"), "upload_to"):
+                registration.certificate_image.name = full_path
+            else:
+                registration.certificate_image = default_storage.url(full_path)
+
+            registration.is_certified = True
+            registration.save()
+
+            volunteer_profile = getattr(registration.user, "volunteer_profile", None)
+            if volunteer_profile:
+                volunteer_profile.total_certificates += 1
+                volunteer_profile.save(update_fields=["total_certificates"])
+
+            logger.info(
+                f"Certificate generated for registration {registration_id} at {relative_path}"
+            )
+
+        except Exception as e:
+            logger.error(
+                f"Error generating certificate for registration {registration_id}: {e}"
+            )
+            if driver:
+                try:
+                    driver.quit()
+                except Exception:
+                    pass
+
+    # Case 2: Organization Certificates
+    elif certificate_type == "organizer's certificate":
+        try:
+            registration.is_certified = True
+            registration.save()
+
+            volunteer_profile = getattr(registration.user, "volunteer_profile", None)
+            if volunteer_profile:
+                volunteer_profile.total_certificates += 1
+                volunteer_profile.save(update_fields=["total_certificates"])
+
+            logger.info(
+                f"Organization certificate credited to registration {registration_id}"
+            )
+
+        except Exception as e:
+            logger.error(
+                f"Error updating organization certificate for registration {registration_id}: {e}"
+            )
+    else:
+        logger.info(
+            f"generate_certificate_for_registration: registration {registration_id} does not "
+            f"qualify (certificate_type={certificate_type}, learning_type={learning_type})."
+        )
+
+
+@shared_task
+def backfill_missing_certificates():
+    """
+    Nightly safety-net job.
+
+    Scans ALL LearnServeOpportunityRegistrations that are attended but not yet
+    certified, regardless of the opportunity's completion status.  For each
+    eligible registration it dispatches generate_certificate_for_registration
+    so certificates and volunteer statistics are never permanently missed.
+    """
+    registrations = LearnServeOpportunityRegistration.objects.filter(
+        is_attended=True,
+        is_certified=False,
+    ).select_related("opportunity")
+
+    dispatched = 0
+    for registration in registrations:
+        opportunity = registration.opportunity
         certificate_type = (
             opportunity._certificate_type.value_en.lower()
             if opportunity._certificate_type
@@ -415,198 +608,15 @@ def generate_certificates_for_completed_learnserve_opportunities():
             opportunity._learning_type.value_en.lower() if opportunity._learning_type else None
         )
 
-        # Case 1: Forsa Certificates (keep logic same)
-        if certificate_type == "forsa certificate" and learning_type in [
-            "internship",
-            "course",
-        ]:
-            registrations = LearnServeOpportunityRegistration.objects.filter(
-                opportunity=opportunity, is_attended=True, is_certified=False
-            )
+        eligible = (
+            certificate_type == "forsa certificate"
+            and learning_type in ["internship", "course"]
+        ) or certificate_type == "organizer's certificate"
 
-            for registration in registrations:
-                try:
-                    organizer_profile = getattr(
-                        opportunity.created_by, "organizer_profile", None
-                    )
+        if eligible:
+            generate_certificate_for_registration.delay(registration.id)
+            dispatched += 1
 
-                    if (
-                        opportunity.created_by.user_type == UserType.ORGANIZATIONS
-                        and organizer_profile
-                    ):
-                        instructor_name = (  # noqa
-                            organizer_profile.company_name or "Organization"
-                        )
-                    else:
-                        instructor_name = (  # noqa
-                            opportunity.created_by.get_full_name() or "Instructor"
-                        )
-
-                    context = {
-                        "name": registration.user.get_full_name(),
-                        "course": opportunity.title_en,
-                        "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
-                        "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
-                        "instructor": opportunity.created_by.get_full_name(),
-                        "instructor_title": getattr(
-                            opportunity.created_by, "title", "Instructor"
-                        ),
-                        "organization_name": getattr(
-                            organizer_profile, "organization_name", "Organization"
-                        ),
-                    }
-
-                    html_string = render_to_string("Certificate/certificate.html", context)
-                    with tempfile.NamedTemporaryFile(
-                        suffix=".html", delete=False, mode="w", encoding="utf-8"
-                    ) as temp_html:
-                        temp_html.write(html_string)
-                        temp_html_path = temp_html.name
-
-                    chrome_options = Options()
-                    chrome_options.add_argument("--headless=new")
-                    chrome_options.add_argument("--disable-gpu")
-                    # Print-quality viewport: 3300×2550px (11×8.5 inches @ 300 DPI)
-                    chrome_options.add_argument("--window-size=3300,2315")
-                    # Device scale factor 2 = 600 DPI equivalent for ultra-crisp output
-                    chrome_options.add_argument("--force-device-scale-factor=2")
-                    chrome_options.add_argument("--no-sandbox")
-                    chrome_options.add_argument("--disable-dev-shm-usage")
-                    chrome_options.add_argument("--disable-web-security")
-                    chrome_options.add_argument("--allow-running-insecure-content")
-                    # Enhanced rendering options for maximum quality
-                    chrome_options.add_argument("--high-dpi-support=1")
-                    chrome_options.add_argument("--force-color-profile=srgb")
-                    chrome_options.add_argument("--disable-software-rasterizer")
-                    chrome_options.add_argument(
-                        "--enable-features=NetworkService,NetworkServiceInProcess"
-                    )
-                    chrome_options.add_argument("--disable-features=VizDisplayCompositor")
-                    # Set preferences for better image rendering
-                    prefs = {
-                        "profile.default_content_setting_values.images": 1,
-                        "profile.managed_default_content_settings.images": 1,
-                    }
-                    chrome_options.add_experimental_option("prefs", prefs)
-
-                    service = Service("/usr/bin/chromedriver")
-                    driver = webdriver.Chrome(service=service, options=chrome_options)
-
-                    # Set viewport for high-DPI rendering via Chrome DevTools Protocol
-                    driver.execute_cdp_cmd(
-                        "Emulation.setDeviceMetricsOverride",
-                        {
-                            "width": 3300,
-                            "height": 2315,
-                            "deviceScaleFactor": 2,  # 2x scale = 600 DPI equivalent
-                            "mobile": False,
-                        },
-                    )
-
-                    url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
-                    driver.get(url)
-                    WebDriverWait(driver, 15).until(
-                        lambda d: d.execute_script("return document.readyState") == "complete"
-                    )
-                    # Extended wait time to ensure SVG and all resources are fully rendered
-                    time.sleep(5)
-
-                    driver.execute_script(
-                        """
-                        document.body.style.margin = '0';
-                        document.body.style.padding = '0';
-                        document.body.style.overflow = 'hidden';
-                        document.documentElement.style.margin = '0';
-                        document.documentElement.style.padding = '0';
-                        var certificates = document.querySelectorAll('.certificate-container, .certificate, [class*="certificate"], [id*="certificate"]');
-                        certificates.forEach(function(cert) {
-                            cert.style.margin = '0';
-                            cert.style.padding = '0';
-                        });
-                    """
-                    )
-
-                    # Capture high-resolution screenshot of certificate container only (not body)
-                    certificate_element = driver.find_element(
-                        By.CLASS_NAME, "certificate-container"
-                    )
-                    png_data = certificate_element.screenshot_as_png
-                    driver.quit()
-                    os.remove(temp_html_path)
-
-                    # Open image and save at maximum quality with DPI metadata
-                    image = Image.open(BytesIO(png_data))
-
-                    # Save as PNG with maximum quality, no compression, with 300 DPI metadata
-                    buffer = BytesIO()
-                    image.save(
-                        buffer,
-                        format="PNG",
-                        compress_level=0,  # No compression for maximum quality
-                        optimize=False,  # Skip optimization to preserve quality
-                        dpi=(300, 300),  # Embed 300 DPI metadata for print
-                    )
-                    image_data = buffer.getvalue()
-
-                    filename = f"{registration.user.get_full_name().replace(' ', '_')}_{uuid.uuid4()}.png"
-                    relative_path = os.path.join(
-                        "learn_serve_certificates", str(opportunity.id), filename
-                    )
-                    full_path = os.path.join(settings.STORAGE_PATH, relative_path)
-                    os.makedirs(os.path.dirname(full_path), exist_ok=True)
-
-                    image_file = ContentFile(image_data)
-                    default_storage.save(full_path, image_file)
-
-                    if hasattr(registration._meta.get_field("certificate_image"), "upload_to"):
-                        registration.certificate_image.name = full_path
-                    else:
-                        registration.certificate_image = default_storage.url(full_path)
-
-                    registration.is_certified = True
-                    registration.save()
-
-                    # Update volunteer statistics
-                    volunteer_profile = getattr(registration.user, "volunteer_profile", None)
-                    if volunteer_profile:
-                        volunteer_profile.total_certificates += 1
-                        volunteer_profile.save(update_fields=["total_certificates"])
-
-                    logger.info(
-                        f"Certificate generated for {registration.user.id} at {relative_path}"
-                    )
-
-                except Exception as e:
-                    logger.error(
-                        f"Error generating certificate for user {registration.user.id}: {e}"
-                    )
-                    try:
-                        driver.quit()
-                    except:  # noqa
-                        pass
-
-        # Case 2: Organization Certificates
-        elif certificate_type == "organizer’s certificate":
-            registrations = LearnServeOpportunityRegistration.objects.filter(
-                opportunity=opportunity, is_attended=True, is_certified=False
-            )
-
-            for registration in registrations:
-                try:
-                    registration.is_certified = True
-                    registration.save()
-
-                    # Update volunteer statistics
-                    volunteer_profile = getattr(registration.user, "volunteer_profile", None)
-                    if volunteer_profile:
-                        volunteer_profile.total_certificates += 1
-                        volunteer_profile.save(update_fields=["total_certificates"])
-
-                    logger.info(
-                        f"Organization certificate credited to user {registration.user.id}"
-                    )
-
-                except Exception as e:
-                    logger.error(
-                        f"Error updating organization certificate for user {registration.user.id}: {e}"  # noqa
-                    )
+    logger.info(
+        f"backfill_missing_certificates: dispatched {dispatched} certificate generation task(s)."
+    )
