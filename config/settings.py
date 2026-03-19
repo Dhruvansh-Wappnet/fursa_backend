@@ -322,6 +322,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.volunteerprofile.tasks.assign_badges_to_users",
         "schedule": crontab(hour=2, minute=0),  # Run daily at 2 AM
     },
+    "backfill-missing-certificates": {
+        "task": "apps.opportunity.tasks.backfill_missing_certificates",
+        "schedule": crontab(hour=3, minute=30),  # Runs daily at 3:30 AM
+    },
 }
 
 
