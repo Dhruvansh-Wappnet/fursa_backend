@@ -55,6 +55,7 @@ RUN apt-get update && apt-get install -y \
     libjpeg62-turbo \
     libssl3 \
     xvfb \
+    chromium \
     chromium-driver \
     libproxy1-plugin-networkmanager \
     supervisor \
