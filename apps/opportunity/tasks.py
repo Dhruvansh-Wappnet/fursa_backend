@@ -456,7 +456,6 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
-            chrome_options.binary_location = "/usr/bin/chromium"
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
@@ -472,6 +471,7 @@ def generate_certificate_for_registration(registration_id):
                 "--enable-features=NetworkService,NetworkServiceInProcess"
             )
             chrome_options.add_argument("--disable-features=VizDisplayCompositor")
+            chrome_options.add_argument("--remote-debugging-port=9222")
             prefs = {
                 "profile.default_content_setting_values.images": 1,
                 "profile.managed_default_content_settings.images": 1,
