@@ -6,6 +6,7 @@ import os
 import subprocess  # noqa
 import tempfile
 import time
+import traceback
 import uuid
 from datetime import timedelta
 from io import BytesIO
@@ -14,6 +15,7 @@ from celery import shared_task
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.core.mail import send_mail
 from django.db.models import F
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -454,7 +456,6 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
-            chrome_options.binary_location = "/usr/bin/chromium"
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
@@ -555,6 +556,23 @@ def generate_certificate_for_registration(registration_id):
                     driver.quit()
                 except Exception:
                     pass
+            try:
+                full_tb = traceback.format_exc()
+                send_mail(
+                    subject=f"[Forsa] Certificate Generation Failed — Registration #{registration_id}",
+                    message=(
+                        f"Registration ID : {registration_id}\n"
+                        f"User            : {registration.user.get_full_name()} ({registration.user.email})\n"
+                        f"Opportunity     : {registration.opportunity.title_en} (ID: {registration.opportunity.id})\n"
+                        f"Error           : {e}\n\n"
+                        f"Full Traceback:\n{full_tb}"
+                    ),
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=["dhruvansh.patel@wappnet.com", "dhruvansh.wappnet@gmail.com"],
+                    fail_silently=True,
+                )
+            except Exception as mail_err:
+                logger.error(f"Failed to send certificate error alert email: {mail_err}")
 
     # Case 2: Organization Certificates
     elif certificate_type == "organizer's certificate":
