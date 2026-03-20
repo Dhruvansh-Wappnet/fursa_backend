@@ -459,37 +459,44 @@ def generate_certificate_for_registration(registration_id):
             chrome_options = Options()
             chrome_options.binary_location = settings.CHROMIUM_PATH
             chrome_options.add_argument("--headless=new")
-            chrome_options.add_argument("--disable-gpu")
-            chrome_options.add_argument("--window-size=1920,1080")
-            # chrome_options.add_argument("--force-device-scale-factor=2")
-            chrome_options.add_argument("--no-sandbox")
-            chrome_options.add_argument("--disable-dev-shm-usage")
-            chrome_options.add_argument("--no-zygote")
-            chrome_options.add_argument("--single-process")
-            # chrome_options.add_argument("--disable-web-security")
-            # chrome_options.add_argument("--allow-running-insecure-content")
-            # chrome_options.add_argument("--high-dpi-support=1")
-            # chrome_options.add_argument("--force-color-profile=srgb")
-            # chrome_options.add_argument("--disable-software-rasterizer")
-            chrome_options.add_argument("--allow-file-access-from-files")
-            chrome_options.add_argument("--ignore-certificate-errors")  
-            # chrome_options.add_argument(
-            #     "--enable-features=NetworkService,NetworkServiceInProcess"
-            # )
-            # chrome_options.add_argument("--disable-features=VizDisplayCompositor")
-            prefs = {
-                "profile.default_content_setting_values.images": 1,
-                "profile.managed_default_content_settings.images": 1,
-            }
-            chrome_options.add_experimental_option("prefs", prefs)
+                    chrome_options.add_argument("--disable-gpu")
+                    # Print-quality viewport: 3300×2550px (11×8.5 inches @ 300 DPI)
+                    chrome_options.add_argument("--window-size=3300,2315")
+                    # Device scale factor 2 = 600 DPI equivalent for ultra-crisp output
+                    chrome_options.add_argument("--force-device-scale-factor=2")
+                    chrome_options.add_argument("--no-sandbox")
+                    chrome_options.add_argument("--disable-dev-shm-usage")
+                    chrome_options.add_argument("--disable-web-security")
+                    chrome_options.add_argument("--allow-running-insecure-content")
+                    # Enhanced rendering options for maximum quality
+                    chrome_options.add_argument("--high-dpi-support=1")
+                    chrome_options.add_argument("--force-color-profile=srgb")
+                    chrome_options.add_argument("--disable-software-rasterizer")
+                    chrome_options.add_argument(
+                        "--enable-features=NetworkService,NetworkServiceInProcess"
+                    )
+                    chrome_options.add_argument("--disable-features=VizDisplayCompositor")
+                    # Set preferences for better image rendering
+                    prefs = {
+                        "profile.default_content_setting_values.images": 1,
+                        "profile.managed_default_content_settings.images": 1,
+                    }
+                    chrome_options.add_experimental_option("prefs", prefs)
 
-            service = Service(settings.CHROMEDRIVER_PATH)
-            driver = webdriver.Chrome(service=service, options=chrome_options)
+                    service = Service("/usr/bin/chromedriver")
+                    driver = webdriver.Chrome(service=service, options=chrome_options)
 
-            # driver.execute_cdp_cmd(
-            #     "Emulation.setDeviceMetricsOverride",
-            #     {"width": 3300, "height": 2315, "deviceScaleFactor": 2, "mobile": False},
-            # )
+                    # Set viewport for high-DPI rendering via Chrome DevTools Protocol
+                    driver.execute_cdp_cmd(
+                        "Emulation.setDeviceMetricsOverride",
+                        {
+                            "width": 3300,
+                            "height": 2315,
+                            "deviceScaleFactor": 2,  # 2x scale = 600 DPI equivalent
+                            "mobile": False,
+                        },
+                    )
+
 
             url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
             driver.get(url)
