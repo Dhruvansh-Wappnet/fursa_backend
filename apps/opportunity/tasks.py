@@ -460,21 +460,21 @@ def generate_certificate_for_registration(registration_id):
             chrome_options.binary_location = settings.CHROMIUM_PATH
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
-            chrome_options.add_argument("--window-size=3300,2315")
-            chrome_options.add_argument("--force-device-scale-factor=2")
+            chrome_options.add_argument("--window-size=1920,1080")
+            # chrome_options.add_argument("--force-device-scale-factor=2")
             chrome_options.add_argument("--no-sandbox")
             chrome_options.add_argument("--disable-dev-shm-usage")
-            chrome_options.add_argument("--disable-web-security")
-            chrome_options.add_argument("--allow-running-insecure-content")
-            chrome_options.add_argument("--high-dpi-support=1")
-            chrome_options.add_argument("--force-color-profile=srgb")
-            chrome_options.add_argument("--disable-software-rasterizer")
+            # chrome_options.add_argument("--disable-web-security")
+            # chrome_options.add_argument("--allow-running-insecure-content")
+            # chrome_options.add_argument("--high-dpi-support=1")
+            # chrome_options.add_argument("--force-color-profile=srgb")
+            # chrome_options.add_argument("--disable-software-rasterizer")
             chrome_options.add_argument("--allow-file-access-from-files")
             chrome_options.add_argument("--ignore-certificate-errors")  
-            chrome_options.add_argument(
-                "--enable-features=NetworkService,NetworkServiceInProcess"
-            )
-            chrome_options.add_argument("--disable-features=VizDisplayCompositor")
+            # chrome_options.add_argument(
+            #     "--enable-features=NetworkService,NetworkServiceInProcess"
+            # )
+            # chrome_options.add_argument("--disable-features=VizDisplayCompositor")
             prefs = {
                 "profile.default_content_setting_values.images": 1,
                 "profile.managed_default_content_settings.images": 1,
