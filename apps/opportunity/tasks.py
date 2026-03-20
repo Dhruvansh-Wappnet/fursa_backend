@@ -457,7 +457,7 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
-            chrome_options.binary_location = "/usr/bin/chromium"
+            chrome_options.binary_location = settings.CHROMIUM_PATH
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
@@ -482,7 +482,7 @@ def generate_certificate_for_registration(registration_id):
             }
             chrome_options.add_experimental_option("prefs", prefs)
 
-            service = Service("/usr/bin/chromedriver")
+            service = Service(settings.CHROMEDRIVER_PATH)
             driver = webdriver.Chrome(service=service, options=chrome_options)
 
             driver.execute_cdp_cmd(
