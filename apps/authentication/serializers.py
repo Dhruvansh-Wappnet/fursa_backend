@@ -1863,11 +1863,16 @@ class PublicProfileSerializer(serializers.ModelSerializer):
 
     def get_badge_info(self, obj):
         """
-        Return badge info for the user as dict with id and name.
+        Return the current badge for the user as dict with id and name.
+        - Volunteers: from volunteer_profile.current_badge (based on current-year volunteer hours)
+        - Organizations: from user.badge (based on current-year total_impact =
+          vol_opps_completed + learn_opps_completed + sponsored_count, set by SyncService)
         """
-        badge = getattr(obj, "badge", None)  # Directly from User model
-        if badge:
+        if hasattr(obj, "volunteer_profile") and obj.volunteer_profile.current_badge:
+            badge = obj.volunteer_profile.current_badge
             return {"id": badge.id, "name": badge.name}
+        if hasattr(obj, "organizer_profile") and obj.badge:
+            return {"id": obj.badge.id, "name": obj.badge.name}
         return None
 
     def get_is_public(self, obj):
