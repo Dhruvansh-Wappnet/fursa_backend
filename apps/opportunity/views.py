@@ -3952,7 +3952,7 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         # is already COMPLETED (so the status-change path was missed).
         for reg_id in reg_ids_for_certs:
             generate_certificate_for_registration.apply_async(
-                args=[reg_id], queue="certificates"
+                args=[reg_id], queue="certificates", countdown=5
             )
 
         # Trigger real-time sync for volunteers
