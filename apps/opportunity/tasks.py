@@ -457,21 +457,21 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
-            chrome_options.binary_location = settings.CHROMIUM_PATH
+            # chrome_options.binary_location = settings.CHROMIUM_PATH
+            chrome_options.binary_location = "/usr/bin/google-chrome-stable"
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
             chrome_options.add_argument("--force-device-scale-factor=2")
             chrome_options.add_argument("--no-sandbox")
             chrome_options.add_argument("--disable-dev-shm-usage")
-            chrome_options.add_argument("--no-first-run")
-            chrome_options.add_argument("--disable-extensions")
-            chrome_options.add_argument("--no-zygote")
             chrome_options.add_argument("--disable-web-security")
             chrome_options.add_argument("--allow-running-insecure-content")
             chrome_options.add_argument("--high-dpi-support=1")
             chrome_options.add_argument("--force-color-profile=srgb")
             chrome_options.add_argument("--disable-software-rasterizer")
+            chrome_options.add_argument("--allow-file-access-from-files")
+            chrome_options.add_argument("--ignore-certificate-errors")  
             chrome_options.add_argument(
                 "--enable-features=NetworkService,NetworkServiceInProcess"
             )
