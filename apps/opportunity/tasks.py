@@ -464,6 +464,8 @@ def generate_certificate_for_registration(registration_id):
             # chrome_options.add_argument("--force-device-scale-factor=2")
             chrome_options.add_argument("--no-sandbox")
             chrome_options.add_argument("--disable-dev-shm-usage")
+            chrome_options.add_argument("--no-zygote")
+            chrome_options.add_argument("--single-process")
             # chrome_options.add_argument("--disable-web-security")
             # chrome_options.add_argument("--allow-running-insecure-content")
             # chrome_options.add_argument("--high-dpi-support=1")
@@ -484,10 +486,10 @@ def generate_certificate_for_registration(registration_id):
             service = Service(settings.CHROMEDRIVER_PATH)
             driver = webdriver.Chrome(service=service, options=chrome_options)
 
-            driver.execute_cdp_cmd(
-                "Emulation.setDeviceMetricsOverride",
-                {"width": 3300, "height": 2315, "deviceScaleFactor": 2, "mobile": False},
-            )
+            # driver.execute_cdp_cmd(
+            #     "Emulation.setDeviceMetricsOverride",
+            #     {"width": 3300, "height": 2315, "deviceScaleFactor": 2, "mobile": False},
+            # )
 
             url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
             driver.get(url)
@@ -511,8 +513,10 @@ def generate_certificate_for_registration(registration_id):
             """
             )
 
-            certificate_element = driver.find_element(By.CLASS_NAME, "certificate-container")
-            png_data = certificate_element.screenshot_as_png
+            # certificate_element = driver.find_element(By.CLASS_NAME, "certificate-container")
+            # png_data = certificate_element.screenshot_as_png
+
+            png_data = driver.get_screenshot_as_png()
 
             image = Image.open(BytesIO(png_data))
             buffer = BytesIO()
