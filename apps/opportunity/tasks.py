@@ -637,7 +637,7 @@ def backfill_missing_certificates():
 
         if eligible:
             generate_certificate_for_registration.apply_async(
-                args=[registration.id], queue="certificates"
+                args=[registration.id], queue="certificates", countdown=5
             )
             dispatched += 1
 
