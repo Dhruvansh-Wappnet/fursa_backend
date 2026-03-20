@@ -433,6 +433,7 @@ def generate_certificate_for_registration(registration_id):
     # Case 1: Forsa Certificates
     if certificate_type == "forsa certificate" and learning_type in ["internship", "course"]:
         driver = None
+        temp_html_path = None
         try:
             organizer_profile = getattr(opportunity.created_by, "organizer_profile", None)
 
@@ -456,12 +457,15 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
+            chrome_options.binary_location = "/usr/bin/chromium"
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=3300,2315")
             chrome_options.add_argument("--force-device-scale-factor=2")
             chrome_options.add_argument("--no-sandbox")
             chrome_options.add_argument("--disable-dev-shm-usage")
+            chrome_options.add_argument("--single-process")
+            chrome_options.add_argument("--no-zygote")
             chrome_options.add_argument("--disable-web-security")
             chrome_options.add_argument("--allow-running-insecure-content")
             chrome_options.add_argument("--high-dpi-support=1")
@@ -471,7 +475,6 @@ def generate_certificate_for_registration(registration_id):
                 "--enable-features=NetworkService,NetworkServiceInProcess"
             )
             chrome_options.add_argument("--disable-features=VizDisplayCompositor")
-            chrome_options.add_argument("--remote-debugging-port=9222")
             prefs = {
                 "profile.default_content_setting_values.images": 1,
                 "profile.managed_default_content_settings.images": 1,
@@ -510,9 +513,6 @@ def generate_certificate_for_registration(registration_id):
 
             certificate_element = driver.find_element(By.CLASS_NAME, "certificate-container")
             png_data = certificate_element.screenshot_as_png
-            driver.quit()
-            driver = None
-            os.remove(temp_html_path)
 
             image = Image.open(BytesIO(png_data))
             buffer = BytesIO()
@@ -574,6 +574,16 @@ def generate_certificate_for_registration(registration_id):
                 )
             except Exception as mail_err:
                 logger.error(f"Failed to send certificate error alert email: {mail_err}")
+        finally:
+            # ✅ CLEANUP (very important)
+            if driver:
+                try:
+                    driver.quit()
+                except Exception:
+                    pass
+
+            if temp_html_path and os.path.exists(temp_html_path):
+                os.remove(temp_html_path)
 
     # Case 2: Organization Certificates
     elif certificate_type == "organizer's certificate":
