@@ -328,6 +328,10 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+CELERY_TASK_ROUTES = {
+    "apps.opportunity.tasks.generate_certificate_for_registration": {"queue": "certificates"},
+}
+
 
 FRONTEND_HOST = env("FRONTEND_HOST")
 BACKEND_HOST = env("BACKEND_HOST")
