@@ -455,6 +455,7 @@ def generate_certificate_for_registration(registration_id):
                 temp_html_path = temp_html.name
 
             chrome_options = Options()
+            chrome_options.binary_location = settings.CHROMIUM_PATH
             chrome_options.add_argument("--headless=new")
             chrome_options.add_argument("--no-sandbox")
             chrome_options.add_argument("--disable-dev-shm-usage")
