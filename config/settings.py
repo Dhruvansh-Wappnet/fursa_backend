@@ -528,4 +528,4 @@ HTML_TO_PDF_PATH = env("HTML_TO_PDF_PATH")
 CHROMIUM_PATH = env("CHROMIUM_PATH", default="/usr/bin/chromium")
 CHROMEDRIVER_PATH = env("CHROMEDRIVER_PATH", default="/usr/bin/chromedriver")
 
-BACKEND_CONTAINER_HOST = env("BACKEND_CONTAINER_HOST", default="http://fursa_web:8008")
+BACKEND_CONTAINER_HOST = env("BACKEND_CONTAINER_HOST", default="http://172.18.0.4:8008")
