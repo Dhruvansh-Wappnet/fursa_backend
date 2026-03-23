@@ -527,3 +527,5 @@ GOOGLE_TRANSLATE_API_KEY = env("GOOGLE_TRANSLATE_API_KEY")
 HTML_TO_PDF_PATH = env("HTML_TO_PDF_PATH")
 CHROMIUM_PATH = env("CHROMIUM_PATH", default="/usr/bin/chromium")
 CHROMEDRIVER_PATH = env("CHROMEDRIVER_PATH", default="/usr/bin/chromedriver")
+
+BACKEND_CONTAINER_HOST = env("BACKEND_CONTAINER_HOST", default="http://fursa_web:8008")
