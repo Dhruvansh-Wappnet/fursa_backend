@@ -487,7 +487,7 @@ def generate_certificate_for_registration(registration_id):
             # )
 
 
-            url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
+            url = f"{settings.BACKEND_CONTAINER_HOST}{reverse('certificate_preview', args=[registration.id])}"
             driver.get(url)
             WebDriverWait(driver, 15).until(
                 lambda d: d.execute_script("return document.readyState") == "complete"
