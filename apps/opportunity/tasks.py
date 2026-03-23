@@ -472,7 +472,12 @@ def generate_certificate_for_registration(registration_id):
             }
             chrome_options.add_experimental_option("prefs", prefs)
 
-            service = Service(settings.CHROMEDRIVER_PATH)
+            # service = Service(settings.CHROMEDRIVER_PATH)
+            service = Service(
+                settings.CHROMEDRIVER_PATH,
+                log_path="/tmp/chromedriver.log",
+                service_args=["--verbose"]
+            )
             driver = webdriver.Chrome(service=service, options=chrome_options)
 
             # driver.execute_cdp_cmd(
