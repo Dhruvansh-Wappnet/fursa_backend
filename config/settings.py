@@ -328,6 +328,10 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+CELERY_TASK_ROUTES = {
+    "apps.opportunity.tasks.generate_certificate_for_registration": {"queue": "certificates"},
+}
+
 
 FRONTEND_HOST = env("FRONTEND_HOST")
 BACKEND_HOST = env("BACKEND_HOST")
@@ -425,64 +429,6 @@ LINKEDIN_AUTH_URL = env("LINKEDIN_AUTH_URL")
 LINKEDIN_TOKEN_URL = env("LINKEDIN_TOKEN_URL")
 LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 
-# JAZZMIN_SETTINGS = {
-#     "site_title": "Forsa Admin",  # Title shown in the browser tab
-#     "site_header": "Forsa Admin",  # Header in the admin interface
-#     "site_brand": "Forsa Admin",  # Brand name in the top left corner
-#     "site_logo": "admin/img/forsa_logo.png",  # Path to logo image (optional)
-#     "site_icon": "admin/img/forsa_logo.png",  # Font Awesome icon for the admin site (optional)
-#     "welcome_sign": "Welcome to the Forsa Admin",  # Welcome message on the dashboard
-#     "show_ui_builder": True,  # Option to display the UI builder tool (default: False)
-#     "hide_apps": [],  # List of apps to hide in the sidebar
-#     "hide_models": [],  # List of models to hide in the sidebar
-#     "changeform_format": "horizontal_tabs",  # Form layout, can be 'vertical' or 'horizontal'
-#     "search_model": False,  # Disable the search bar (default: False)
-#     # "custom_css": "css/custom.css",  # Path to custom CSS (optional)
-#     # "custom_js": "js/custom.js",  # Path to custom JavaScript (optional)
-#     "copyright": "forsa",
-#     # Whether to display the side menu
-#     "show_sidebar": True,
-#     # Whether to aut expand the menu
-#     "navigation_expanded": True,
-#     "changeform_format_overrides": {
-#         "auth.user": "collapsible",
-#         "auth.group": "vertical_tabs",
-#     },
-# }
-
-# JAZZMIN_UI_TWEAKS = {
-#     "navbar_small_text": False,
-#     "footer_small_text": False,
-#     "body_small_text": False,
-#     "brand_small_text": False,
-#     "brand_colour": "navbar-dark",
-#     "accent": "accent-purple",
-#     "navbar": "navbar-dark bg-purple",
-#     "no_navbar_border": False,
-#     "navbar_fixed": False,
-#     "layout_boxed": False,
-#     "footer_fixed": False,
-#     "sidebar_fixed": True,
-#     "sidebar": "sidebar-dark-purple",
-#     "sidebar_nav_small_text": False,
-#     "sidebar_disable_expand": False,
-#     "sidebar_nav_child_indent": True,
-#     "sidebar_nav_compact_style": True,
-#     "sidebar_nav_legacy_style": True,
-#     "sidebar_nav_flat_style": True,
-#     "theme": "pulse",
-#     "dark_mode_theme": None,
-#     "button_classes": {
-#         "primary": "btn-outline-primary",
-#         "secondary": "btn-outline-secondary",
-#         "info": "btn-info",
-#         "warning": "btn-warning",
-#         "danger": "btn-danger",
-#         "success": "btn-success"
-#     },
-#     "actions_sticky_top": False
-# }
-
 JAZZMIN_SETTINGS = {
     # Core Branding and Titles
     "site_title": "Forsa Admin",
@@ -579,3 +525,5 @@ FRONTEND_HOST = env("FRONTEND_HOST")
 GOOGLE_TRANSLATE_API_KEY = env("GOOGLE_TRANSLATE_API_KEY")
 
 HTML_TO_PDF_PATH = env("HTML_TO_PDF_PATH")
+CHROMIUM_PATH = env("CHROMIUM_PATH", default="/usr/bin/chromium")
+CHROMEDRIVER_PATH = env("CHROMEDRIVER_PATH", default="/usr/bin/chromedriver")

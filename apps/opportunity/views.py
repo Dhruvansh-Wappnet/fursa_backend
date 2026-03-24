@@ -3951,7 +3951,9 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         # This handles the case where the organizer marks attendance after the opportunity
         # is already COMPLETED (so the status-change path was missed).
         for reg_id in reg_ids_for_certs:
-            generate_certificate_for_registration.delay(reg_id)
+            generate_certificate_for_registration.apply_async(
+                args=[reg_id], queue="certificates", countdown=5
+            )
 
         # Trigger real-time sync for volunteers
         for u_id in user_ids:

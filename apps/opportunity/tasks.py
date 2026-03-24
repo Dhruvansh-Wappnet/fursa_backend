@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess  # noqa
+import shutil
+import subprocess  # noqa: F401 - kept for reference; not used after Selenium restore
 import tempfile
 import time
 import uuid
@@ -19,12 +20,12 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
-from selenium import webdriver  # noqa
-from selenium.webdriver.chrome.options import Options  # noqa
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By  # noqa
-from selenium.webdriver.support import expected_conditions as EC  # noqa
-from selenium.webdriver.support.ui import WebDriverWait  # noqa
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
 from .constants import OpportunityStatusChoices
 from .models import LearnServeOpportunity
@@ -430,86 +431,94 @@ def generate_certificate_for_registration(registration_id):
 
     # Case 1: Forsa Certificates
     if certificate_type == "forsa certificate" and learning_type in ["internship", "course"]:
+        temp_html_path = None
+        chrome_profile_dir = None
         driver = None
         try:
             organizer_profile = getattr(opportunity.created_by, "organizer_profile", None)
-
             context = {
                 "name": registration.user.get_full_name(),
                 "course": opportunity.title_en,
-                "start_date": opportunity.start_date.strftime("%d-%m-%Y"),
-                "end_date": opportunity.end_date.strftime("%d-%m-%Y"),
+                "start_date": opportunity.start_date.strftime("%Y-%m-%d"),
+                "end_date": opportunity.end_date.strftime("%Y-%m-%d"),
                 "instructor": opportunity.created_by.get_full_name(),
                 "instructor_title": getattr(opportunity.created_by, "title", "Instructor"),
                 "organization_name": getattr(
                     organizer_profile, "organization_name", "Organization"
                 ),
             }
-
             html_string = render_to_string("Certificate/certificate.html", context)
+
+            # Write rendered HTML to a temp file so Chrome can load it via
+            # file:// URL — Django template tags (storage_base_url etc.) are
+            # already resolved by render_to_string, so all asset URLs are
+            # absolute HTTPS GCS URLs that Chrome fetches directly.
             with tempfile.NamedTemporaryFile(
                 suffix=".html", delete=False, mode="w", encoding="utf-8"
-            ) as temp_html:
-                temp_html.write(html_string)
-                temp_html_path = temp_html.name
+            ) as tmp_html:
+                tmp_html.write(html_string)
+                temp_html_path = tmp_html.name
 
-            chrome_options = Options()
-            chrome_options.add_argument("--headless=new")
-            chrome_options.add_argument("--disable-gpu")
-            chrome_options.add_argument("--window-size=3300,2315")
-            chrome_options.add_argument("--force-device-scale-factor=2")
-            chrome_options.add_argument("--no-sandbox")
-            chrome_options.add_argument("--disable-dev-shm-usage")
-            chrome_options.add_argument("--disable-web-security")
-            chrome_options.add_argument("--allow-running-insecure-content")
-            chrome_options.add_argument("--high-dpi-support=1")
-            chrome_options.add_argument("--force-color-profile=srgb")
-            chrome_options.add_argument("--disable-software-rasterizer")
-            chrome_options.add_argument(
-                "--enable-features=NetworkService,NetworkServiceInProcess"
-            )
-            chrome_options.add_argument("--disable-features=VizDisplayCompositor")
-            prefs = {
-                "profile.default_content_setting_values.images": 1,
-                "profile.managed_default_content_settings.images": 1,
+            # Isolated profile per task: prevents lock conflicts between
+            # concurrent Celery workers and avoids stale state from a
+            # previously crashed Chrome instance.
+            chrome_profile_dir = tempfile.mkdtemp(prefix="chrome-profile-", dir="/tmp")
+
+            options = Options()
+            # Use the Debian chromium shell wrapper (/usr/bin/chromium) so
+            # that ChromeDriver launches the same binary as the subprocess
+            # approach — the wrapper sets up the sandbox environment correctly
+            # inside the Docker container.
+            options.binary_location = settings.CHROMIUM_PATH
+            options.add_argument("--headless=new")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--disable-setuid-sandbox")
+            options.add_argument("--disable-dev-shm-usage")
+            options.add_argument("--disable-gpu")
+            options.add_argument("--window-size=3300,2315")
+            options.add_argument("--hide-scrollbars")
+            options.add_argument("--no-first-run")
+            options.add_argument("--no-default-browser-check")
+            options.add_argument("--disable-extensions")
+            options.add_argument("--disable-background-networking")
+            options.add_argument("--disable-crash-reporter")
+            options.add_argument("--disable-breakpad")
+            options.add_argument("--metrics-recording-only")
+            options.add_argument("--no-report-upload")
+            options.add_argument("--log-level=3")
+            options.add_argument(f"--user-data-dir={chrome_profile_dir}")
+            options.add_argument(f"--crash-dumps-dir={chrome_profile_dir}")
+
+            # Pass a minimal env to ChromeDriver so Chrome inherits it.
+            # HOME=/tmp prevents crashpad from failing; DBUS=disabled: stops
+            # DBus connection attempts that produce noisy errors in Docker.
+            chrome_env = {
+                "HOME": "/tmp",
+                "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+                "DISPLAY": "",
+                "DBUS_SESSION_BUS_ADDRESS": "disabled:",
             }
-            chrome_options.add_experimental_option("prefs", prefs)
+            service = Service(executable_path=settings.CHROMEDRIVER_PATH, env=chrome_env)
+            driver = webdriver.Chrome(service=service, options=options)
 
-            service = Service("/usr/bin/chromedriver")
-            driver = webdriver.Chrome(service=service, options=chrome_options)
+            driver.get(f"file://{temp_html_path}")
 
-            driver.execute_cdp_cmd(
-                "Emulation.setDeviceMetricsOverride",
-                {"width": 3300, "height": 2315, "deviceScaleFactor": 2, "mobile": False},
+            # Override device metrics with 2× scale factor for print quality.
+            driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
+                "width": 3300,
+                "height": 2315,
+                "deviceScaleFactor": 2,
+                "mobile": False,
+            })
+
+            # Wait for the certificate element to be rendered.
+            certificate_element = WebDriverWait(driver, 30).until(
+                EC.presence_of_element_located((By.CLASS_NAME, "certificate-container"))
             )
 
-            url = f"{settings.BACKEND_HOST}{reverse('certificate_preview', args=[registration.id])}"
-            driver.get(url)
-            WebDriverWait(driver, 15).until(
-                lambda d: d.execute_script("return document.readyState") == "complete"
-            )
-            time.sleep(5)
-
-            driver.execute_script(
-                """
-                document.body.style.margin = '0';
-                document.body.style.padding = '0';
-                document.body.style.overflow = 'hidden';
-                document.documentElement.style.margin = '0';
-                document.documentElement.style.padding = '0';
-                var certificates = document.querySelectorAll('.certificate-container, .certificate, [class*="certificate"], [id*="certificate"]');
-                certificates.forEach(function(cert) {
-                    cert.style.margin = '0';
-                    cert.style.padding = '0';
-                });
-            """
-            )
-
-            certificate_element = driver.find_element(By.CLASS_NAME, "certificate-container")
+            # Element-level screenshot captures only the certificate container —
+            # no extra document whitespace, no viewport padding.
             png_data = certificate_element.screenshot_as_png
-            driver.quit()
-            driver = None
-            os.remove(temp_html_path)
 
             image = Image.open(BytesIO(png_data))
             buffer = BytesIO()
@@ -523,15 +532,13 @@ def generate_certificate_for_registration(registration_id):
                 "learn_serve_certificates", str(opportunity.id), filename
             )
             full_path = os.path.join(settings.STORAGE_PATH, relative_path)
-            os.makedirs(os.path.dirname(full_path), exist_ok=True)
 
             image_file = ContentFile(image_data)
-            default_storage.save(full_path, image_file)
-
-            if hasattr(registration._meta.get_field("certificate_image"), "upload_to"):
-                registration.certificate_image.name = full_path
-            else:
-                registration.certificate_image = default_storage.url(full_path)
+            # default_storage.save returns the actual stored path (may be
+            # deduplicated). Store that exact value in the ImageField so that
+            # .url and .name are consistent with what is in the bucket.
+            saved_path = default_storage.save(full_path, image_file)
+            registration.certificate_image.name = saved_path
 
             registration.is_certified = True
             registration.save()
@@ -549,11 +556,16 @@ def generate_certificate_for_registration(registration_id):
             logger.error(
                 f"Error generating certificate for registration {registration_id}: {e}"
             )
+        finally:
             if driver:
                 try:
                     driver.quit()
                 except Exception:
                     pass
+            if temp_html_path and os.path.exists(temp_html_path):
+                os.remove(temp_html_path)
+            if chrome_profile_dir:
+                shutil.rmtree(chrome_profile_dir, ignore_errors=True)
 
     # Case 2: Organization Certificates
     elif certificate_type == "organizer's certificate":
@@ -614,7 +626,9 @@ def backfill_missing_certificates():
         ) or certificate_type == "organizer's certificate"
 
         if eligible:
-            generate_certificate_for_registration.delay(registration.id)
+            generate_certificate_for_registration.apply_async(
+                args=[registration.id], queue="certificates", countdown=5
+            )
             dispatched += 1
 
     logger.info(
