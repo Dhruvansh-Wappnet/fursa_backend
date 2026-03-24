@@ -123,7 +123,7 @@ services:
         - BUILDKIT_INLINE_CACHE=1
     container_name: fursa_celery_certificate_worker
     command: celery -A config worker -l info -P solo --concurrency=1 -Q certificates
-    shm_size: "1gb"
+    shm_size: "2gb"
     volumes:
       - static_volume:/app/staticfiles
       - media_volume:/app/media
