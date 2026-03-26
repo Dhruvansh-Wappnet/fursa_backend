@@ -42,6 +42,8 @@ from apps.my_calendar.models import MyCalendar
 from apps.notification.utils import create_notification_for_users
 from apps.opportunity.constants import LanguageChoices
 from apps.opportunity.constants import OpportunityStatusChoices
+from apps.opportunity.utils import get_volunteer_emergency_contact_row
+from apps.opportunity.utils import generate_excel_download_url
 from apps.organizationprofile.constants import OrganizationStatusChoices
 from apps.organizationprofile.models import OrganizationProfile
 from apps.organizationprofile.models import OrganizationStatistics
@@ -2877,6 +2879,77 @@ class VolunteerOpportunityRegistrationSerializer(serializers.ModelSerializer):
         except Exception:
             return None
 
+    @classmethod
+    def generate_excel(cls, queryset, opportunity_id, mark_attendance=False, attendance_date=None):
+        
+        headers = [
+            "Volunteer Name",
+            "Email",
+            "Contact Number",
+            "Team",
+            "Role",
+            "Civil ID",
+            "Emergency Contact Name",
+            "Emergency Contact Phone",
+            "Emergency Contact Civil ID",
+            "Relationship",
+        ]
+        if mark_attendance:
+            headers.append("Attendance Status")
+
+        column_widths = {
+            "A": 20, "B": 30, "C": 30, "D": 25, "E": 25,
+            "F": 15, "G": 25, "H": 25, "I": 25, "J": 20,
+        }
+        if mark_attendance:
+            column_widths["K"] = 20
+
+        filename = f"List of Registered Volunteers - {attendance_date}.xlsx"
+        
+        return generate_excel_download_url(
+            queryset=queryset,
+            serializer_instance=cls(),
+            opportunity_id=opportunity_id,
+            headers=headers,
+            column_widths=column_widths,
+            filename=filename,
+            storage_folder="volunteer_opportunity_sheets",
+            export_row_kwargs={
+                "mark_attendance": mark_attendance,
+                "attendance_date": attendance_date,
+            }
+        )
+
+    def get_export_row(self, obj, mark_attendance=False, attendance_date=None):
+        user = obj.user
+        assignment = getattr(obj, "assignments", None)
+        team_name = (
+            assignment.team.team_name_en if assignment and assignment.team else "Not Assigned"
+        )
+        role_name = (
+            assignment.role.role_name_en if assignment and assignment.role else "Not Assigned"
+        )
+
+        row = [
+            user.get_full_name() or user.username,
+            user.email,
+            (user.country_code or "") + " " + (user.phone_number or ""),
+            team_name,
+            role_name,
+        ] + get_volunteer_emergency_contact_row(user, obj)
+
+        if mark_attendance:
+            attendance_qs = VolunteerOpportunityAttendance.objects.filter(
+                registration=obj,
+                is_deleted=False,
+            )
+            is_attended = attendance_qs.filter(
+                attended_date=attendance_date,
+                is_attended=True,
+            ).exists()
+            row.append("Attended" if is_attended else "Not Attended")
+        return row
+
     def to_representation(self, instance):
         representation = super().to_representation(instance)
         request = self.context.get("request")
@@ -3976,6 +4049,57 @@ class LearnServeOpportunityListRegistrationSerializer(serializers.ModelSerialize
                 "participants_needed": assignment.time_slot.participants_needed,
             }
         return None
+
+    @classmethod
+    def generate_excel(cls, queryset, opportunity_id, all_data=False):
+        if all_data:
+            headers = [
+                "Volunteer Name", "Contact Number", "Email", "Civil ID",
+                "Emergency Contact Name", "Emergency Contact Phone",
+                "Emergency Contact Civil ID", "Relationship",
+            ]
+            column_widths = {
+                "A": 20, "B": 20, "C": 25, "D": 15,
+                "E": 25, "F": 25, "G": 25, "H": 20,
+            }
+        else:
+            headers = [
+                "Volunteer Name", "Attendance", "Civil ID",
+                "Emergency Contact Name", "Emergency Contact Phone",
+                "Emergency Contact Civil ID", "Relationship",
+            ]
+            column_widths = {
+                "A": 20, "B": 15, "C": 15, "D": 25,
+                "E": 25, "F": 25, "G": 20,
+            }
+
+        filename = "List of Registered Volunteers.xlsx"
+        
+        return generate_excel_download_url(
+            queryset=queryset,
+            serializer_instance=cls(),
+            opportunity_id=opportunity_id,
+            headers=headers,
+            column_widths=column_widths,
+            filename=filename,
+            storage_folder="learn_serve_opportunity_sheets",
+            export_row_kwargs={"all_data": all_data}
+        )
+
+    def get_export_row(self, obj, all_data=False):
+        user = obj.user
+        if all_data:
+            row = [
+                user.get_full_name() or user.username,
+                (user.country_code or "") + " " + (user.phone_number or ""),
+                user.email,
+            ]
+        else:
+            row = [
+                user.get_full_name() or user.username,
+                "Attended" if obj.is_attended else "Not Attended",
+            ]
+        return row + get_volunteer_emergency_contact_row(user, obj)
 
 
 class UpdateAttendanceSerializer(serializers.Serializer):

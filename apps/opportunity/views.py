@@ -9,6 +9,7 @@ from io import BytesIO
 from mimetypes import guess_type
 
 import openpyxl
+from datetime import datetime
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.base import ContentFile
@@ -95,6 +96,8 @@ from apps.volunteerprofile.models import VolunteerProfile
 from apps.volunteerprofile.models import VolunteerStatistics
 from apps.volunteerprofile.serializers import VolunteerProfileWithUserSerializer
 from apps.volunteerprofile.tasks import sync_user_task
+
+from .tasks import generate_certificate_for_registration
 
 
 class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
@@ -258,29 +261,82 @@ class LearnServeOpportunityViewSet(viewsets.ModelViewSet):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Multi-tier ordering logic:
-        # Priority 1: Urgent (is_urgent=True)
-        # Priority 2: Upcoming (status='upcoming')
-        # Priority 3: In-Progress (status='inprogress')
-        # Priority 4: Ended (status='completed'), sorted DESC by end_date within this group
+        # Multi-tier ordering logic with registration capacity consideration:
+        # We need to ensure that "Closed" (past due date) and "Full" are pushed down.
+        # Priority 1: Upcoming + Not Full (has available slots) + Not Closed
+        # Priority 2: In-Progress + Not Full + Not Closed
+        # Priority 3: Full (Upcoming or In-Progress, but not closed)
+        # Priority 4: Ended/Completed OR Past Due Date (Closed)
+
+        # Subquery to count current registrations for each opportunity
+        registration_count = (
+            LearnServeOpportunityRegistration.objects.filter(
+                opportunity=OuterRef("pk"), is_deleted=False
+            )
+            .values("opportunity")
+            .annotate(count=Count("id"))
+            .values("count")
+        )
+
+        current_date_time = timezone.now()
 
         queryset = queryset.annotate(
+            current_registrations=Subquery(registration_count),
+            # Determine if opportunity is full
+            is_full=Case(
+                When(
+                    Q(participants_needed__gt=0)
+                    & Q(current_registrations__gte=F("participants_needed")),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Determine if opportunity is closed based on due_date
+            is_closed=Case(
+                When(
+                    Q(due_date__lt=current_date_time) | Q(opportunity_status=OpportunityStatusChoices.COMPLETED),
+                    then=Value(True)
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
+            # Complex priority calculation
             status_priority=Case(
-                # Upcoming opportunities get priority 1
-                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(1)),
-                # In-Progress opportunities get priority 2
-                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(2)),
-                # Ended/Completed opportunities get priority 3
-                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(3)),
-                # Default priority 4 for any other status
-                default=Value(4),
+                # Priority 1: Upcoming + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(1),
+                ),
+                # Priority 2: In-Progress + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.INPROGRESS)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(2),
+                ),
+                # Priority 3: Full (But not closed)
+                When(
+                    Q(is_full=True)
+                    & Q(is_closed=False),
+                    then=Value(3),
+                ),
+                # Priority 4: Closed or Completed
+                When(
+                    Q(is_closed=True),
+                    then=Value(4),
+                ),
+                # Default priority 5 for any other status
+                default=Value(5),
                 output_field=IntegerField(),
-            )
+            ),
         ).order_by(
             "status_priority",  # First by status priority
             Case(
-                # For ended opportunities (priority 3), sort by end_date DESC
-                When(status_priority=3, then=F("end_date")),
+                # For ended/closed opportunities (priority 4), sort by end_date DESC
+                When(status_priority=4, then=F("end_date")),
                 default=Value(None),
             ).desc(nulls_last=True),
             "start_date",  # Then by start_date for other statuses
@@ -892,11 +948,12 @@ class ListOpportunities(APIView):
         #     opportunities = opportunities.filter(is_kuwaitis=False).distinct()
 
         # Multi-tier ordering logic with registration capacity consideration:
+        # We need to ensure that "Closed" (past due date) and "Full" are pushed down.
         # Priority 0: Urgent + Upcoming + Not Full (has available slots)
-        # Priority 1: Urgent + Upcoming (regardless of slots)
-        # Priority 2: Upcoming (not urgent)
-        # Priority 3: In-Progress
-        # Priority 4: Ended/Completed (sorted DESC by end_date within this group)
+        # Priority 1: Upcoming + Not Full (has available slots)
+        # Priority 2: In-Progress + Not Full
+        # Priority 3: Full (Upcoming or In-Progress)
+        # Priority 4: Ended/Completed OR Past Due Date (Closed)
 
         # Subquery to count current registrations for each opportunity
         registration_count = (
@@ -907,6 +964,8 @@ class ListOpportunities(APIView):
             .annotate(count=Count("id"))
             .values("count")
         )
+        
+        current_date_time = timezone.now()
 
         opportunities = opportunities.annotate(
             current_registrations=Subquery(registration_count),
@@ -920,27 +979,50 @@ class ListOpportunities(APIView):
                 default=Value(False),
                 output_field=models.BooleanField(),
             ),
+            # Determine if opportunity is closed based on due_date
+            is_closed=Case(
+                When(
+                    Q(due_date__lt=current_date_time) | Q(opportunity_status=OpportunityStatusChoices.COMPLETED),
+                    then=Value(True)
+                ),
+                default=Value(False),
+                output_field=models.BooleanField(),
+            ),
             # Complex priority calculation
             status_priority=Case(
-                # Priority 0: Urgent + Upcoming + Not Full
+                # Priority 0: Urgent + Upcoming + Not Full + Not Closed
                 When(
                     Q(is_urgent=True)
                     & Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
-                    & Q(is_full=False),
+                & Q(is_full=False)
+                    & Q(is_closed=False),
                     then=Value(0),
                 ),
-                # Priority 1: Urgent + Upcoming (full or no limit)
+                # Priority 1: Upcoming + Not Full + Not Closed
                 When(
-                    Q(is_urgent=True)
-                    & Q(opportunity_status=OpportunityStatusChoices.UPCOMING),
+                    Q(opportunity_status=OpportunityStatusChoices.UPCOMING)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
                     then=Value(1),
                 ),
-                # Priority 2: Upcoming (not urgent)
-                When(opportunity_status=OpportunityStatusChoices.UPCOMING, then=Value(2)),
-                # Priority 3: In-Progress
-                When(opportunity_status=OpportunityStatusChoices.INPROGRESS, then=Value(3)),
-                # Priority 4: Ended/Completed
-                When(opportunity_status=OpportunityStatusChoices.COMPLETED, then=Value(4)),
+                # Priority 2: In-Progress + Not Full + Not Closed
+                When(
+                    Q(opportunity_status=OpportunityStatusChoices.INPROGRESS)
+                    & Q(is_full=False)
+                    & Q(is_closed=False),
+                    then=Value(2),
+                ),
+                # Priority 3: Full (But not closed)
+                When(
+                    Q(is_full=True)
+                    & Q(is_closed=False),
+                    then=Value(3),
+                ),
+                # Priority 4: Closed or Completed
+                When(
+                    Q(is_closed=True),
+                    then=Value(4),
+                ),
                 # Default priority 5 for any other status
                 default=Value(5),
                 output_field=IntegerField(),
@@ -948,7 +1030,7 @@ class ListOpportunities(APIView):
         ).order_by(
             "status_priority",  # First by status priority
             Case(
-                # For ended opportunities (priority 4), sort by end_date DESC
+                # For ended/closed opportunities (priority 4), sort by end_date DESC
                 When(status_priority=4, then=F("end_date")),
                 default=Value(None),
             ).desc(nulls_last=True),
@@ -969,7 +1051,6 @@ class ListOpportunities(APIView):
                 message_ar=f"تم استرداد البيانات بنجاح (تم تخطي الترقيم بسبب: {str(e)})",
                 status_code=status.HTTP_200_OK,
             )
-
 
 class GetOpportunityDetails(APIView):
     permission_classes = [AllowAny]
@@ -2463,70 +2544,30 @@ class VolunteerOpportunityRegistrationViewSet(viewsets.ModelViewSet):
                 )
 
             if download:
-                # Generate Excel file using the filtered queryset
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
+                # Parse the selected date for attendance filtering (default to today)
+                attendance_date_str = self.request.query_params.get("date", None)
+                if attendance_date_str:
+                    try:
+                        attendance_date = date.fromisoformat(attendance_date_str)
+                    except ValueError:
+                        raise ValidationError(
+                            {
+                                "date": {
+                                    "en": "Invalid date format. Please use YYYY-MM-DD.",
+                                    "ar": "تنسيق التاريخ غير صالح. يرجى استخدام YYYY-MM-DD.",
+                                }
+                            }
+                        )
+                else:
+                    attendance_date = date.today()
 
-                # Define headers for the Excel file
-                headers = ["Volunteer Name", "Email", "Contact Number", "Team", "Role"]
-                if mark_attendance:
-                    headers.append("Attendance Status")
-                worksheet.append(headers)
-
-                # Set column widths for readability
-                column_widths = {"A": 20, "B": 30, "C": 30, "D": 25, "E": 25}
-                if mark_attendance:
-                    column_widths["F"] = 20
-                for col, width in column_widths.items():
-                    worksheet.column_dimensions[col].width = width
-
-                # Populate Excel with data from the filtered queryset
-                for registration in queryset:
-                    team_name = (
-                        registration.assignments.team.team_name_en
-                        if registration.assignments and registration.assignments.team
-                        else "Not Assigned"
-                    )
-                    role_name = (
-                        registration.assignments.role.role_name_en
-                        if registration.assignments and registration.assignments.role
-                        else "Not Assigned"
-                    )
-                    row = [
-                        registration.user.get_full_name() or registration.user.username,
-                        registration.user.email,
-                        registration.user.country_code + " " + registration.user.phone_number
-                        if registration.user.country_code
-                        else "" + registration.user.phone_number,
-                        team_name,
-                        role_name,
-                    ]
-                    if mark_attendance:
-                        # Check if user has attended today for this opportunity
-                        is_attended = VolunteerOpportunityAttendance.objects.filter(
-                            registration=registration,
-                            attended_date=date.today(),
-                            is_attended=True,
-                        ).exists()
-                        row.append("Attended" if is_attended else "Not Attended")
-                    worksheet.append(row)
-
-                # Save the workbook to a buffer
-                buffer = BytesIO()
-                workbook.save(buffer)
-                buffer.seek(0)
-
-                # Define file path and name
-                filename = "List of Registered Volunteers.xlsx"
-                file_path = os.path.join(
-                    settings.STORAGE_PATH,
-                    "volunteer_opportunity_sheets",
-                    str(opportunity_id),
-                    filename,
+                # Generate Excel file using the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    mark_attendance=mark_attendance,
+                    attendance_date=attendance_date,
                 )
-                default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                download_url = default_storage.url(file_path)
 
                 return JsonResponse({"downloadUrl": download_url})
 
@@ -3826,98 +3867,14 @@ class LearnServeOpportunityRegistrationListView(generics.ListAPIView):
                         status_code=status.HTTP_403_FORBIDDEN,
                     )
 
-                # Generate Excel file
-                workbook = openpyxl.Workbook()
-                worksheet = workbook.active
-                worksheet.title = "Volunteers"
+                # Generate Excel file via the serializer classmethod
+                download_url = self.get_serializer_class().generate_excel(
+                    queryset=queryset,
+                    opportunity_id=opportunity_id,
+                    all_data=all_data,
+                )
 
-                if all_data:
-                    # Define headers for all data
-                    headers = ["Volunteer Name", "Contact Number", "Email"]
-
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {"A": 20, "B": 20, "C": 25}
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = [
-                            registration.user.get_full_name(),
-                            registration.user.country_code
-                            + " "
-                            + registration.user.phone_number
-                            if registration.user.country_code
-                            else "" + registration.user.phone_number,
-                            registration.user.email,
-                        ]
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
-
-                else:
-                    # Define headers for learn_serve
-                    headers = ["Volunteer Name", "Attendance"]
-                    worksheet.append(headers)
-
-                    # Set column widths
-                    column_widths = {"A": 20, "B": 15}
-                    for col, width in column_widths.items():
-                        worksheet.column_dimensions[col].width = width
-
-                    # Populate Excel with data from the filtered queryset
-                    for registration in queryset:
-                        row = [
-                            registration.user.get_full_name() or registration.user.username,
-                            "Attended" if registration.is_attended else "Not Attended",
-                        ]
-                        worksheet.append(row)
-
-                    # Save to BytesIO buffer
-                    buffer = BytesIO()
-                    workbook.save(buffer)
-                    buffer.seek(0)
-
-                    # Updated lines start here
-                    # Generate the filename
-                    filename = "List of Registered Volunteers.xlsx"
-                    # Use STORAGE_PATH from settings and include opportunity_id in the path (assuming learn_serve)
-                    file_path = os.path.join(
-                        settings.STORAGE_PATH,
-                        "learn_serve_opportunity_sheets",
-                        str(opportunity_id),
-                        filename,
-                    )
-                    # Updated lines end here
-
-                    # Save to storage (e.g., S3/MinIO)
-                    default_storage.save(file_path, ContentFile(buffer.getvalue()))
-                    download_url = default_storage.url(file_path)
-
-                    return JsonResponse({"downloadUrl": download_url})
+                return JsonResponse({"downloadUrl": download_url})
 
             except LearnServeOpportunity.DoesNotExist:
                 return CustomResponse(
@@ -3978,8 +3935,25 @@ class UpdateAttendanceView(generics.UpdateAPIView):
         # Capture user IDs before update to trigger sync
         user_ids = list(registrations.values_list("user_id", flat=True))
 
+        # Capture registration IDs before the bulk update so we can dispatch
+        # certificate generation for newly-attended registrations.
+        if is_attended:
+            reg_ids_for_certs = list(
+                registrations.filter(is_certified=False).values_list("id", flat=True)
+            )
+        else:
+            reg_ids_for_certs = []
+
         # Update is_attended for the selected registrations
         updated_count = registrations.update(is_attended=is_attended)
+
+        # If attendance was marked True, trigger per-registration certificate generation.
+        # This handles the case where the organizer marks attendance after the opportunity
+        # is already COMPLETED (so the status-change path was missed).
+        for reg_id in reg_ids_for_certs:
+            generate_certificate_for_registration.apply_async(
+                args=[reg_id], queue="certificates", countdown=5
+            )
 
         # Trigger real-time sync for volunteers
         for u_id in user_ids:

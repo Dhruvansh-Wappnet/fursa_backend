@@ -82,7 +82,7 @@ class EmailTemplateAdmin(admin.ModelAdmin):
         # Volunteer Opportunity
         if "volunteer" in name and "learn" not in name:
             return ("Volunteer Opportunity", "fas fa-hands-helping", 6)
-        if "role_update" in name:
+        if "role_update" in name or "opportunity_update" in name:
             return ("Volunteer Opportunity", "fas fa-hands-helping", 6)
 
         # Learn & Share

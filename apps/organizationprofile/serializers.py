@@ -23,6 +23,95 @@ class OrganizationDocumentSerializer(serializers.ModelSerializer):
         fields = ["id", "document", "uploaded_at"]
 
 
+class OrganizationDocumentsUpdateSerializer(serializers.Serializer):
+    """
+    Handles updating the document set for an OrganizationProfile.
+
+    Fields:
+      - existing_ids   : IDs of currently stored documents to KEEP.
+                         Accepts a repeated field or a single comma-separated string.
+                         Any stored document whose ID is absent here will be deleted.
+      - new_documents  : New files to upload and attach.
+
+    Usage:
+        serializer = OrganizationDocumentsUpdateSerializer(data=request.data, context={"request": request, "profile": profile})
+        serializer.is_valid(raise_exception=True)
+        docs = serializer.save()
+        # docs == list of OrganizationDocumentSerializer representations
+    """
+
+    existing_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
+    )
+    new_documents = serializers.ListField(
+        child=serializers.FileField(),
+        required=False,
+        default=list,
+    )
+
+    def to_internal_value(self, data):
+        """
+        Override to support both repeated fields and comma-separated strings
+        for existing_ids, and to pull new_documents from request.FILES.
+        """
+        # --- Normalise existing_ids ---------------------------------------------
+        raw_ids = data.getlist("existing_ids") if hasattr(data, "getlist") else data.get("existing_ids", [])
+        if isinstance(raw_ids, str):
+            raw_ids = [raw_ids]
+
+        parsed_ids = []
+        for item in raw_ids:
+            for part in str(item).split(","):
+                part = part.strip()
+                if part.isdigit():
+                    parsed_ids.append(int(part))
+
+        # --- Normalise new_documents -------------------------------------------
+        request = self.context.get("request")
+        if request is not None:
+            new_docs = request.FILES.getlist("new_documents")
+        else:
+            raw_docs = data.getlist("new_documents") if hasattr(data, "getlist") else data.get("new_documents", [])
+            new_docs = raw_docs if isinstance(raw_docs, list) else [raw_docs]
+
+        mutable = {"existing_ids": parsed_ids, "new_documents": new_docs}
+        return super().to_internal_value(mutable)
+
+    def validate_existing_ids(self, value):
+        """Ensure the supplied IDs actually belong to this profile."""
+        profile = self.context.get("profile")
+        if not value or profile is None:
+            return value
+        valid_ids = set(profile.documents.filter(id__in=value).values_list("id", flat=True))
+        invalid = set(value) - valid_ids
+        if invalid:
+            raise serializers.ValidationError(
+                f"Document ID(s) {sorted(invalid)} do not belong to this profile."
+            )
+        return value
+
+    def save(self):
+        profile = self.context["profile"]
+        existing_ids = self.validated_data.get("existing_ids", [])
+        new_documents = self.validated_data.get("new_documents", [])
+
+        # Delete every stored document not in existing_ids
+        profile.documents.exclude(id__in=existing_ids).delete()
+
+        # Upload new documents
+        for doc_file in new_documents:
+            OrganizationDocument.objects.create(
+                organizer_profile=profile, document=doc_file
+            )
+
+        request = self.context.get("request")
+        return OrganizationDocumentSerializer(
+            profile.documents.all(), many=True, context={"request": request}
+        ).data
+
+
 class OrganizerProfileSerializer(serializers.ModelSerializer):
     instagram_link = serializers.URLField(
         source="user.instagram_link", required=False, allow_null=True, allow_blank=True
@@ -264,7 +353,12 @@ class OrganizerProfileSerializer(serializers.ModelSerializer):
         )  # Get interest names from request
         new_documents = validated_data.pop("new_documents", None)
 
-        # Update OrganizationProfile fields
+        # Explicitly handle organizer_type (matches UserSerializer pattern: organizer_type -> _organizer_type)
+        organizer_type = validated_data.pop("_organizer_type", None)
+        if organizer_type is not None:
+            instance._organizer_type = organizer_type
+
+        # Update remaining OrganizationProfile fields
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()

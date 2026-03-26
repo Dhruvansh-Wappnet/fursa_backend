@@ -92,7 +92,38 @@ services:
       args:
         - BUILDKIT_INLINE_CACHE=1
     container_name: fursa_celery_worker
-    command: celery -A config worker -l info --concurrency=4 --max-tasks-per-child=1000
+    command: celery -A config worker -l info --concurrency=2 --max-tasks-per-child=50 --prefetch-multiplier=1 --time-limit=300 --soft-time-limit=240
+    shm_size: "1gb"
+    volumes:
+      - static_volume:/app/staticfiles\
+      - media_volume:/app/media
+      - ./logs:/app/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    networks:
+      - fursa_network
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  # Celery Certificate Worker (dedicated queue for certificate generation)
+  celery_certificate_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - BUILDKIT_INLINE_CACHE=1
+    container_name: fursa_celery_certificate_worker
+    command: celery -A config worker -l info -P solo --concurrency=1 -Q certificates
+    shm_size: "2gb"
     volumes:
       - static_volume:/app/staticfiles
       - media_volume:/app/media
