@@ -31,6 +31,53 @@ from apps.organizationprofile.models import OrganizationProfile
 from apps.volunteerprofile.models import VolunteerProfile
 
 
+def _validate_civil_id(civil_id_raw, *, required=False, exclude_email=None):
+    """Validate and normalize a civil ID value.
+
+    Args:
+        civil_id_raw: Raw civil ID value from the incoming data.
+        required: Raise ValidationError when the value is blank.
+        exclude_email: When set, the uniqueness check excludes the user with
+            this email address (used when updating an existing account).
+
+    Returns:
+        Normalised civil ID string, or ``None`` when blank and not required.
+    """
+    civil_id = (civil_id_raw or "").strip()
+
+    if not civil_id:
+        if required:
+            raise ValidationError(
+                {"civil_id": {"en": "Civil ID is required", "ar": "الرقم المدني مطلوب"}}
+            )
+        return None
+
+    if len(civil_id) > 12:
+        raise ValidationError(
+            {
+                "civil_id": {
+                    "en": "Civil ID must not exceed 12 characters",
+                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
+                }
+            }
+        )
+
+    qs = User.objects.filter(civil_id=civil_id)
+    if exclude_email:
+        qs = qs.exclude(email__iexact=exclude_email)
+    if qs.exists():
+        raise ValidationError(
+            {
+                "civil_id": {
+                    "en": "This Civil ID is already registered.",
+                    "ar": "هذا الرقم المدني مسجل بالفعل.",
+                }
+            }
+        )
+
+    return civil_id
+
+
 class UserSerializer(serializers.ModelSerializer):
     civil_id = serializers.CharField(
         max_length=12,
@@ -198,59 +245,19 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
     def validate(self, attrs):
-        # Civil ID validation: only required for volunteer user_type.
+        # Civil ID validation: required for volunteers, optional for others.
         user_type = attrs.get("user_type")
         civil_id_raw = attrs.get("civil_id")
         if user_type == UserType.VOLUNTEERS:
-            civil_id = (civil_id_raw or "").strip()
-            if not civil_id:
-                raise ValidationError(
-                    {"civil_id": {"en": "Civil ID is required", "ar": "الرقم المدني مطلوب"}}
-                )
-            if len(civil_id) > 12:
-                raise ValidationError(
-                    {
-                        "civil_id": {
-                            "en": "Civil ID must not exceed 12 characters",
-                            "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
-                        }
-                    }
-                )
-            if User.objects.filter(civil_id=civil_id).exists():
-                raise ValidationError(
-                    {
-                        "civil_id": {
-                            "en": "This Civil ID is already registered.",
-                            "ar": "هذا الرقم المدني مسجل بالفعل.",
-                        }
-                    }
-                )
+            civil_id = _validate_civil_id(civil_id_raw, required=True)
             attrs["civil_id"] = civil_id
         else:
-            # For non-volunteer (e.g., organization) users, accept civil_id if provided but do not require it
+            # For non-volunteer users, accept civil_id if provided but do not require it.
             if civil_id_raw is not None:
-                civil_id = (civil_id_raw or "").strip()
-                if civil_id == "":
+                civil_id = _validate_civil_id(civil_id_raw)
+                if civil_id is None:
                     attrs.pop("civil_id", None)
                 else:
-                    if len(civil_id) > 12:
-                        raise ValidationError(
-                            {
-                                "civil_id": {
-                                    "en": "Civil ID must not exceed 12 characters",
-                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
-                                }
-                            }
-                        )
-                    if User.objects.filter(civil_id=civil_id).exists():
-                        raise ValidationError(
-                            {
-                                "civil_id": {
-                                    "en": "This Civil ID is already registered.",
-                                    "ar": "هذا الرقم المدني مسجل بالفعل.",
-                                }
-                            }
-                        )
                     attrs["civil_id"] = civil_id
         email = attrs.get("email")
         if not email:
@@ -1130,88 +1137,25 @@ class SocialAuthSerializer(serializers.ModelSerializer):
         # If this is a new user (no existing user found) and user_type is volunteer, civil_id is required.
         if not user:
             if user_type == UserType.VOLUNTEERS:
-                civil_id = data.get("civil_id", "").strip()
-                if not civil_id:
-                    raise ValidationError(
-                        {
-                            "civil_id": {
-                                "en": "Civil ID is required",
-                                "ar": "الرقم المدني مطلوب",
-                            }
-                        }
-                    )
-                if len(civil_id) > 12:
-                    raise ValidationError(
-                        {
-                            "civil_id": {
-                                "en": "Civil ID must not exceed 12 characters",
-                                "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
-                            }
-                        }
-                    )
-                if User.objects.filter(civil_id=civil_id).exists():
-                    raise ValidationError(
-                        {
-                            "civil_id": {
-                                "en": "This Civil ID is already registered.",
-                                "ar": "هذا الرقم المدني مسجل بالفعل.",
-                            }
-                        }
-                    )
+                civil_id = _validate_civil_id(data.get("civil_id"), required=True)
                 data["civil_id"] = civil_id
             else:
-                # New non-volunteer users: accept civil_id if provided but do not require it
+                # New non-volunteer users: accept civil_id if provided but do not require it.
                 civil_id_raw = data.get("civil_id")
                 if civil_id_raw is not None:
-                    civil_id = (civil_id_raw or "").strip()
-                    if civil_id == "":
+                    civil_id = _validate_civil_id(civil_id_raw)
+                    if civil_id is None:
                         data.pop("civil_id", None)
                     else:
-                        if len(civil_id) > 12:
-                            raise ValidationError(
-                                {
-                                    "civil_id": {
-                                        "en": "Civil ID must not exceed 12 characters",
-                                        "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
-                                    }
-                                }
-                            )
-                        if User.objects.filter(civil_id=civil_id).exists():
-                            raise ValidationError(
-                                {
-                                    "civil_id": {
-                                        "en": "This Civil ID is already registered.",
-                                        "ar": "هذا الرقم المدني مسجل بالفعل.",
-                                    }
-                                }
-                            )
                         data["civil_id"] = civil_id
         else:
             # Existing users: do not enforce civil_id presence. If provided, normalize it.
-            civil_id = data.get("civil_id")
-            if civil_id is not None:
-                civil_id = civil_id.strip()
-                if civil_id == "":
+            civil_id_raw = data.get("civil_id")
+            if civil_id_raw is not None:
+                civil_id = _validate_civil_id(civil_id_raw, exclude_email=email)
+                if civil_id is None:
                     data.pop("civil_id", None)
                 else:
-                    if len(civil_id) > 12:
-                        raise ValidationError(
-                            {
-                                "civil_id": {
-                                    "en": "Civil ID must not exceed 12 characters",
-                                    "ar": "يجب ألا يتجاوز الرقم المدني 12 حرفًا",
-                                }
-                            }
-                        )
-                    if User.objects.filter(civil_id=civil_id).exclude(email__iexact=email).exists():
-                        raise ValidationError(
-                            {
-                                "civil_id": {
-                                    "en": "This Civil ID is already registered.",
-                                    "ar": "هذا الرقم المدني مسجل بالفعل.",
-                                }
-                            }
-                        )
                     data["civil_id"] = civil_id
         if not user and user_type is None:
             raise serializers.ValidationError(

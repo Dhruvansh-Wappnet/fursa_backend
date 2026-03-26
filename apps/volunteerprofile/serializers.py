@@ -16,6 +16,7 @@ from rest_framework import serializers
 
 from apps.authentication.models import Interest
 from apps.authentication.serializers import InterestSerializer
+from apps.authentication.serializers import _validate_civil_id
 from apps.base.models import MasterChoice
 from apps.base.serializers import MasterChoiceSerializer
 from apps.opportunity.models import LearnServeOpportunity
@@ -146,6 +147,20 @@ class VolunteerProfileSerializer(serializers.ModelSerializer):
         ]
         # Filter out entries where the link is None or empty
         return [entry for entry in social_media_links if entry["link"]]
+
+    def validate(self, attrs):
+        """Validate civil_id uniqueness on profile update, excluding the current user."""
+        user_data = attrs.get("user", {})
+        civil_id_raw = user_data.get("civil_id")
+        if civil_id_raw is not None:
+            current_email = self.instance.user.email if self.instance else None
+            civil_id = _validate_civil_id(civil_id_raw, exclude_email=current_email)
+            if civil_id is None:
+                user_data.pop("civil_id", None)
+            else:
+                user_data["civil_id"] = civil_id
+            attrs["user"] = user_data
+        return super().validate(attrs)
 
     def to_internal_value(self, data):
         """Convert empty strings to None for social media link fields."""
