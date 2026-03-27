@@ -7,6 +7,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="format-detection" content="telephone=no" />
     <title>Certificate of Attendant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet" />
     <style>
         /* @font-face {
             font-family: 'Radley';
@@ -40,7 +43,7 @@
             height: 100%;
             margin: 0;
             padding: 0;
-            font-family: sans-serif;
+            font-family: 'Cairo', sans-serif;
             overflow: hidden;
             /* Improve text rendering */
             text-rendering: optimizeLegibility;
@@ -127,6 +130,8 @@
             display: inline-block;
             padding-bottom: 40px;
             /* 12px * 3.3 */
+            direction: auto;
+            unicode-bidi: isolate;
         }
 
         .name::after {
@@ -148,6 +153,8 @@
             font-size: 79px;
             /* 24px * 3.3 */
             line-height: 2;
+            direction: auto;
+            unicode-bidi: isolate;
         }
 
         .instructor-section {
@@ -206,6 +213,8 @@
             font-size: 99px;
             /* 30px * 3.3 */
             font-weight: 600;
+            direction: auto;
+            unicode-bidi: isolate;
         }
 
         .text-center {
@@ -227,7 +236,8 @@
                 {{ start_date }} - {{ end_date }}
             </p>
             <div class="instructor-section">
-                <div class="" style="width:40%"><img src="{% storage_base_url %}/public/logo.svg" />
+                <div class="" style="width:40%"><img src="{% storage_base_url %}/public/
+                " />
                 </div>
                 <div class="text-center provided-by" style="width:60%">
                     <span>Provided by</span>
