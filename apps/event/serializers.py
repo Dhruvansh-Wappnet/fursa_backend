@@ -65,10 +65,10 @@ def translate_event_data(data, source_lang="en"):
             return text
 
     if source == LanguageChoices.ENGLISH:
-        translated_data["title_ar"] = translate_text(title_source, source, target)
+        translated_data["title_ar"] = title_source
         translated_data["description_ar"] = translate_text(desc_source, source, target)
     else:
-        translated_data["title_en"] = translate_text(title_source, source, target)
+        translated_data["title_en"] = title_source
         translated_data["description_en"] = translate_text(desc_source, source, target)
 
     return translated_data
